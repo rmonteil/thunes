@@ -14,6 +14,7 @@ pub mod jwt;
 pub mod llm;
 pub mod prices;
 pub mod quotes;
+pub mod rules;
 
 pub use error::{Result, SyncError};
 

@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::people::{
     FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Right, Scope, validate_owners,
 };
-use crate::transmission::{self, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
+use crate::transmission::{self, Bequest, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
 
 const PERSON_SELECT: &str =
     "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, family_side, parent_id FROM persons";
@@ -46,7 +46,7 @@ fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
 
 const DONATION_SELECT: &str =
     "SELECT id, date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
-    duties_paid_cents, note FROM donations";
+    duties_paid_cents, note, outside_share FROM donations";
 
 fn donation_from_row(r: &Row<'_>) -> rusqlite::Result<Donation> {
     let date: String = r.get(1)?;
@@ -65,6 +65,7 @@ fn donation_from_row(r: &Row<'_>) -> rusqlite::Result<Donation> {
         account_id: r.get(8)?,
         duties_paid_cents: r.get(9)?,
         note: r.get(10)?,
+        outside_share: r.get(11)?,
     })
 }
 
@@ -99,14 +100,22 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
 
 /// Writes an account's holders within an open transaction.
 fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner]) -> Result<()> {
+    // The usufruct reversion clause is kept while the account stays dismembered.
+    let reversion: bool = tx
+        .query_row(
+            "SELECT COALESCE(MAX(reversion), 0) FROM account_owners WHERE account_id = ?1",
+            [account_id],
+            |r| r.get(0),
+        )?;
+    let reversion = reversion && owners.iter().any(|o| o.right == Right::Usufruct);
     tx.execute(
         "DELETE FROM account_owners WHERE account_id = ?1",
         [account_id],
     )?;
     for o in owners {
         tx.execute(
-            "INSERT INTO account_owners (account_id, person_id, share_bp, right) VALUES (?1, ?2, ?3, ?4)",
-            params![account_id, o.person_id, o.share_bp, o.right.as_str()],
+            "INSERT INTO account_owners (account_id, person_id, share_bp, right, reversion) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![account_id, o.person_id, o.share_bp, o.right.as_str(), reversion],
         )?;
     }
     // share held by tracked people (full ownership or nue-propriété / bare ownership)
@@ -290,7 +299,7 @@ impl Store {
         let mut owners: HashMap<i64, Vec<Owner>> = HashMap::new();
         let mut stmt = self
             .conn
-            .prepare("SELECT account_id, person_id, share_bp, right FROM account_owners ORDER BY account_id, share_bp DESC")?;
+            .prepare("SELECT account_id, person_id, share_bp, right, reversion FROM account_owners ORDER BY account_id, share_bp DESC")?;
         let rows = stmt.query_map([], |r| {
             let right: String = r.get(3)?;
             Ok((
@@ -300,16 +309,43 @@ impl Store {
                     share_bp: r.get(2)?,
                     right: Right::parse(&right),
                 },
+                r.get::<_, bool>(4)?,
             ))
         })?;
+        let mut reversion = std::collections::HashSet::new();
         for row in rows {
-            let (account, owner) = row?;
+            let (account, owner, reverts) = row?;
             owners.entry(account).or_default().push(owner);
+            if reverts {
+                reversion.insert(account);
+            }
         }
         Ok(Ownership {
+            reversion,
             owners,
             default_person: self.me()?,
         })
+    }
+
+    /// Usufruct reversion clause of a dismembered account (deed of gift or
+    /// purchase): on a usufructuary's death, the others take their usufruct.
+    pub fn usufruct_reversion(&self, account_id: i64) -> Result<bool> {
+        Ok(self.ownership()?.reversion.contains(&account_id))
+    }
+
+    pub fn set_usufruct_reversion(&self, account_id: i64, reversion: bool) -> Result<()> {
+        let owners = self.account_owners(account_id)?;
+        let usufructuaries = owners.iter().filter(|o| o.right == Right::Usufruct).count();
+        if reversion && usufructuaries < 2 {
+            return Err(Error::Invalid(
+                "la réversion d'usufruit suppose au moins deux usufruitiers (par exemple les deux parents)".into(),
+            ));
+        }
+        self.conn.execute(
+            "UPDATE account_owners SET reversion = ?2 WHERE account_id = ?1",
+            params![account_id, reversion],
+        )?;
+        Ok(())
     }
 
     pub fn account_owners(&self, account_id: i64) -> Result<Vec<Owner>> {
@@ -359,19 +395,21 @@ impl Store {
             d.account_id,
             d.duties_paid_cents,
             d.note.trim(),
+            d.outside_share,
             d.id
         ];
         let id = if d.id == 0 {
             self.conn.execute(
                 "INSERT INTO donations (date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
-                    duties_paid_cents, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                &values[..10],
+                    duties_paid_cents, note, outside_share) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                &values[..11],
             )?;
             self.conn.last_insert_rowid()
         } else {
             let n = self.conn.execute(
                 "UPDATE donations SET date = ?1, donor_id = ?2, donee_id = ?3, kind = ?4, kinship = ?5,
-                    value_cents = ?6, right = ?7, account_id = ?8, duties_paid_cents = ?9, note = ?10 WHERE id = ?11",
+                    value_cents = ?6, right = ?7, account_id = ?8, duties_paid_cents = ?9, note = ?10,
+                    outside_share = ?11 WHERE id = ?12",
                 values,
             )?;
             if n == 0 {
@@ -436,7 +474,7 @@ impl Store {
         for (line, share) in lines.iter().zip(&deed.donees) {
             tx.execute(
                 "INSERT INTO donations (date, donor_id, donee_id, kind, kinship, value_cents, right, account_id,
-                    duties_paid_cents, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    duties_paid_cents, note, outside_share) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     deed.date.to_string(),
                     deed.donor_id,
@@ -447,7 +485,8 @@ impl Store {
                     deed.right.as_str(),
                     deed.account_id,
                     share.duties_paid_cents,
-                    deed.note.trim()
+                    deed.note.trim(),
+                    deed.outside_share
                 ],
             )?;
             ids.push(tx.last_insert_rowid());
@@ -461,6 +500,76 @@ impl Store {
             .into_iter()
             .filter(|d| ids.contains(&d.id))
             .collect())
+    }
+
+    // ------------------------------------------------------------ bequests
+
+    pub fn list_bequests(&self) -> Result<Vec<Bequest>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, testator_id, beneficiary_id, account_id, share_bp, amount_cents, note
+             FROM bequests ORDER BY testator_id, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Bequest {
+                id: r.get(0)?,
+                testator_id: r.get(1)?,
+                beneficiary_id: r.get(2)?,
+                account_id: r.get(3)?,
+                share_bp: r.get(4)?,
+                amount_cents: r.get(5)?,
+                note: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Creates (id = 0) or updates a bequest.
+    pub fn save_bequest(&self, b: &Bequest) -> Result<Bequest> {
+        b.validate()?;
+        self.get_person(b.testator_id)?;
+        self.get_person(b.beneficiary_id)?;
+        if let Some(a) = b.account_id {
+            self.get_account(a)?;
+        }
+        let amount = if b.account_id.is_some() { None } else { b.amount_cents };
+        let values = params![
+            b.testator_id,
+            b.beneficiary_id,
+            b.account_id,
+            b.share_bp,
+            amount,
+            b.note.trim(),
+            b.id
+        ];
+        let id = if b.id == 0 {
+            self.conn.execute(
+                "INSERT INTO bequests (testator_id, beneficiary_id, account_id, share_bp, amount_cents, note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                &values[..6],
+            )?;
+            self.conn.last_insert_rowid()
+        } else {
+            if self.conn.execute(
+                "UPDATE bequests SET testator_id = ?1, beneficiary_id = ?2, account_id = ?3, share_bp = ?4,
+                 amount_cents = ?5, note = ?6 WHERE id = ?7",
+                values,
+            )? == 0
+            {
+                return Err(Error::NotFound);
+            }
+            b.id
+        };
+        self.list_bequests()?
+            .into_iter()
+            .find(|x| x.id == id)
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn delete_bequest(&self, id: i64) -> Result<()> {
+        if self.conn.execute("DELETE FROM bequests WHERE id = ?1", [id])? == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
     }
 
     pub fn delete_donation(&self, id: i64) -> Result<()> {
@@ -698,6 +807,7 @@ mod tests {
             account_id: Some(joint.id),
             duties_paid_cents: None,
             note: " anniversaire ".into(),
+            outside_share: false,
         };
         let saved = s.save_donation(&gift).unwrap();
         assert_eq!(saved.note, "anniversaire");
@@ -807,6 +917,7 @@ mod tests {
             account_id: Some(house.account_id),
             donees: vec![share(me), share(brother.id)],
             update_owners: true,
+            outside_share: false,
             note: "Me Martin".into(),
         };
         let saved = s.record_gift(&deed).unwrap();

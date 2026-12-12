@@ -199,6 +199,7 @@ fn main() -> thunes_core::Result<()> {
         account_id,
         duties_paid_cents: None,
         note: String::new(),
+        outside_share: false,
     };
     s.save_donation(&gift(
         "2022-06-15",

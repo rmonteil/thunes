@@ -23,12 +23,6 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::model::Cents;
 
-/// 2026 plafond annuel de la Sécurité sociale (annual social security ceiling).
-pub const PASS_2026_CENTS: Cents = 48_060_00;
-/// Maximum employer matching (abondement) on a PEE: 8% of the PASS.
-pub const PEE_MATCH_CAP_CENTS: Cents = 3_844_80;
-/// Maximum employer matching on a PER collectif: 16% of the PASS.
-pub const PER_COLLECTIF_MATCH_CAP_CENTS: Cents = 7_689_60;
 /// Median monthly net salary in the private sector, full-time equivalent, 2023
 /// (Insee Première, October 2024).
 pub const INSEE_MEDIAN_NET_MONTHLY_CENTS: Cents = 2_183_00;
@@ -454,6 +448,10 @@ pub struct PayExtra {
     /// Invested in the PEE or PER (income-tax exempt) rather than received.
     #[serde(default)]
     pub placed: bool,
+    /// Paid into a PER collectif (PERECO/PERCO) rather than a PEE: an employer match
+    /// there reduces the PER deduction ceiling.
+    #[serde(default)]
+    pub to_per: bool,
     #[serde(default)]
     pub label: String,
 }
@@ -552,6 +550,10 @@ pub struct PersonSalary {
     /// Year of the taxable net used; `None` = last 12 months annualised.
     pub taxable_year: Option<i32>,
     pub per_ceiling_cents: Cents,
+    /// Employer match paid into a PER collectif over the same period, already
+    /// deducted from `per_ceiling_cents`.
+    #[serde(default)]
+    pub per_match_cents: Cents,
     /// Monthly net before tax / private-sector median net salary.
     pub median_ratio: Option<f64>,
     pub last_tax_rate: Option<f64>,
@@ -606,11 +608,12 @@ fn last_12_months(today: NaiveDate) -> BTreeSet<String> {
         .collect()
 }
 
-/// PER deduction ceiling from the year's taxable net salaries.
-pub fn per_ceiling(net_taxable_annual: Cents) -> Cents {
-    let pass = crate::finance::PASS_PREVIOUS_CENTS as f64;
-    let base = tax::taxable_from_salaries(net_taxable_annual) as f64;
-    c((base * 0.10).clamp(pass * 0.10, pass * 0.8))
+/// PER deduction ceiling for contributions paid in `contribution_year`, from
+/// the previous year's taxable net salaries.
+pub fn per_ceiling(net_taxable_annual: Cents, contribution_year: i32) -> Cents {
+    let (floor, cap) = crate::rules::per_bounds(contribution_year);
+    let base = tax::taxable_from_salaries(net_taxable_annual, contribution_year - 1) as f64;
+    c((base * 0.10).clamp(floor as f64, cap as f64))
 }
 
 /// Analysis of payslips and extras for the selected persons.
@@ -807,6 +810,17 @@ pub fn report(
                 None,
             )
         };
+        // the employer's match on a PER collectif counts against the ceiling
+        // (service-public F34982): over the year of reference, or the last 12 months
+        let per_match: Cents = extras
+            .iter()
+            .filter(|e| e.person_id == pid && e.kind == ExtraKind::EmployerMatch && e.to_per)
+            .filter(|e| match taxable_year {
+                Some(y) => e.date.year() == y,
+                None => e.date > today - chrono::Duration::days(365) && e.date <= today,
+            })
+            .map(|e| e.amount_cents)
+            .sum();
         let ratio = (net_before_monthly > 0)
             .then(|| net_before_monthly as f64 / INSEE_MEDIAN_NET_MONTHLY_CENTS as f64);
         people.push(PersonSalary {
@@ -818,7 +832,8 @@ pub fn report(
             net_before_tax_monthly_cents: net_before_monthly,
             net_taxable_annual_cents: taxable,
             taxable_year,
-            per_ceiling_cents: per_ceiling(taxable),
+            per_ceiling_cents: (per_ceiling(taxable, today.year()) - per_match).max(0),
+            per_match_cents: per_match,
             median_ratio: ratio,
             last_tax_rate: last.tax_rate,
         });
@@ -968,6 +983,15 @@ pub struct TaxEstimate {
     pub credits_cents: Cents,
     /// Tax after reductions, 0 below the €61 collection threshold (before credits).
     pub net_tax_cents: Cents,
+    /// Income year of the computation: selects the scale (notice year, or the
+    /// current year for an estimate).
+    pub income_year: i32,
+    /// Whether the scale of that year is official, from a bill, or carried forward.
+    pub rules_status: crate::rules::Status,
+    /// What to tell the user when the scale is not the official one of the year.
+    pub rules_note: Option<String>,
+    /// Quotient familial cap per half-part of that year.
+    pub qf_half_part_cap_cents: Cents,
 }
 
 impl TaxEstimate {
@@ -976,6 +1000,7 @@ impl TaxEstimate {
             parts: self.parts,
             couple: self.couple,
             single_parent: self.single_parent,
+            year: self.income_year,
         }
     }
 
@@ -1025,6 +1050,8 @@ pub struct TaxHousehold {
     /// Micro income subject to versement libératoire, after allowance: outside
     /// the progressive scale, but counted for the effective rate (CGI art. 197 C).
     pub effective_rate_extra_cents: Cents,
+    /// Year of the estimated income (the current year).
+    pub income_year: i32,
 }
 
 /// Income of an adult in the tax household, before allowances.
@@ -1040,14 +1067,14 @@ pub struct PersonIncome {
 
 /// Household's net taxable income: 10% salary allowance per person,
 /// pension allowance capped for the whole household.
-pub fn household_taxable(persons: &[PersonIncome]) -> Cents {
+pub fn household_taxable(persons: &[PersonIncome], income_year: i32) -> Cents {
     let salaries: Cents = persons
         .iter()
-        .map(|p| tax::taxable_from_salaries(p.salaries_cents))
+        .map(|p| tax::taxable_from_salaries(p.salaries_cents, income_year))
         .sum();
     let pensions: Vec<Cents> = persons.iter().map(|p| p.pensions_cents).collect();
     let other: Cents = persons.iter().map(|p| p.other_cents).sum();
-    salaries + tax::taxable_from_pensions(&pensions) + other
+    salaries + tax::taxable_from_pensions(&pensions, income_year) + other
 }
 
 /// Household tax: the entered notice takes precedence (income, parts), otherwise estimate.
@@ -1066,10 +1093,18 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         .filter(|p| *p >= 1.0)
         .unwrap_or(computed_parts);
     let couple = h.adults >= 2 && parts >= 2.0;
+    let from_notice = notice.and_then(|n| n.taxable_cents).is_some();
+    // A notice is computed with the scale of its own income year.
+    let income_year = notice
+        .filter(|_| from_notice)
+        .and_then(|n| n.year)
+        .unwrap_or(h.income_year);
+    let rules = crate::rules::income_tax(income_year);
     let household = tax::Household {
         parts,
         couple,
         single_parent: !couple && lives_alone && h.children > 0,
+        year: income_year,
     };
     let extra = h.effective_rate_extra_cents.max(0);
     let r = tax::compute_effective(taxable, extra, household);
@@ -1084,7 +1119,7 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         average_rate: ratio(r.tax_cents, taxable),
         qf_capped: r.qf_capped,
         decote_cents: r.decote_cents,
-        from_notice: notice.and_then(|n| n.taxable_cents).is_some(),
+        from_notice,
         per_room_cents: notice.and_then(|n| n.per_room_cents),
         withholding_rate: notice.and_then(|n| n.withholding_rate),
         computed_parts,
@@ -1092,6 +1127,10 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         reductions_cents: notice.and_then(|n| n.reductions_cents).unwrap_or(0).max(0),
         credits_cents: notice.and_then(|n| n.credits_cents).unwrap_or(0).max(0),
         net_tax_cents: 0,
+        income_year,
+        rules_status: rules.status,
+        rules_note: crate::rules::income_tax_note(&rules),
+        qf_half_part_cap_cents: rules.qf_half_part_cap_cents,
     })
     .map(|mut t| {
         t.net_tax_cents = t.net_tax_at(t.taxable_cents);
@@ -1372,12 +1411,12 @@ pub fn advice(
         });
     }
     if matched > 0 {
-        let room = PEE_MATCH_CAP_CENTS - matched;
+        let room = crate::rules::pee_match_cap(today.year()) - matched;
         steps.push(Step {
             key: "abondement",
             title: format!("Abondement de l'employeur : {} reçus sur 12 mois", euros(matched)),
             detail: if room > 0 {
-                format!("C'est de l'argent offert : vérifie dans ton accord d'entreprise combien il faut verser pour toucher l'abondement maximal. La loi le plafonne à {} par an sur le PEE (8 % du plafond de la Sécurité sociale) et à {} sur le PER collectif (16 %).", euros(PEE_MATCH_CAP_CENTS), euros(PER_COLLECTIF_MATCH_CAP_CENTS))
+                format!("C'est de l'argent offert : vérifie dans ton accord d'entreprise combien il faut verser pour toucher l'abondement maximal. La loi le plafonne à {} par an sur le PEE (8 % du plafond de la Sécurité sociale) et à {} sur le PER collectif (16 %).", euros(crate::rules::pee_match_cap(today.year())), euros(crate::rules::per_collectif_match_cap(today.year())))
             } else {
                 "Tu touches l'abondement maximal du PEE : bravo.".into()
             },
@@ -1393,7 +1432,7 @@ pub fn advice(
         steps.push(Step {
             key: "abondement",
             title: "Vérifier l'abondement de ton employeur".into(),
-            detail: format!("Si ton entreprise a un PEE ou un PER collectif, elle complète souvent tes versements : jusqu'à {} offerts par an sur le PEE. C'est le meilleur rendement possible : demande l'accord d'entreprise aux RH, puis note l'abondement reçu ici.", euros(PEE_MATCH_CAP_CENTS)),
+            detail: format!("Si ton entreprise a un PEE ou un PER collectif, elle complète souvent tes versements : jusqu'à {} offerts par an sur le PEE. C'est le meilleur rendement possible : demande l'accord d'entreprise aux RH, puis note l'abondement reçu ici.", euros(crate::rules::pee_match_cap(today.year()))),
             amount_cents: None,
             gain_cents: None,
             done: false,

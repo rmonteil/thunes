@@ -7,76 +7,49 @@
 
 use crate::model::Cents;
 
-/// 2026 scale (2025 income), 2026 finance act: upper bounds of the brackets
-/// for one part, in cents, and rates. Scale, 10% allowances, quotient familial
-/// cap and décote checked on 06/12/2026 against the impots.gouv.fr brochure
-/// pratique IR 2026 ("Chiffres clés" and "Calcul de l'impôt"). The scale for
-/// 2026 income will come from the 2027 finance act (the bill proposes +2.1%
-/// on the brackets, not yet voted).
-pub const BRACKETS: [(Cents, f64); 5] = [
-    (11_600_00, 0.0),
-    (29_579_00, 0.11),
-    (84_577_00, 0.30),
-    (181_917_00, 0.41),
-    (Cents::MAX, 0.45),
-];
+// The yearly figures (scale, allowances, quotient familial cap, décote)
+// live in `crate::rules`, by income year.
+use crate::rules;
 
-/// Flat 10% allowance for professional expenses, per person and on their
-/// salaries only (2025 income, indexed by 0.9%).
-pub const PRO_ALLOWANCE_CAP_CENTS: Cents = 14_555_00;
-pub const PRO_ALLOWANCE_FLOOR_CENTS: Cents = 509_00;
-
-/// 10% allowance on pensions (2025 income, declared in 2026): floor of €454
-/// per retiree, cap of €4,439 for the whole tax household. 2024 income: €450
-/// and €4,399, indexed by 0.9% like the scale (CGI art. 158-5-a;
-/// impots.gouv.fr, "Pensions de retraite" page; brochure pratique IR 2025 for
-/// the 2024 amounts; checked on 05/12/2026).
-pub const PENSION_ALLOWANCE_CAP_CENTS: Cents = 4_439_00;
-pub const PENSION_ALLOWANCE_FLOOR_CENTS: Cents = 454_00;
-
-/// Quotient familial cap (2025 income): maximum benefit per half-part
-/// beyond the base (1 part single, 2 parts as a couple), and for the first
-/// child's part of a single parent (box T).
-pub const QF_HALF_PART_CAP_CENTS: Cents = 1_807_00;
-pub const QF_SINGLE_PARENT_CAP_CENTS: Cents = 4_262_00;
-
-/// Décote (2025 income): €897 single, €1,483 as a couple, minus 45.25% of the tax.
-pub const DECOTE_SINGLE_CENTS: Cents = 897_00;
-pub const DECOTE_COUPLE_CENTS: Cents = 1_483_00;
-pub const DECOTE_RATE: f64 = 0.4525;
+/// Flat 10% allowance for professional expenses on a person's salaries,
+/// between the floor and the cap of the income year.
+pub fn salary_allowance(net_taxable_cents: Cents, income_year: i32) -> Cents {
+    let r = rules::income_tax(income_year);
+    (net_taxable_cents.max(0) / 10).clamp(r.pro_allowance_floor_cents, r.pro_allowance_cap_cents)
+}
 
 /// Net taxable income (after the 10% allowance) from a person's salaries.
-pub fn taxable_from_salaries(net_taxable_cents: Cents) -> Cents {
+pub fn taxable_from_salaries(net_taxable_cents: Cents, income_year: i32) -> Cents {
     if net_taxable_cents <= 0 {
         return 0;
     }
-    let allowance =
-        (net_taxable_cents / 10).clamp(PRO_ALLOWANCE_FLOOR_CENTS, PRO_ALLOWANCE_CAP_CENTS);
+    let allowance = salary_allowance(net_taxable_cents, income_year);
     (net_taxable_cents - allowance).max(0)
 }
 
 /// Net taxable income from the household's pensions, after the 10% allowance:
 /// floor per retiree, cap shared by the whole tax household.
-pub fn taxable_from_pensions(pensions_cents: &[Cents]) -> Cents {
+pub fn taxable_from_pensions(pensions_cents: &[Cents], income_year: i32) -> Cents {
+    let r = rules::income_tax(income_year);
     let total: Cents = pensions_cents.iter().map(|p| (*p).max(0)).sum();
     let allowance: Cents = pensions_cents
         .iter()
         .filter(|p| **p > 0)
-        .map(|p| (p / 10).max(PENSION_ALLOWANCE_FLOOR_CENTS.min(*p)))
+        .map(|p| (p / 10).max(r.pension_allowance_floor_cents.min(*p)))
         .sum::<Cents>()
-        .min(PENSION_ALLOWANCE_CAP_CENTS);
+        .min(r.pension_allowance_cap_cents);
     (total - allowance).max(0)
 }
 
 /// Progressive-scale tax for a number of parts, without cap or décote, and
 /// rate of the bracket reached.
-fn gross(taxable_cents: Cents, parts: f64) -> (f64, f64) {
+fn gross(taxable_cents: Cents, parts: f64, income_year: i32) -> (f64, f64) {
     let parts = parts.max(1.0);
     let per_part = taxable_cents.max(0) as f64 / parts;
     let mut tax = 0.0;
     let mut lower = 0.0;
     let mut marginal = 0.0;
-    for (upper, rate) in BRACKETS {
+    for (upper, rate) in rules::income_tax(income_year).brackets {
         let upper = upper as f64;
         if per_part > lower {
             tax += (per_part.min(upper) - lower) * rate;
@@ -93,6 +66,8 @@ pub struct Household {
     pub parts: f64,
     pub couple: bool,
     pub single_parent: bool,
+    /// Income year: selects the scale, the quotient cap and the décote.
+    pub year: i32,
 }
 
 impl Household {
@@ -102,11 +77,13 @@ impl Household {
 
     /// Maximum quotient familial benefit for the half-parts beyond the base.
     pub fn qf_cap(&self) -> f64 {
+        let r = rules::income_tax(self.year);
+        let half = r.qf_half_part_cap_cents as f64;
         let halves = ((self.parts - self.base_parts()) * 2.0).round().max(0.0);
         if self.single_parent && halves >= 2.0 {
-            QF_SINGLE_PARENT_CAP_CENTS as f64 + (halves - 2.0) * QF_HALF_PART_CAP_CENTS as f64
+            r.qf_single_parent_cap_cents as f64 + (halves - 2.0) * half
         } else {
-            halves * QF_HALF_PART_CAP_CENTS as f64
+            halves * half
         }
     }
 }
@@ -135,8 +112,8 @@ pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household)
     let extra = extra_cents.max(0);
     let total = taxable_cents.max(0) + extra;
     let base = h.base_parts().min(h.parts.max(1.0));
-    let (t_all, r_all) = gross(total, h.parts);
-    let (t_base, r_base) = gross(total, base);
+    let (t_all, r_all) = gross(total, h.parts, h.year);
+    let (t_base, r_base) = gross(total, base, h.year);
     let cap = h.qf_cap();
     let (mut tax, bracket_rate, qf_capped) = if t_base - t_all > cap {
         (t_base - cap, r_base, true)
@@ -150,14 +127,15 @@ pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household)
             0.0
         };
     }
+    let r = rules::income_tax(h.year);
     let limit = if h.couple {
-        DECOTE_COUPLE_CENTS
+        r.decote_couple_cents
     } else {
-        DECOTE_SINGLE_CENTS
+        r.decote_single_cents
     } as f64;
     let mut decote = 0.0;
-    if tax > 0.0 && tax < limit / DECOTE_RATE {
-        decote = (limit - DECOTE_RATE * tax).min(tax);
+    if tax > 0.0 && tax < limit / r.decote_rate {
+        decote = (limit - r.decote_rate * tax).min(tax);
         tax -= decote;
     }
     Computed {
@@ -200,11 +178,12 @@ pub fn saving_from_deduction_with(
 
 /// Gross tax (after cap and décote) and bracket, for a single person
 /// or a household of which only the parts are known.
-pub fn income_tax(taxable_cents: Cents, parts: f64) -> (Cents, f64) {
+pub fn income_tax(taxable_cents: Cents, parts: f64, income_year: i32) -> (Cents, f64) {
     let h = Household {
         parts,
         couple: parts >= 2.0,
         single_parent: false,
+        year: income_year,
     };
     let r = compute(taxable_cents, h);
     (r.tax_cents, r.bracket_rate)
@@ -238,6 +217,7 @@ mod tests {
             parts,
             couple,
             single_parent,
+            year: 2025,
         }
     }
 
@@ -330,29 +310,57 @@ mod tests {
     fn pension_allowance() {
         // Retired couple, €66,000 of pensions: allowance capped for the household
         assert_eq!(
-            taxable_from_pensions(&[33_000_00, 33_000_00]),
-            66_000_00 - PENSION_ALLOWANCE_CAP_CENTS
+            taxable_from_pensions(&[33_000_00, 33_000_00], 2025),
+            66_000_00 - rules::income_tax(2025).pension_allowance_cap_cents
         );
         // Small pension: 10%, with a floor per retiree
-        assert_eq!(taxable_from_pensions(&[20_000_00]), 18_000_00);
+        assert_eq!(taxable_from_pensions(&[20_000_00], 2025), 18_000_00);
         assert_eq!(
-            taxable_from_pensions(&[3_000_00]),
-            3_000_00 - PENSION_ALLOWANCE_FLOOR_CENTS
+            taxable_from_pensions(&[3_000_00], 2025),
+            3_000_00 - rules::income_tax(2025).pension_allowance_floor_cents
         );
-        assert_eq!(taxable_from_pensions(&[300_00]), 0);
-        assert_eq!(taxable_from_pensions(&[]), 0);
+        assert_eq!(taxable_from_pensions(&[300_00], 2025), 0);
+        assert_eq!(taxable_from_pensions(&[], 2025), 0);
     }
 
     #[test]
     fn ten_percent_allowance() {
-        assert_eq!(taxable_from_salaries(40_000_00), 36_000_00);
+        assert_eq!(taxable_from_salaries(40_000_00, 2025), 36_000_00);
         assert_eq!(
-            taxable_from_salaries(200_000_00),
-            200_000_00 - PRO_ALLOWANCE_CAP_CENTS
+            taxable_from_salaries(200_000_00, 2025),
+            200_000_00 - rules::income_tax(2025).pro_allowance_cap_cents
         );
         assert_eq!(
-            taxable_from_salaries(3_000_00),
-            3_000_00 - PRO_ALLOWANCE_FLOOR_CENTS
+            taxable_from_salaries(3_000_00, 2025),
+            3_000_00 - rules::income_tax(2025).pro_allowance_floor_cents
+        );
+    }
+
+    #[test]
+    fn scale_follows_the_income_year() {
+        let single = |year| Household {
+            parts: 1.0,
+            couple: false,
+            single_parent: false,
+            year,
+        };
+        // Same income: less tax each year as the brackets are indexed.
+        let t24 = compute(40_000_00, single(2024)).tax_cents;
+        let t25 = compute(40_000_00, single(2025)).tax_cents;
+        let t26 = compute(40_000_00, single(2026)).tax_cents;
+        assert!(t24 > t25 && t25 > t26, "{t24} {t25} {t26}");
+        // 2024 income: (29,315 − 11,497) × 11% + (40,000 − 29,315) × 30%
+        let expected = (17_818.0 * 0.11 + 10_685.0 * 0.30) * 100.0;
+        assert!((t24 as f64 - expected).abs() < 2.0, "{t24}");
+        // Allowance of the year
+        assert_eq!(
+            taxable_from_salaries(200_000_00, 2024),
+            200_000_00 - 14_426_00
+        );
+        // A year not published yet reuses the latest one.
+        assert_eq!(
+            compute(40_000_00, single(2030)).tax_cents,
+            compute(40_000_00, single(rules::latest_income_year())).tax_cents
         );
     }
 }

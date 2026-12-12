@@ -1,7 +1,7 @@
 //! Salary tracking commands: payslips, employee savings,
 //! year-by-year analysis and savings advice.
 
-use chrono::{Local, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use tauri::State;
 use thunes_core::finance::profile::{IncomeKind, IncomeLine};
@@ -204,8 +204,9 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
         adults: adults.len() as u32,
         children,
         lives_alone,
-        taxable_cents: salary::household_taxable(&incomes),
+        taxable_cents: salary::household_taxable(&incomes, today.year()),
         effective_rate_extra_cents: extra,
+        income_year: today.year(),
     };
     let notice = s.tax_notice()?;
     let per_too_old = adults
@@ -437,6 +438,71 @@ pub fn household_tax_estimate(
     state.with_reader(|s| {
         Ok(household_tax(s, &scope.unwrap_or_default(), Local::now().date_naive())?.estimate)
     })
+}
+
+/// Result of a check of the official-rates feed.
+#[derive(serde::Serialize, Default)]
+pub struct RulesRefresh {
+    /// Already checked today: nothing downloaded.
+    pub skipped: bool,
+    /// Official figures that changed (shown in « À faire »).
+    pub changes: Vec<thunes_core::rules::changes::RuleChange>,
+    pub error: Option<String>,
+    /// Last download of the feed, and the day the feed was last reviewed.
+    pub checked_on: Option<NaiveDate>,
+    pub feed_updated: Option<NaiveDate>,
+}
+
+/// Downloads the official-rates feed once a day (or now with `force`),
+/// validates and installs it, then records what changed.
+#[tauri::command]
+pub async fn rules_refresh(state: State<'_, AppState>, force: bool) -> Result<RulesRefresh> {
+    let today = Local::now().date_naive();
+    let status = |s: &thunes_core::Store| -> Result<(Option<NaiveDate>, Option<NaiveDate>)> {
+        Ok((
+            s.rules_feed_checked()?,
+            s.rules_feed()?.and_then(|f| f.updated),
+        ))
+    };
+    if !force && state.with_reader(|s| s.rules_feed_checked())? == Some(today) {
+        let (checked_on, feed_updated) = state.with_reader(status)?;
+        return Ok(RulesRefresh {
+            skipped: true,
+            checked_on,
+            feed_updated,
+            ..Default::default()
+        });
+    }
+    let mut out = RulesRefresh::default();
+    match thunes_sync::rules::fetch(thunes_core::rules::feed::URL).await {
+        Ok(text) => match serde_json::from_str::<thunes_core::rules::feed::Feed>(&text) {
+            Ok(feed) => {
+                if let Err(e) = state.with_store(|s| s.save_rules_feed(&feed, today)) {
+                    out.error = Some(format!("taux officiels refusés : {e}"));
+                    state.with_store(|s| s.set_rules_feed_checked(today))?;
+                }
+            }
+            Err(e) => out.error = Some(format!("taux officiels illisibles : {e}")),
+        },
+        Err(e) => out.error = Some(e.to_string()),
+    }
+    out.changes = state.with_store(|s| s.check_rule_changes(today))?;
+    (out.checked_on, out.feed_updated) = state.with_reader(status)?;
+    Ok(out)
+}
+
+/// Official figures that changed and are not read yet.
+#[tauri::command(async)]
+pub fn rule_changes(
+    state: State<'_, AppState>,
+) -> Result<Vec<thunes_core::rules::changes::RuleChange>> {
+    state.with_reader(|s| s.rule_changes(Local::now().date_naive()))
+}
+
+/// Yearly figures in use this year (thunes_core::rules): PASS, PER bounds…
+#[tauri::command]
+pub fn rules_info() -> thunes_core::rules::RulesInfo {
+    thunes_core::rules::info(Local::now().date_naive().year())
 }
 
 #[tauri::command(async)]
@@ -686,7 +752,10 @@ mod tests {
             .unwrap()
             .estimate
             .expect("estimated tax");
-        assert_eq!(t.taxable_cents, tax::taxable_from_pensions(&[33_000_00]));
+        assert_eq!(
+            t.taxable_cents,
+            tax::taxable_from_pensions(&[33_000_00], today.year())
+        );
         assert!(t.tax_cents > 0 && t.marginal_rate >= 0.11);
         // Employee with payslips and a studio rented at €750 per month (household line):
         // the rent also counts in the « payslips » branch
@@ -709,7 +778,7 @@ mod tests {
             .expect("estimated tax");
         assert_eq!(
             t.taxable_cents,
-            tax::taxable_from_salaries(39_600_00) + 6_300_00
+            tax::taxable_from_salaries(39_600_00, today.year()) + 6_300_00
         );
     }
 

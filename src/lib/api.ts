@@ -460,6 +460,20 @@ export interface Link {
   created_at: string;
 }
 
+/** A connection offered in the « Synchroniser » dialog, with its bank accounts. */
+export interface SyncTarget {
+  link_id: number;
+  label: string;
+  provider: Provider;
+  last_sync_at: string | null;
+  accounts: RemoteAccount[];
+}
+/** A connection to sync, without the bank accounts unchecked for this run. */
+export interface SyncChoice {
+  link_id: number;
+  skip: string[];
+}
+
 /** Account provided by a bank: tracked, or ignored (never recreated by sync). */
 export interface RemoteAccount {
   uid: string;
@@ -1594,7 +1608,7 @@ export interface Indicators {
       from_invested: boolean; fill: number; room_cents: number;
     }[];
     maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
-    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean; paid_this_year_cents?: number; room_cents?: number }[];
+    per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean; paid_this_year_cents?: number; room_cents?: number; floor_cents: number }[];
   };
   diversification: {
     liquid_share: number | null;
@@ -1701,6 +1715,8 @@ export interface Donation {
   account_id: number | null;
   duties_paid_cents: number | null;
   note: string;
+  /** Gift « hors part successorale »: not brought back when the estate is shared. */
+  outside_share: boolean;
 }
 
 // ------------------------------------------------ life insurance: beneficiaries
@@ -1820,6 +1836,9 @@ export interface TransmissionOverview {
   options: OptionSet[];
   events: DeathEvent[];
   gifts: GiftSummary[];
+  /** Date of the deaths simulated, and how many years from today. */
+  as_of: string;
+  years: number;
 }
 
 export interface LifeContract {
@@ -1828,6 +1847,8 @@ export interface LifeContract {
   clause_text: string;
   premiums_before_70_cents: number | null;
   premiums_after_70_cents: number | null;
+  /** Premiums paid before 13 October 1998 (part of the above). */
+  premiums_before_1998_cents: number | null;
   reviewed_on: string | null;
   beneficiaries: Beneficiary[];
   /** Joint subscription: the other insured person. */
@@ -1857,6 +1878,8 @@ export interface ContractEstimate {
   value_cents: number;
   premiums_before_70_cents: number;
   premiums_after_70_cents: number;
+  /** Capital arising from premiums paid before 13 October 1998: no duties. */
+  exempt_1998_cents: number;
   premiums_source: "manuel" | "versements" | "estime";
   base_990i_cents: number;
   base_757b_cents: number;
@@ -1891,6 +1914,8 @@ export interface BeneficiaryTotal {
 
 export interface Estate {
   value_cents: number;
+  /** Participation in acquests: claim on the survivor (+) or debt to them (−). */
+  participation_cents: number;
   praslicka_cents: number;
   heirs: [number, number][];
   /** False if other, unmodeled heirs may exist: minimum duties. */
@@ -1921,6 +1946,8 @@ export interface HeirDuty {
   usufruct: number;
   bare: number;
   share_cents: number;
+  /** Particular bequest received on top of the share (included in share_cents). */
+  bequest_cents: number;
   recalled_cents: number;
   allowance_cents: number;
   exempt: boolean;
@@ -1931,6 +1958,41 @@ export interface SuccessionEstimate {
   estate: Estate;
   heirs: HeirDuty[];
   duties_cents: number;
+  /** Gifts in advance brought back when the estate is shared (art. 843 of the Civil Code). */
+  civil_recall: CivilRecall[];
+  /** Gifts « hors part successorale » above the disposable quota. */
+  outside_share_excess_cents: number;
+  /** Particular bequests, after any reduction to the disposable quota. */
+  bequests: BequestValue[];
+  bequests_reduced_cents: number;
+}
+
+export interface BequestValue {
+  bequest_id: number;
+  beneficiary_id: number;
+  label: string;
+  cents: number;
+}
+
+/** A particular bequest of a will (legs particulier). */
+export interface Bequest {
+  id: number;
+  testator_id: number;
+  beneficiary_id: number;
+  /** Account or asset bequeathed; null for a sum of money. */
+  account_id: number | null;
+  /** Share of the testator's part of the account (10 000 = all). */
+  share_bp: number;
+  amount_cents: number | null;
+  note: string;
+}
+
+export interface CivilRecall {
+  person_id: number;
+  gifts_cents: number;
+  legal_cents: number;
+  after_cents: number;
+  exceeds: boolean;
 }
 
 export interface DeferredContract {
@@ -2004,6 +2066,8 @@ export interface GiftDeed {
   donees: { person_id: number; share_bp: number; kinship: Kinship | null; duties_paid_cents: number | null }[];
   update_owners: boolean;
   note: string;
+  /** Made « hors part successorale »: not brought back when the estate is shared. */
+  outside_share: boolean;
 }
 
 export interface GiftLine {
@@ -2316,14 +2380,18 @@ export const api = {
   setPersonPhoto: (personId: number, image: string) => invoke<PersonPhoto>("set_person_photo", { personId, image }),
   deletePersonPhoto: (personId: number) => invoke<void>("delete_person_photo", { personId }),
   accountOwners: (accountId: number) => invoke<Owner[]>("get_account_owners", { accountId }),
-  setAccountOwners: (accountId: number, owners: Owner[]) =>
-    invoke<Owner[]>("set_account_owners", { accountId, owners }),
+  setAccountOwners: (accountId: number, owners: Owner[], reversion?: boolean) =>
+    invoke<Owner[]>("set_account_owners", { accountId, owners, reversion: reversion ?? null }),
+  usufructReversion: (accountId: number) => invoke<boolean>("get_usufruct_reversion", { accountId }),
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
-  transmissionOverview: () => invoke<TransmissionOverview>("transmission_overview"),
+  transmissionOverview: (years = 0) => invoke<TransmissionOverview>("transmission_overview", { years }),
+  listBequests: () => invoke<Bequest[]>("list_bequests"),
+  saveBequest: (bequest: Bequest) => invoke<Bequest>("save_bequest", { bequest }),
+  deleteBequest: (id: number) => invoke<void>("delete_bequest", { id }),
   setCoupleSetup: (provision: boolean, option: SpouseOption | null) =>
     invoke<void>("set_couple_setup", { provision, option }),
   standardClause: (insuredId: number) => invoke<Beneficiary[]>("standard_clause", { insuredId }),
@@ -2402,6 +2470,10 @@ export const api = {
     invoke<SyncReport>("bank_complete", { linkId, redirectedUrl }),
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
+  /** Connections and bank accounts offered in the « Synchroniser » dialog. */
+  syncTargets: () => invoke<SyncTarget[]>("sync_targets"),
+  /** Syncs the chosen connections, leaving out the unchecked bank accounts. */
+  syncSelected: (choices: SyncChoice[]) => invoke<SyncReport[]>("sync_selected", { choices }),
   bankFetchHistory: (id: number) => invoke<SyncReport>("bank_fetch_history", { id }),
   bankAccounts: (id: number) => invoke<RemoteAccount[]>("bank_accounts", { id }),
   setBankAccountFollowed: (id: number, uid: string, followed: boolean) =>
@@ -2498,6 +2570,10 @@ export const api = {
   linkSalaryBudget: (personId: number, linked: boolean) => invoke<void>("link_salary_budget", { personId, linked }),
   taxNotice: () => invoke<TaxNotice>("tax_notice"),
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
+  /** Yearly figures in use this year (PASS, PER bounds…). */
+  rulesInfo: () => invoke<RulesInfo>("rules_info"),
+  /** Downloads the official-rates feed (once a day unless `force`), records what changed. */
+  rulesRefresh: (force: boolean) => invoke<RulesRefresh>("rules_refresh", { force }),
   perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
   declarationGuide: (scope: Scope | null = null) => invoke<DeclarationGuide>("declaration_guide", { scope }),
   declarationCheck: (id: string, done: boolean) => invoke<void>("declaration_check", { id, done }),
@@ -2614,6 +2690,8 @@ export interface PayExtra {
   kind: ExtraKind;
   amount_cents: number;
   placed: boolean;
+  /** Paid into a PER collectif rather than a PEE (a match there reduces the PER ceiling). */
+  to_per: boolean;
   label: string;
 }
 /** Payslip rules depending on its month (withholding tax, mutuelle…). */
@@ -2648,6 +2726,13 @@ export interface QueuedPayslip {
 // ------------------------------------------------ self-employed income
 
 export type Regime = "micro_vente" | "micro_services" | "micro_bnc" | "micro_cipav" | "reel";
+export interface MadelinDeductions {
+  health_cents: number;
+  health_ceiling_cents: number;
+  job_loss_cents: number;
+  job_loss_ceiling_cents: number;
+}
+
 export interface Activity {
   id: number;
   person_id: number;
@@ -2668,6 +2753,10 @@ export interface Activity {
   rate_override: number | null;
   /** Actual-expenses regime (au réel): expenses as a share of revenue. */
   expense_rate: number | null;
+  /** Real regime: yearly Madelin prévoyance / health contributions. */
+  madelin_health_cents: number | null;
+  /** Real regime: yearly Madelin loss-of-business contributions. */
+  madelin_job_loss_cents: number | null;
   archived: boolean;
 }
 export interface Invoice {
@@ -2738,6 +2827,7 @@ export interface ActivityStat {
   /** Last day of the ACRE, if granted. */
   acre_until: string | null;
   madelin_ceiling_cents: number | null;
+  madelin: MadelinDeductions | null;
   declarations: Declaration[];
 }
 export interface FreelanceAlert {
@@ -2849,6 +2939,8 @@ export interface PersonSalary {
   net_taxable_annual_cents: number;
   taxable_year: number | null;
   per_ceiling_cents: number;
+  /** Employer match on a PER collectif, already deducted from per_ceiling_cents. */
+  per_match_cents: number;
   median_ratio: number | null;
   last_tax_rate: number | null;
 }
@@ -2882,6 +2974,44 @@ export interface TaxEstimate {
   credits_cents: number;
   /** Tax after reductions, 0 below the 61 € threshold. */
   net_tax_cents: number;
+  /** Income year of the computation (notice year, or the current year). */
+  income_year: number;
+  rules_status: RulesStatus;
+  /** Shown when the scale is from a bill or carried forward. */
+  rules_note: string | null;
+  qf_half_part_cap_cents: number;
+}
+/** An official figure that changed (Livret A rate, PASS, tax scale). */
+export interface RuleChange {
+  key: string;
+  value: string;
+  title: string;
+  why: string;
+  applies_on: string | null;
+  detected: string;
+  view: string;
+  tab: string | null;
+}
+export interface RulesRefresh {
+  skipped: boolean;
+  changes: RuleChange[];
+  error: string | null;
+  /** Last download of the feed, and the day it was last reviewed. */
+  checked_on: string | null;
+  feed_updated: string | null;
+}
+/** Dated yearly figures (thunes_core::rules). */
+export type RulesStatus = "official" | "bill" | "carried";
+export interface RulesInfo {
+  income_year: number;
+  income_tax_note: string | null;
+  pass_year: number;
+  pass_cents: number;
+  pass_status: RulesStatus;
+  per_floor_cents: number;
+  per_cap_cents: number;
+  pee_match_cap_cents: number;
+  per_collectif_match_cap_cents: number;
 }
 export type PerVerdictKind = "interessant" | "neutre" | "pas_interessant" | "pas_maintenant" | "impot_nul" | "plafond_atteint" | "trop_age";
 /** Benefit of a PER deposit (single engine salary::per). */

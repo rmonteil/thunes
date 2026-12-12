@@ -65,7 +65,9 @@ fn table(rates: &[((i32, u32), f64)], d: NaiveDate, before: f64) -> f64 {
 }
 
 pub fn lep_rate(d: NaiveDate) -> f64 {
-    table(LEP_RATES, d, 0.0475)
+    // Completed by the official-rates feed (rates announced after this release).
+    let rates = crate::rules::feed::extend_rates(LEP_RATES, crate::rules::feed::Regulated::Lep);
+    table(&rates, d, 0.0475)
 }
 
 /// CEL: two thirds of the Livret A rate, rounded to the quarter point.

@@ -214,6 +214,19 @@ export const STATIC = {
     example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
     where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
   },
+  "per.match": {
+    source: "per",
+    title: "Abondement sur le PER collectif",
+    text: "Ce que ton employeur verse sur ton PER d'entreprise collectif (PERECO, ancien PERCO) est retiré de ton plafond de déduction de l'année : 10 % de tes revenus d'activité de l'année d'avant, moins cet abondement (et moins les cotisations d'un PER obligatoire d'entreprise). Thunes le déduit pour toi. Ton avis d'impôt donne le plafond exact.",
+    example: "Plafond de 5 000 €, 1 200 € d'abondement sur le PERECO : 3 800 € de versements déductibles.",
+  },
+  "life.before1998": {
+    source: "av_before_1998",
+    title: "Versé avant le 13 octobre 1998",
+    text: "Les primes versées avant le 13/10/1998 ne sont pas taxées au décès (sauf, sur un contrat ouvert à partir du 20/11/1991, celles versées après 70 ans). Un contrat ouvert avant le 20/11/1991 ne connaît pas la règle des 70 ans : tout ce qui a été versé depuis le 13/10/1998 relève de l'abattement de 152 500 € par bénéficiaire. Indique la date d'ouverture dans la fiche du compte.",
+    example: "Contrat ouvert en 1988, 60 000 € versés avant 1998 sur 100 000 € : 60 % du capital passe sans aucune taxe.",
+    where: "Relevé de situation ou historique des versements demandé à l'assureur.",
+  },
   "life.after70": {
     source: "assurance_vie",
     title: "Versé après 70 ans",
@@ -237,6 +250,13 @@ export const STATIC = {
     title: "Ce qui est donné",
     text: "Une somme d'argent ou des titres, ou un de tes comptes et biens. Choisir un compte ou un bien met à jour ses titulaires (case cochée) : le bénéficiaire en devient propriétaire, ou nu-propriétaire.",
     example: "La maison de famille donnée en nue-propriété à tes deux enfants.",
+  },
+  "gift.outside_share": {
+    source: "civil_recall",
+    title: "Hors part successorale",
+    text: "Par défaut, une donation à un héritier est une avance sur sa part d'héritage : à ton décès, elle est ajoutée à la succession pour calculer les parts, et il reçoit d'autant moins (c'est le « rapport », quel que soit l'âge du don). Faite « hors part successorale » (mention dans l'acte), elle s'ajoute à sa part au lieu de s'y imputer, dans la limite de la quotité disponible (la moitié avec un enfant, un tiers avec deux, un quart avec trois ou plus). Une donation-partage et un présent d'usage ne sont jamais rapportés.",
+    example: "Tu as donné 100 000 € à ta fille et laisses 300 000 € à tes deux enfants : chacun a droit à 200 000 €, ta fille reçoit 100 000 € et son frère 200 000 €.",
+    where: "Dans l'acte de donation ou la déclaration de don manuel : la mention « hors part successorale » ou « par préciput ». Sans mention, c'est une avance.",
   },
   "gift.right": {
     source: "demembrement",
@@ -322,6 +342,12 @@ export const STATIC = {
     title: "Titulaires",
     text: "À qui appartient le compte, et dans quelle proportion. Un compte joint se partage souvent 50/50. Pour un bien donné avec réserve d'usufruit, choisis « usufruit » pour le donateur et « nue-propriété » pour les enfants.",
     example: "Compte joint d'un couple : toi 50 %, ton conjoint 50 %.",
+  },
+  "usufruct_reversion": {
+    title: "Réversion d'usufruit",
+    text: "Clause de l'acte de donation : quand les deux parents donnent la nue-propriété en gardant l'usufruit, celui qui survit garde l'usufruit de tout le bien. Sans elle, la part d'usufruit du premier qui décède revient aux nus-propriétaires. Entre époux, cette réversion ne coûte pas de droits.",
+    where: "Dans l'acte de donation, chez le notaire (« réserve d'usufruit au profit du donateur et, après son décès, de son conjoint »).",
+    source: "gift_exemptions",
   },
 } satisfies Record<string, HelpEntry>;
 
@@ -623,6 +649,12 @@ export function helpFor(key: HelpKey, ctx: HelpCtx = {}): HelpEntry {
 
 /** Inheritance excluding life insurance (Transmission). */
 export const SUCCESSION_HELP: Record<string, HelpEntry> = {
+  civil_recall: {
+    title: "Donations rapportées",
+    source: "civil_recall",
+    text: "Une donation faite à un héritier en avance sur sa part, quel que soit son âge, est ajoutée à la succession pour calculer la part de chacun, puis retirée de ce qu'il reçoit : les enfants sont traités à égalité. Les droits portent sur ce que chacun reçoit vraiment. Thunes compte chaque don à sa valeur du jour du don ; le notaire retient la valeur du bien au moment du partage (pour une somme d'argent, le montant donné). Pas de rapport pour une donation-partage, un présent d'usage ou un don « hors part successorale ».",
+    example: "300 000 € à partager entre deux enfants, dont l'une a reçu 100 000 € : 200 000 € chacun, elle reçoit 100 000 € et son frère 200 000 €.",
+  },
   gross: {
     title: "Comptes et biens de la personne",
     source: "marriage_contract",
@@ -691,6 +723,18 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
 
 /** Transmission › overview: estate, life insurance and gifts together. */
 export const ESTATE_HELP: Record<string, HelpEntry> = {
+  horizon: {
+    title: "Quand ?",
+    text: "Aujourd'hui : les valeurs connues. Plus tard : chaque compte grandit à son rendement moyen attendu (celui des projections, frais déduits, le taux saisi pour un livret ou un PEL), les crédits sont remboursés selon leur tableau, chacun a vieilli (l'usufruit vaut moins) et les donations de plus de 15 ans ne réduisent plus l'abattement. Sans nouveaux versements ni donations.",
+    example: "Dans 20 ans, une assurance vie de 200 000 € à 4 % vaut environ 438 000 €.",
+  },
+  bequests: {
+    title: "Legs particuliers",
+    source: ["will", "inheritance_tax"],
+    text: "Un bien précis ou une somme laissés par testament à une personne. Le légataire ne paie pas les dettes de la succession, mais il paie des droits selon son lien avec toi (60 % pour quelqu'un sans lien de parenté, après 1 594 €). Un legs à un enfant s'ajoute à sa part ; un legs au conjoint compte dans ses droits. Avec des enfants, les legs ne peuvent pas dépasser la quotité disponible (la moitié avec un enfant, un tiers avec deux, un quart avec trois ou plus) : au-delà, Thunes les réduit.",
+    example: "Ta montre à ton filleul et 10 000 € à une amie : ils sortent de la succession, tes enfants se partagent le reste.",
+    where: "Dans ton testament (olographe ou chez le notaire).",
+  },
   union: {
     source: "marriage_contract",
     title: "Ton régime",
@@ -743,12 +787,18 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   second: {
     title: "Après les deux décès",
-    text: "Le plus âgé est supposé décéder le premier, puis l'autre aujourd'hui aussi, aux valeurs d'aujourd'hui. Le survivant transmet ses propres biens, plus ce qu'il a reçu en pleine propriété et en assurance vie au premier décès. C'est la vue qui permet de comparer les choix : un abattement de 100 000 € par enfant et par parent, deux fois.",
+    text: "Le plus âgé est supposé décéder le premier, puis l'autre le même jour, aux valeurs de la date choisie (aujourd'hui ou plus tard). Le survivant transmet ses propres biens, plus ce qu'il a reçu en pleine propriété et en assurance vie au premier décès. C'est la vue qui permet de comparer les choix : un abattement de 100 000 € par enfant et par parent, deux fois.",
+  },
+  participation: {
+    source: "marriage_contract",
+    title: "Créance de participation",
+    text: "En participation aux acquêts, au décès, le notaire compare ce que chaque époux a gagné pendant le mariage : son patrimoine d'aujourd'hui, moins ce qu'il avait avant le mariage et ce qu'il a reçu par donation ou héritage (« bien propre » dans la fiche du compte). Celui qui s'est le moins enrichi reçoit la moitié de la différence. Ce n'est pas un héritage : pas de droits sur cette somme. Thunes prend les valeurs d'aujourd'hui ; le notaire réévalue les biens d'avant le mariage.",
+    example: "Tu as gagné 300 000 € pendant le mariage, ton conjoint 100 000 € : la succession du premier qui décède règle 100 000 € (ou les reçoit).",
   },
   own_property: {
     source: "marriage_contract",
     title: "Bien propre",
-    text: "Mariés sans contrat, ce que tu possédais avant le mariage, ou ce que tu as reçu par donation ou héritage, reste à toi seul : il entre en entier dans ta succession, sans moitié pour ton conjoint. Les biens immobiliers reçus en donation ou en héritage sont déjà comptés ainsi.",
+    text: "Mariés sans contrat, ce que tu possédais avant le mariage, ou ce que tu as reçu par donation ou héritage, reste à toi seul : il entre en entier dans ta succession, sans moitié pour ton conjoint. En participation aux acquêts, il ne compte pas dans ton enrichissement pendant le mariage. Les biens immobiliers reçus en donation ou en héritage sont déjà comptés ainsi.",
   },
   housing_right: {
     source: "survivor_housing",
@@ -762,7 +812,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   limits: {
     title: "Ce que Thunes ne calcule pas",
-    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, le rappel fiscal des donations dans le partage civil, les legs particuliers d'un testament, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",
@@ -1484,6 +1534,19 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     title: "Taux de cotisations personnalisé",
     text: "À remplir seulement si ton taux n'est ni le taux normal ni celui de l'ACRE (que Thunes calcule seul : coche « ACRE »). Ce taux s'applique alors à tous tes encaissements. Laisse vide sinon : Thunes applique le barème de l'année d'encaissement (2026 : 12,3 % vente, 21,2 % prestations, 25,6 % libéral, 23,2 % Cipav).",
     where: "Sur ta dernière déclaration URSSAF, le taux appliqué à ton chiffre d'affaires.",
+  },
+  madelin_health: {
+    title: "Madelin prévoyance et santé",
+    source: "madelin_insurance",
+    text: "Au réel : tes cotisations annuelles de contrats Madelin de prévoyance (arrêt de travail, invalidité, décès) et de mutuelle santé. Elles se déduisent de ton bénéfice jusqu'à 3,75 % du bénéfice plus 7 % du plafond de la Sécurité sociale, sans dépasser 3 % de 8 fois ce plafond. Au-delà, la part en trop n'est pas déductible.",
+    example: "Bénéfice de 56 000 € en 2026 : jusqu'à 2 100 + 3 364 = 5 464 € déductibles.",
+    where: "Attestation annuelle de ton assureur (« cotisations déductibles loi Madelin »).",
+  },
+  madelin_job_loss: {
+    title: "Madelin perte d'emploi",
+    source: "madelin_insurance",
+    text: "Au réel : tes cotisations annuelles d'assurance perte d'emploi subie (chômage du chef d'entreprise). Déductibles jusqu'à 1,875 % du bénéfice (dans la limite de 8 fois le plafond de la Sécurité sociale), avec un minimum de 2,5 % de ce plafond.",
+    example: "Bénéfice de 100 000 € : jusqu'à 1 875 € déductibles.",
   },
   expense_rate: {
     title: "Charges de l'activité",

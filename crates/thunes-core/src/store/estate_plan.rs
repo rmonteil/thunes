@@ -120,6 +120,9 @@ pub struct TransmissionOverview {
     pub options: Vec<OptionSet>,
     pub events: Vec<DeathEvent>,
     pub gifts: Vec<GiftSummary>,
+    /// Date of the deaths simulated, and how many years from today.
+    pub as_of: NaiveDate,
+    pub years: u32,
 }
 
 /// The couple ("Moi" and the spouse) alive at the date, "Moi" first.
@@ -253,19 +256,34 @@ impl Store {
     /// Transmission overview at a date: each death of the couple, then both deaths in
     /// each order.
     pub fn transmission_overview(&self, date: NaiveDate) -> Result<TransmissionOverview> {
+        self.transmission_overview_in(date, 0)
+    }
+
+    /// Same, for deaths `years` from now: every account grown at its expected return,
+    /// loans repaid on schedule, ages and the 15-year gift recall at that date.
+    pub fn transmission_overview_in(
+        &self,
+        today: NaiveDate,
+        years: u32,
+    ) -> Result<TransmissionOverview> {
+        let date = today
+            .checked_add_months(chrono::Months::new(12 * years))
+            .unwrap_or(today);
+        let growth = self.growth(today, date)?;
+        let growth = (years > 0).then_some(&growth);
         let persons = self.list_persons()?;
         let donations = self.list_donations()?;
         let setup = self.couple_setup()?;
         let couple = couple_of(&persons, date);
         let ids: Vec<i64> = couple.iter().map(|p| p.id).collect();
-        let insurance = self.life_estimate(date, &[])?;
+        let insurance = self.life_estimate_with(date, &[], growth)?;
         let first_insurance = |id: i64| {
             insurance
                 .iter()
                 .find(|e| e.insured_id == id && e.second_death_of.is_none())
         };
         let estates: std::collections::HashMap<i64, Estate> = self
-            .estates(&ids, &[], &persons, date, &[], &setup)?
+            .estates(&ids, &[], &persons, date, &[], &setup, growth)?
             .into_iter()
             .map(|(id, e)| (id, with_orphan_insurance(&e, first_insurance(id))))
             .collect();
@@ -297,10 +315,10 @@ impl Store {
                 let absent = [first.id];
                 let seq = Sequence {
                     alone: self
-                        .estates(&[survivor.id], &[], &persons, date, &absent, &setup)?
+                        .estates(&[survivor.id], &[], &persons, date, &absent, &setup, growth)?
                         .remove(&survivor.id),
                     insurance: self
-                        .life_estimate(date, &absent)?
+                        .life_estimate_with(date, &absent, growth)?
                         .into_iter()
                         .find(|e| e.insured_id == survivor.id && e.second_death_of.is_none()),
                 };
@@ -311,10 +329,12 @@ impl Store {
                     let added = inherited_by(survivor.id, f, first_insurance(first.id));
                     // the quasi-usufruct restitution is a debt of the survivor's estate
                     let owed = restitution_owed(survivor.id, first_insurance(first.id));
+                    // participation in acquests settled on the first death
+                    let claim = -f.estate.participation_cents;
                     let mut e = base;
-                    e.gross_cents += added;
-                    e.debts_cents += owed;
-                    e.value_cents += added - owed;
+                    e.gross_cents += added + claim.max(0);
+                    e.debts_cents += owed + (-claim).max(0);
+                    e.value_cents += added - owed + claim;
                     Some((duties(survivor, &e, &present), added))
                 };
                 let (Some(first_succ), Some(base)) = (firsts.get(&first.id), estates.get(&first.id))
@@ -410,7 +430,10 @@ impl Store {
             setup,
             options,
             events,
-            gifts: gift_summaries(&couple, &persons, &donations, setup.union, date),
+            // what can still be given is about today
+            gifts: gift_summaries(&couple_of(&persons, today), &persons, &donations, setup.union, today),
+            as_of: date,
+            years,
         })
     }
 }
@@ -671,6 +694,21 @@ mod tests {
         )
         .unwrap();
         let o = s.transmission_overview(d).unwrap();
+        // in 10 years: the Livret A has grown at its rate, the people are older
+        let later = s.transmission_overview_in(d, 10).unwrap();
+        assert_eq!(later.years, 10);
+        assert_eq!(later.as_of, d.checked_add_months(chrono::Months::new(120)).unwrap());
+        let gross = |o: &TransmissionOverview| {
+            o.events
+                .iter()
+                .find(|e| e.deceased_id == me && e.after_id.is_none())
+                .and_then(|e| e.succession.as_ref())
+                .map(|s| s.estate.gross_cents)
+                .unwrap()
+        };
+        let expected = (2_000_000_00f64 * (1.0 + crate::projection::LIVRET_A_RATE).powf((later.as_of - d).num_days() as f64 / 365.25)).round() as Cents;
+        assert!((gross(&later) - expected).abs() < 1_000_00, "{} vs {expected}", gross(&later));
+        assert_eq!(gross(&o), 2_000_000_00);
         // both orders
         assert_eq!(o.options.len(), 2);
         let set = o.options.iter().find(|x| x.first_id == me).unwrap();

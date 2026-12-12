@@ -61,9 +61,6 @@ pub fn ceiling_source(kind: AccountKind) -> &'static str {
 /// Shared ceiling of the PEA and PEA-PME of a single holder.
 pub const PEA_GLOBAL_CEILING_CENTS: Cents = 225_000_00;
 
-/// Annual Social Security ceiling of the previous year (basis of the PER
-/// deduction ceiling for 2026 contributions): €47,100 (PASS 2025).
-pub const PASS_PREVIOUS_CENTS: Cents = 47_100_00;
 /// Debt-ratio threshold recommended by the HCSF.
 pub const DEBT_RATIO_LIMIT: f64 = 0.35;
 /// Deposit guarantee (FGDR) per institution and per person.
@@ -421,6 +418,8 @@ pub struct PerCeiling {
     pub paid_this_year_cents: Cents,
     /// Remaining deductible this year: ceiling minus this year's contributions.
     pub room_cents: Cents,
+    /// Minimum ceiling of the year: 10 % of the previous year's PASS.
+    pub floor_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -857,7 +856,12 @@ fn budget(inp: &Inputs, tracks: &[Track]) -> Budget {
     let hh = household_factor(inp);
     let mut by_income: BTreeMap<IncomeKind, f64> = BTreeMap::new();
     let (mut recurring, mut variable, mut passive) = (0.0, 0.0, 0.0);
-    for l in inp.profile.incomes.iter().filter(|l| !inp.profile.in_payslips(l)) {
+    for l in inp
+        .profile
+        .incomes
+        .iter()
+        .filter(|l| !inp.profile.in_payslips(l))
+    {
         let m = l.frequency.monthly(l.amount_cents) * line_factor(l.person_id, inp, hh);
         *by_income.entry(l.kind).or_default() += m;
         if l.kind.is_recurring() {
@@ -1635,7 +1639,8 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         let annual = inp.salary_taxable[p] as f64;
         let e = pro.entry(Some(*p)).or_default();
         e.0 += annual;
-        e.1 += crate::salary::tax::taxable_from_salaries(inp.salary_taxable[p]) as f64;
+        e.1 += crate::salary::tax::taxable_from_salaries(inp.salary_taxable[p], today.year() - 1)
+            as f64;
     }
     // Invoices give the real self-employment income (after the micro allowance):
     // they replace the "Revenu d'indépendant" line of the budget.
@@ -1680,8 +1685,8 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             }
         }
     }
-    let floor = PASS_PREVIOUS_CENTS as f64 * 0.10;
-    let cap = PASS_PREVIOUS_CENTS as f64 * 0.8;
+    let (floor, cap) = crate::rules::per_bounds(today.year());
+    let (floor, cap) = (floor as f64, cap as f64);
     // This year's contributions to each holder's PERs.
     let mut paid: BTreeMap<Option<i64>, Cents> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.account.kind == AccountKind::Per) {
@@ -1710,6 +1715,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
                 from_invoices: person_id.is_some_and(|p| from_invoices.contains(&p)),
                 paid_this_year_cents: p,
                 room_cents: (ceiling - p).max(0),
+                floor_cents: c(floor),
             }
         })
         .collect();

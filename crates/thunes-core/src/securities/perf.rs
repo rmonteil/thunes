@@ -40,7 +40,8 @@ fn ym(y: i32, m: u32) -> NaiveDate {
 
 /// Livret A rate in force on a date (4 % before August 2008, order of magnitude).
 pub fn livret_a_rate(d: NaiveDate) -> f64 {
-    LIVRET_A_RATES
+    // Completed by the official-rates feed (rates announced after this release).
+    crate::rules::feed::extend_rates(LIVRET_A_RATES, crate::rules::feed::Regulated::LivretA)
         .iter()
         .rev()
         .find(|((y, m), _)| ym(*y, *m) <= d)
@@ -73,7 +74,7 @@ fn grow(
 }
 
 fn livret_breaks() -> Vec<NaiveDate> {
-    LIVRET_A_RATES
+    crate::rules::feed::extend_rates(LIVRET_A_RATES, crate::rules::feed::Regulated::LivretA)
         .iter()
         .map(|((y, m), _)| ym(*y, *m))
         .collect()

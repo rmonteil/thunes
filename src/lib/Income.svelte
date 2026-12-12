@@ -73,7 +73,7 @@
               {:else if p.from_payslips}
                 <p class="muted small">Source : le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées (reportables 5 ans).</p>
               {:else}
-                <p class="muted small">Source : estimation, 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins 4 710 €). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.</p>
+                <p class="muted small">Source : estimation, 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins {money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.</p>
                 <p class="acts"><button class="bridge small" onclick={() => openPayslipForm()}>Ajouter mes bulletins de paie</button></p>
               {/if}
             </div>

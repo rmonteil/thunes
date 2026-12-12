@@ -38,45 +38,9 @@ pub fn generation(birth: NaiveDate) -> (u32, u32) {
 }
 
 /// Plafond annuel de la Sécurité sociale (PASS, annual social security ceiling), in cents.
+/// Single source: [`crate::rules::pass`].
 pub fn pass(year: i32) -> Cents {
-    const TABLE: [(i32, Cents); 25] = [
-        (2002, 28_224_00),
-        (2003, 29_184_00),
-        (2004, 29_712_00),
-        (2005, 30_192_00),
-        (2006, 31_068_00),
-        (2007, 32_184_00),
-        (2008, 33_276_00),
-        (2009, 34_308_00),
-        (2010, 34_620_00),
-        (2011, 35_352_00),
-        (2012, 36_372_00),
-        (2013, 37_032_00),
-        (2014, 37_548_00),
-        (2015, 38_040_00),
-        (2016, 38_616_00),
-        (2017, 39_228_00),
-        (2018, 39_732_00),
-        (2019, 40_524_00),
-        (2020, 41_136_00),
-        (2021, 41_136_00),
-        (2022, 41_136_00),
-        (2023, 43_992_00),
-        (2024, 46_368_00),
-        (2025, 47_100_00),
-        (2026, 48_060_00),
-    ];
-    if let Some((_, v)) = TABLE.iter().find(|(y, _)| *y == year) {
-        return *v;
-    }
-    let (first, first_v) = TABLE[0];
-    let (last, last_v) = TABLE[TABLE.len() - 1];
-    if year < first {
-        // Before 2002: about +2.5% per year.
-        (first_v as f64 / 1.025f64.powi(first - year)).round() as Cents
-    } else {
-        (last_v as f64 * 1.02f64.powi(year - last)).round() as Cents
-    }
+    crate::rules::pass(year)
 }
 
 /// Income that credits a quarter: 150 hours at the Smic (€1,803 in 2026), i.e.

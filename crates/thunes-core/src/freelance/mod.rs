@@ -34,8 +34,6 @@ pub const DEFAULT_PAYMENT_DAYS: u64 = 30;
 /// Real regime: social contributions of a self-employed person, as a share of
 /// profit before contributions. Order of magnitude (≈ 45 % of income after contributions).
 pub const REAL_SOCIAL_RATE: f64 = 0.31;
-/// 2026 annual Social Security ceiling (Madelin, PER 154 bis).
-pub const PASS_CENTS: Cents = crate::salary::PASS_2026_CENTS;
 
 /// Tax regime of the activity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -224,6 +222,13 @@ pub struct Activity {
     /// Real regime: business expenses, as a share of revenue.
     #[serde(default)]
     pub expense_rate: Option<f64>,
+    /// Real regime: yearly Madelin contributions for prévoyance and health
+    /// (mutuelle), deductible from the profit within a ceiling (art. 154 bis).
+    #[serde(default)]
+    pub madelin_health_cents: Option<Cents>,
+    /// Real regime: yearly Madelin contributions against loss of business.
+    #[serde(default)]
+    pub madelin_job_loss_cents: Option<Cents>,
     #[serde(default)]
     pub archived: bool,
 }
@@ -397,12 +402,11 @@ pub fn cfe_return_deadline(started_on: NaiveDate) -> NaiveDate {
 /// of the 2nd bracket of the scale of the previous year). 2026: €29,315
 /// (2024 income); 2027: €29,579 (2025 income, entreprendre.service-public.gouv.fr
 /// F23267, checked on 11/12/2026).
+/// Taken from the dated scales (`crate::rules`); None when the scale of
+/// `year - 2` is not official yet.
 pub fn liberatoire_rfr_cap_per_part(year: i32) -> Option<Cents> {
-    match year {
-        2026 => Some(29_315_00),
-        2027 => Some(29_579_00),
-        _ => None,
-    }
+    let r = crate::rules::income_tax(year - 2);
+    (r.status == crate::rules::Status::Official).then_some(r.brackets[1].0)
 }
 
 /// SIRET check: 14 digits whose Luhn sum is a multiple of 10 (La Poste's
@@ -746,18 +750,70 @@ pub fn taxable(a: &Activity, revenue: Cents, year: i32) -> (Cents, Cents) {
         let allowance = c(revenue as f64 * a.regime.allowance()).max(MICRO_MIN_ALLOWANCE_CENTS);
         (revenue - allowance).max(0)
     } else {
-        let s = split(a, revenue, jan1(year));
-        (revenue - s.expenses_cents - s.social_cents).max(0)
+        let before = profit_before_madelin(a, revenue, year);
+        (before - madelin_deductions(a, before, year).deductible_cents()).max(0)
     };
     (if a.liberatoire { 0 } else { pro }, pro)
+}
+
+/// Real regime: profit before the Madelin contributions, the base of their ceilings.
+pub fn profit_before_madelin(a: &Activity, revenue: Cents, year: i32) -> Cents {
+    let s = split(a, revenue, jan1(year));
+    revenue - s.expenses_cents - s.social_cents
+}
+
+/// Madelin contributions of a real-regime activity against their ceilings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MadelinDeductions {
+    pub health_cents: Cents,
+    pub health_ceiling_cents: Cents,
+    pub job_loss_cents: Cents,
+    pub job_loss_ceiling_cents: Cents,
+}
+
+impl MadelinDeductions {
+    pub fn deductible_cents(&self) -> Cents {
+        self.health_cents.min(self.health_ceiling_cents)
+            + self.job_loss_cents.min(self.job_loss_ceiling_cents)
+    }
+    /// Contributions above the ceilings: not deductible.
+    pub fn excess_cents(&self) -> Cents {
+        (self.health_cents - self.health_ceiling_cents).max(0)
+            + (self.job_loss_cents - self.job_loss_ceiling_cents).max(0)
+    }
+}
+
+pub fn madelin_deductions(a: &Activity, profit: Cents, year: i32) -> MadelinDeductions {
+    MadelinDeductions {
+        health_cents: a.madelin_health_cents.unwrap_or(0).max(0),
+        health_ceiling_cents: madelin_health_ceiling(profit, year),
+        job_loss_cents: a.madelin_job_loss_cents.unwrap_or(0).max(0),
+        job_loss_ceiling_cents: madelin_job_loss_ceiling(profit, year),
+    }
+}
+
+/// Madelin prévoyance and health ceiling (art. 154 bis II 2°; BOI-BIC-CHG-40-50-40-20
+/// § 90): 3.75 % of the profit plus 7 % of the PASS, at least 7 % of the PASS, at most
+/// 3 % of 8 PASS.
+pub fn madelin_health_ceiling(profit: Cents, year: i32) -> Cents {
+    let pass = crate::rules::pass(year) as f64;
+    let floor = 0.07 * pass;
+    c((profit.max(0) as f64 * 0.0375 + floor).min(0.03 * 8.0 * pass))
+}
+
+/// Madelin loss-of-business ceiling (art. 154 bis II 3°; same BOI § 110): 1.875 % of
+/// the profit within 8 PASS, at least 2.5 % of the PASS.
+pub fn madelin_job_loss_ceiling(profit: Cents, year: i32) -> Cents {
+    let pass = crate::rules::pass(year) as f64;
+    c((profit.max(0) as f64).min(8.0 * pass) * 0.01875).max(c(0.025 * pass))
 }
 
 /// Madelin ceiling (PER, article 154 bis, self-employed under the real regime): 10 % of
 /// profit up to 8 PASS, plus 15 % of the portion between 1 and 8 PASS;
 /// at least 10 % of the PASS.
-pub fn madelin_ceiling(profit: Cents) -> Cents {
+pub fn madelin_ceiling(profit: Cents, year: i32) -> Cents {
     let p = profit.max(0) as f64;
-    let pass = PASS_CENTS as f64;
+    let pass = crate::rules::pass(year) as f64;
     let base = p.min(8.0 * pass) * 0.10;
     let extra = (p.min(8.0 * pass) - pass).max(0.0) * 0.15;
     c((base + extra).max(pass * 0.10))
@@ -932,6 +988,9 @@ pub struct ActivityStat {
     pub acre_until: Option<NaiveDate>,
     /// Real regime: Madelin ceiling estimated on the year's profit.
     pub madelin_ceiling_cents: Option<Cents>,
+    /// Real regime: Madelin prévoyance / health and loss-of-business contributions
+    /// against their ceilings.
+    pub madelin: Option<MadelinDeductions>,
     pub declarations: Vec<Declaration>,
 }
 
@@ -1132,8 +1191,9 @@ pub fn report(
             .iter()
             .filter(|i| i.status(today) == InvoiceStatus::Late)
             .count() as u32;
-        let madelin =
-            (!a.regime.is_micro()).then(|| madelin_ceiling(taxable(a, projected, year).1));
+        let profit = profit_before_madelin(a, projected, year);
+        let madelin = (!a.regime.is_micro()).then(|| madelin_ceiling(profit, year));
+        let madelin_lines = (!a.regime.is_micro()).then(|| madelin_deductions(a, profit, year));
         let declarations = declarations(a, &inv, today);
 
         let name = a.name.trim();
@@ -1212,6 +1272,7 @@ pub fn report(
             urssaf_rate: a.urssaf_rate_on(today),
             acre_until: a.acre_until(),
             madelin_ceiling_cents: madelin,
+            madelin: madelin_lines,
             declarations,
         });
     }

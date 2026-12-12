@@ -284,6 +284,8 @@ pub struct Inputs<'a> {
     /// Accounts reconciled every month that are waiting for the next statement or a
     /// check (`Store::reconcile_dues`).
     pub reconcile: &'a [crate::reconcile::ReconcileDue],
+    /// Official figures that changed (Livret A rate, PASS, tax scale), not read yet.
+    pub rule_changes: &'a [crate::rules::changes::RuleChange],
 }
 
 const MONTHS_FR: [&str; 12] = [
@@ -1415,6 +1417,25 @@ pub fn report(inp: &Inputs) -> Report {
             fix: Some(Fix::view("budget", Some("bilan"), "Lire le bilan du mois")),
             account_id: None,
             due: Some(today.with_day(crate::recap::NOTICE_DAYS).unwrap_or(today)),
+        }));
+    }
+
+    // Official figures that changed (Livret A rate, PASS, tax scale): shown
+    // until marked as read (« Compris »), at most `rules::changes::KEEP_DAYS`.
+    for ch in inp.rule_changes {
+        c.remind(Some(Gap {
+            id: ch.id(),
+            area: Area::Deadlines,
+            weight: Weight::Useful,
+            title: ch.title.clone(),
+            why: ch.why.clone(),
+            fix: Some(Fix::view(
+                &ch.view,
+                ch.tab.as_deref(),
+                "Voir ce que ça change",
+            )),
+            account_id: None,
+            due: ch.applies_on.filter(|d| *d >= today),
         }));
     }
 

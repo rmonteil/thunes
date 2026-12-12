@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "updated": "2026-12-12",
+  "_comment": "Official figures published after a release of Thunes. Checked every week against the official websites by .github/workflows/official-rates.yml. A figure only goes here after being read on the official site; see crates/thunes-core/src/rules/feed.rs.",
+  "income_tax": [
+    {
+      "income_year": 2025,
+      "source_year": 2025,
+      "status": "official",
+      "brackets": [
+        [
+          1160000,
+          0.0
+        ],
+        [
+          2957900,
+          0.11
+        ],
+        [
+          8457700,
+          0.3
+        ],
+        [
+          18191700,
+          0.41
+        ],
+        [
+          9223372036854775807,
+          0.45
+        ]
+      ],
+      "pro_allowance_floor_cents": 50900,
+      "pro_allowance_cap_cents": 1455500,
+      "pension_allowance_floor_cents": 45400,
+      "pension_allowance_cap_cents": 443900,
+      "qf_half_part_cap_cents": 180700,
+      "qf_single_parent_cap_cents": 426200,
+      "decote_single_cents": 89700,
+      "decote_couple_cents": 148300,
+      "decote_rate": 0.4525,
+      "adult_child_cents": 685500,
+      "adult_child_lodging_cents": 407500
+    },
+    {
+      "income_year": 2026,
+      "source_year": 2026,
+      "status": "bill",
+      "brackets": [
+        [
+          1184400,
+          0.0
+        ],
+        [
+          3020000,
+          0.11
+        ],
+        [
+          8635300,
+          0.3
+        ],
+        [
+          18573700,
+          0.41
+        ],
+        [
+          9223372036854775807,
+          0.45
+        ]
+      ],
+      "pro_allowance_floor_cents": 52000,
+      "pro_allowance_cap_cents": 1486100,
+      "pension_allowance_floor_cents": 46400,
+      "pension_allowance_cap_cents": 453200,
+      "qf_half_part_cap_cents": 184500,
+      "qf_single_parent_cap_cents": 435200,
+      "decote_single_cents": 91500,
+      "decote_couple_cents": 151300,
+      "decote_rate": 0.4525,
+      "adult_child_cents": 699900,
+      "adult_child_lodging_cents": 416100
+    }
+  ],
+  "pass": [
+    {
+      "year": 2026,
+      "cents": 4806000,
+      "status": "official"
+    },
+    {
+      "year": 2027,
+      "cents": 4890000,
+      "status": "bill"
+    }
+  ],
+  "livret_a": [
+    {
+      "from": "2026-08",
+      "rate": 0.017
+    }
+  ],
+  "lep": [
+    {
+      "from": "2026-02",
+      "rate": 0.025
+    }
+  ]
+}

@@ -293,6 +293,7 @@ const OVERLAP_DAYS: u64 = 10;
 async fn fetch_bank(
     config: &eb::Config,
     mode: History,
+    skip: &[String],
 ) -> std::result::Result<Vec<AccountFetch>, SyncError> {
     if config.session_id.is_none() {
         return Err(SyncError::Invalid(
@@ -310,7 +311,12 @@ async fn fetch_bank(
     let client = eb::Client::new(&config.app_id, &config.private_key)?;
     let mut out = Vec::new();
     // Ignored accounts (cards, user's choice) are not even queried.
-    for account in config.accounts.iter().filter(|a| config.is_followed(a)) {
+    // Accounts left unchecked for this sync only are skipped too.
+    for account in config
+        .accounts
+        .iter()
+        .filter(|a| config.is_followed(a) && !skip.contains(&a.uid))
+    {
         let balances = client.balances(&account.uid).await?;
         // Foreign-currency account: tracked in its currency (converted to euros at the ECB rate).
         let (balance, currency) = match eb::pick_balance(&balances) {
@@ -571,6 +577,16 @@ pub fn delete_account(s: &thunes_core::Store, id: i64) -> Result<()> {
 // ---------------------------------------------------------------------- sync
 
 async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncReport {
+    sync_one_skipping(state, id, mode, &[]).await
+}
+
+/// Syncs one connection, leaving out some of its bank accounts for this run.
+async fn sync_one_skipping(
+    state: &State<'_, AppState>,
+    id: i64,
+    mode: History,
+    skip: &[String],
+) -> SyncReport {
     let read = state.with_store(|s| Ok((s.get_link(id)?, s.link_config(id)?)));
     let (link, config) = match read {
         Ok(x) => x,
@@ -667,7 +683,7 @@ async fn sync_one(state: &State<'_, AppState>, id: i64, mode: History) -> SyncRe
             async {
                 let mut cfg: eb::Config =
                     serde_json::from_str(&config).map_err(|e| SyncError::Invalid(e.to_string()))?;
-                let fetched = fetch_bank(&cfg, mode).await?;
+                let fetched = fetch_bank(&cfg, mode, skip).await?;
                 Ok(state.with_store(|s| {
                     let r = apply_bank(s, &link, &mut cfg, fetched)?;
                     settle_history_draft(s, link.id, None)?;
@@ -780,6 +796,25 @@ fn settle_history_draft(s: &thunes_core::Store, link_id: i64, problem: Option<&s
 /// Syncs all active connections (expired ones wait for a reconnection).
 #[tauri::command]
 pub async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>> {
+    sync_selected(state, None).await
+}
+
+/// One connection chosen in the « Synchroniser » dialog, with the bank
+/// accounts left unchecked for this run.
+#[derive(Debug, Deserialize)]
+pub struct SyncChoice {
+    pub link_id: i64,
+    #[serde(default)]
+    pub skip: Vec<String>,
+}
+
+/// Syncs the connections chosen by the user (all of them when `choices` is
+/// None: background sync, command palette).
+#[tauri::command]
+pub async fn sync_selected(
+    state: State<'_, AppState>,
+    choices: Option<Vec<SyncChoice>>,
+) -> Result<Vec<SyncReport>> {
     // Only one sync at a time: the UI and the background task may
     // request it at the same moment (on unlock, for example).
     static RUNNING: std::sync::LazyLock<tauri::async_runtime::Mutex<()>> =
@@ -791,7 +826,66 @@ pub async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>> {
         .into_iter()
         .filter(|l| l.status != LinkStatus::Expired)
     {
-        reports.push(sync_one(&state, link.id, History::Auto).await);
+        let skip = match &choices {
+            None => vec![],
+            Some(c) => match c.iter().find(|c| c.link_id == link.id) {
+                Some(choice) => choice.skip.clone(),
+                None => continue,
+            },
+        };
+        reports.push(sync_one_skipping(&state, link.id, History::Auto, &skip).await);
     }
     Ok(reports)
+}
+
+/// What the « Synchroniser » dialog lists: each connection that can be
+/// synced, with the accounts it updates.
+#[derive(Serialize)]
+pub struct SyncTarget {
+    link_id: i64,
+    label: String,
+    provider: Provider,
+    last_sync_at: Option<String>,
+    /// Bank accounts followed by this connection (empty for Coinbase and
+    /// Binance, synced as a whole).
+    accounts: Vec<RemoteAccount>,
+}
+
+#[tauri::command(async)]
+pub fn sync_targets(state: State<'_, AppState>) -> Result<Vec<SyncTarget>> {
+    state.with_reader(|s| {
+        let mut out = vec![];
+        for link in s
+            .list_links()?
+            .into_iter()
+            .filter(|l| l.status != LinkStatus::Expired)
+        {
+            let accounts = if link.provider == Provider::EnableBanking {
+                let cfg = bank_config(s, link.id)?;
+                cfg.accounts
+                    .iter()
+                    .filter(|a| cfg.is_followed(a))
+                    .map(|a| {
+                        Ok(RemoteAccount {
+                            uid: a.uid.clone(),
+                            name: a.display_name(),
+                            card: a.is_card(),
+                            followed: true,
+                            account_id: s.find_linked_account(link.id, &a.uid)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            } else {
+                vec![]
+            };
+            out.push(SyncTarget {
+                link_id: link.id,
+                label: link.label,
+                provider: link.provider,
+                last_sync_at: link.last_sync_at,
+                accounts,
+            });
+        }
+        Ok(out)
+    })
 }

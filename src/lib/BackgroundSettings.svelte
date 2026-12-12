@@ -4,7 +4,7 @@
   // The reminders themselves come from « À faire » (a single list), configurable
   // per family.
   import { onMount } from "svelte";
-  import { api, errorMessage, type BackgroundPrefs, type BackgroundView, type ReminderFamily } from "./api";
+  import { api, errorMessage, type BackgroundPrefs, type BackgroundView, type ReminderFamily, type RulesRefresh } from "./api";
   import { ago, date } from "./format";
   import { openTodo } from "./nav.svelte";
   import { appVersion } from "./version.svelte";
@@ -26,6 +26,20 @@
   }
 
   let view = $state<BackgroundView | null>(null);
+  let rules = $state<RulesRefresh | null>(null);
+  let rulesBusy = $state(false);
+  api.rulesRefresh(false).then((r) => (rules = r)).catch(() => {});
+  async function checkRules() {
+    rulesBusy = true;
+    try {
+      rules = await api.rulesRefresh(true);
+    } catch (e) {
+      rules = null;
+      error = errorMessage(e);
+    } finally {
+      rulesBusy = false;
+    }
+  }
   let error = $state("");
   let note = $state("");
   let busy = $state(false);
@@ -203,6 +217,25 @@
   {/if}
   {#if update.note}<p class="ok small">{update.note}</p>{/if}
   {#if update.error}<p class="error small">{update.error}</p>{/if}
+</section>
+
+<section class="card" id="taux-officiels">
+  <h3>Taux et barèmes officiels</h3>
+  <p class="muted small">
+    Taux du Livret A et du LEP, plafond de la Sécurité sociale, barème de l'impôt : Thunes récupère chaque jour les chiffres
+    publiés depuis sa dernière version (relus sur les sites officiels) et te prévient dans « À faire » quand l'un d'eux change.
+    Seule cette liste de chiffres est téléchargée : rien de tes données ne part.
+  </p>
+  {#if rules}
+    <p class="small">
+      {rules.checked_on ? `Dernière vérification : ${date(rules.checked_on)}` : "Pas encore vérifié"}{rules.feed_updated ? ` · chiffres relus le ${date(rules.feed_updated)}` : ""}.
+      {#if rules.changes.length}<b>{rules.changes.length} changement{rules.changes.length > 1 ? "s" : ""}</b> : <button class="bridge" onclick={() => openTodo("bientot")}>voir dans « À faire »</button>{/if}
+    </p>
+    {#if rules.error}<p class="error small">{rules.error}</p>{/if}
+  {/if}
+  <div class="row">
+    <button class="btn small" onclick={checkRules} disabled={rulesBusy}>{rulesBusy ? "Vérification…" : "Vérifier maintenant"}</button>
+  </div>
 </section>
 
 <style>

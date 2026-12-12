@@ -127,8 +127,9 @@ pub fn guess_exit(
                 parts: t.household().base_parts(),
                 couple: t.couple,
                 single_parent: false,
+                year: t.income_year,
             };
-            let taxable = tax::taxable_from_pensions(&pensions);
+            let taxable = tax::taxable_from_pensions(&pensions, t.income_year);
             ExitGuess {
                 tmi: tax::effective_marginal(taxable, h),
                 years,
@@ -521,6 +522,7 @@ mod tests {
         };
         estimate_tax(
             &TaxHousehold {
+                income_year: 2025,
                 adults,
                 children: 0,
                 lives_alone: false,

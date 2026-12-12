@@ -24,15 +24,10 @@ use crate::finance::profile::ExpenseKind;
 use crate::freelance::Regime;
 use crate::model::Cents;
 
-// Amounts for 2025 income (brochure pratique IR 2026, impots.gouv.fr), the
-// latest voted: those for 2026 income will be set by the 2027 finance act.
-
-/// Cap on the deductible maintenance paid to an adult child (brochure IR 2026, p. 228).
-pub const ADULT_CHILD_PENSION_CAP_CENTS: Cents = 6_855_00;
-/// Flat amount for board and lodging of an adult child housed all year,
-/// without receipts; doubled if married or in a PACS, pro rata of months otherwise
-/// (brochure IR 2026, p. 228).
-pub const ADULT_CHILD_LODGING_CENTS: Cents = 4_075_00;
+// Amounts that are not indexed every year (brochure pratique IR 2026,
+// impots.gouv.fr). The indexed ones (cap on the maintenance paid to an adult
+// child, flat board and lodging, doubled if married or in a PACS) come from
+// `crate::rules`, by income year.
 /// Donations to organisations helping people in difficulty: 75% up to €2,000
 /// (LF 2026 art. 28, donations made since 14/10/2025; brochure IR 2026, what's new).
 pub const AID_DONATION_CAP_CENTS: Cents = 2_000_00;
@@ -614,6 +609,7 @@ fn net_tax_with_parts(e: &TaxEstimate, taxable: Cents, parts: f64, single_parent
         parts: parts.max(e.household().base_parts()),
         couple: e.couple,
         single_parent,
+        year: e.income_year,
     };
     let t = (tax::compute_effective(taxable.max(0), e.effective_rate_extra_cents, h).tax_cents
         - e.reductions_cents.max(0))
@@ -636,8 +632,8 @@ fn usable_reduction(e: &TaxEstimate, reduction: Cents) -> Cents {
 }
 
 /// 10% allowance on a salary (annual taxable net).
-fn pro_allowance(salaries: Cents) -> Cents {
-    (salaries / 10).clamp(tax::PRO_ALLOWANCE_FLOOR_CENTS, tax::PRO_ALLOWANCE_CAP_CENTS)
+fn pro_allowance(salaries: Cents, income_year: i32) -> Cents {
+    tax::salary_allowance(salaries, income_year)
 }
 
 /// Kilometres per day (one way, 218 working days) in a 5 CV car whose
@@ -817,9 +813,9 @@ pub fn guide(inp: &Inputs) -> Guide {
             .collect();
         let paid: Cents = young.iter().map(|(_, d)| d.per_paid_cents).sum();
         let ceilings: Option<Cents> = inp.declarants.iter().map(|d| d.per_ceiling_cents).sum();
-        let room = e
-            .and_then(|e| e.per_room_cents)
-            .or(if inp.cohabiting { None } else { ceilings });
+        let room =
+            e.and_then(|e| e.per_room_cents)
+                .or(if inp.cohabiting { None } else { ceilings });
         let deductible = if inp.cohabiting {
             young
                 .iter()
@@ -906,7 +902,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             format!(
                 "{} de virements « pension alimentaire » repérés en {year}{so_far}. Pour un enfant majeur : case 6EL (au plus {} par enfant). Pour un enfant mineur ou un ex-conjoint : case 6GU. Pas de déduction pour un enfant rattaché à ta déclaration ni en résidence alternée. Garde les justificatifs.",
                 euros(inp.alimony.total_cents),
-                euros(ADULT_CHILD_PENSION_CAP_CENTS)
+                euros(crate::rules::income_tax(year).adult_child_cents)
             ),
             vec![case("6EL / 6GU", "", Some(inp.alimony.total_cents))],
             e.map(|e| e.saving(inp.alimony.total_cents)),
@@ -915,6 +911,7 @@ pub fn guide(inp: &Inputs) -> Guide {
     }
 
     // --- Adult children: attach to the household or deduct maintenance.
+    let lodging = crate::rules::income_tax(year).adult_child_lodging_cents;
     for c in &inp.children {
         let Some(age) = age_at(c.birth_date, end) else {
             continue;
@@ -932,7 +929,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 if e.single_parent && !still_single_parent {
                     delta += 0.5;
                 }
-                let deduction = ADULT_CHILD_LODGING_CENTS;
+                let deduction = lodging;
                 let now = e.net_tax_at(e.taxable_cents);
                 let alt = net_tax_with_parts(
                     e,
@@ -971,10 +968,10 @@ pub fn guide(inp: &Inputs) -> Guide {
                 format!(
                     "{} a {age} ans et vit chez toi : tu peux déduire {} de forfait (logement et nourriture, montant des revenus 2025), sans justificatif, s'il n'est pas rattaché à ta déclaration et n'a pas de ressources suffisantes ; au prorata des mois s'il n'a vécu chez toi qu'une partie de l'année, le double s'il est marié ou pacsé. Étudiant de moins de 25 ans, il peut aussi demander à être rattaché.",
                     c.name,
-                    euros(ADULT_CHILD_LODGING_CENTS)
+                    euros(lodging)
                 ),
-                vec![case("6EL", c.name.clone(), Some(ADULT_CHILD_LODGING_CENTS))],
-                e.map(|e| e.saving(ADULT_CHILD_LODGING_CENTS)),
+                vec![case("6EL", c.name.clone(), Some(lodging))],
+                e.map(|e| e.saving(lodging)),
                 Some(Link::Family),
             );
         }
@@ -1432,7 +1429,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         } else {
             s
         };
-        let allowance = pro_allowance(annual);
+        let allowance = pro_allowance(annual, inp.year);
         let km = km_per_day_for(allowance);
         b.push(
             format!("frais_reels:{}", d.person_id),
@@ -1682,6 +1679,7 @@ mod tests {
     fn est(adults: u32, children: u32, taxable: Cents) -> TaxEstimate {
         estimate_tax(
             &TaxHousehold {
+                income_year: 2025,
                 adults,
                 children,
                 lives_alone: false,
@@ -1765,6 +1763,7 @@ mod tests {
         let mut inp = base();
         let mut e = estimate_tax(
             &TaxHousehold {
+                income_year: 2025,
                 adults: 1,
                 children: 1,
                 lives_alone: true,

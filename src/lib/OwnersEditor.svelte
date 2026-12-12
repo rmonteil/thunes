@@ -7,13 +7,18 @@
     RIGHT_LABELS, ageOf, people, personById, rowsToOwners, usufructRate, type OwnerRow,
   } from "./scope.svelte";
 
-  let { rows = $bindable(), allowDismemberment = true }: { rows: OwnerRow[]; allowDismemberment?: boolean } = $props();
+  let {
+    rows = $bindable(),
+    allowDismemberment = true,
+    reversion = $bindable(false),
+  }: { rows: OwnerRow[]; allowDismemberment?: boolean; reversion?: boolean } = $props();
 
   const active = $derived(people.list.filter((p) => !p.archived || rows.some((r) => r.person_id === p.id)));
   const me = $derived(people.list.find((p) => p.relation === "moi"));
   const dismembered = $derived(rows.some((r) => r.right !== "pleine_propriete"));
   const parsed = $derived(rowsToOwners(rows));
   const error = $derived(typeof parsed === "string" ? parsed : "");
+  const usufructCount = $derived(rows.filter((r) => r.right === "usufruit").length);
 
   /** Economic share of each row (usufruct valued according to the usufructuary's age, extinguished at their death). */
   const economic = $derived.by(() => {
@@ -34,11 +39,14 @@
           return s + (age === null ? 0.5 : usufructRate(age)) * o.share_bp;
         }, 0) / aliveTotal
       : usTotal ? 0 : 0.5;
-    const aliveFraction = usTotal ? aliveTotal / usTotal : 1;
+    // reversion clause: the survivors take the dead usufructuary's part
+    const reverts = reversion && usufructCount >= 2 && aliveTotal > 0;
+    const aliveFraction = reverts ? 1 : usTotal ? aliveTotal / usTotal : 1;
+    const reverted = reverts ? usTotal / aliveTotal : 1;
     const shares = parsed.map((o) => {
       const f =
         o.right === "pleine_propriete" ? 1
-        : o.right === "usufruit" ? (dead(o.person_id) ? 0 : rate)
+        : o.right === "usufruit" ? (dead(o.person_id) ? 0 : rate * reverted)
         : 1 - rate * aliveFraction;
       return (o.share_bp / 10_000) * f;
     });
@@ -140,6 +148,15 @@
       <span class="muted small">Le reste ({shareOf(1 - economic.total)}) appartient à quelqu'un qui n'est pas suivi.</span>
     {/if}
   </div>
+  {#if allowDismemberment && usufructCount >= 2}
+    <label class="check small">
+      <input type="checkbox" bind:checked={reversion} />
+      <span>
+        Clause de réversion d'usufruit <Help topic="usufruct_reversion" /> : au premier décès, l'autre usufruitier garde
+        tout l'usufruit, les nus-propriétaires ne récupèrent rien avant le second décès.
+      </span>
+    </label>
+  {/if}
   {#if economic && dismembered && economic.ended}
     <p class="muted small">
       L'usufruit s'est éteint au décès de l'usufruitier : les nus-propriétaires sont désormais pleins propriétaires
@@ -170,4 +187,5 @@
   .x:hover { color: var(--bad); }
   .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .small { font-size: 12px; margin: 0; line-height: 1.5; }
+  .check { display: flex; gap: 8px; align-items: flex-start; }
 </style>

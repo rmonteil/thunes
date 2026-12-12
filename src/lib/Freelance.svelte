@@ -13,7 +13,7 @@
   import { dropzone } from "./drop.svelte";
   import {
     api, errorMessage,
-    type Activity, type AutoSaved, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type Scope,
+    type Activity, type AutoSaved, type FreelanceOverview, type Invoice, type InvoiceDraft, type QueuedInvoice, type Regime, type RulesInfo, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -42,6 +42,8 @@
       .map(([label, n]) => ({ label, hint: n ? `${n} facture${n > 1 ? "s" : ""}` : "" }));
   });
   let error = $state("");
+  let rules = $state<RulesInfo | null>(null);
+  api.rulesInfo().then((r) => (rules = r)).catch(() => {});
 
   async function load() {
     try {
@@ -155,7 +157,7 @@
   let actError = $state("");
   function newActivity(): Activity {
     const me = persons[0]?.id ?? 0;
-    return { id: 0, person_id: me, name: "", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: null, ended_on: null, siret: "", acre: false, rate_override: null, expense_rate: null, archived: false };
+    return { id: 0, person_id: me, name: "", regime: "micro_bnc", artisan: false, liberatoire: false, vat_liable: false, quarterly: false, started_on: null, ended_on: null, siret: "", acre: false, rate_override: null, expense_rate: null, madelin_health_cents: null, madelin_job_loss_cents: null, archived: false };
   }
   function openActivity(a: Activity | null = null) {
     actError = "";
@@ -674,10 +676,22 @@
           </div>
           <p class="small">Revenu imposable retenu ({p.basis}) : <b class="num">{money0(p.taxable_cents)}</b>
             {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}</p>
-          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier (4 710 € pour les versements de 2026).</p>
+          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier{rules ? ` (${money0(rules.per_floor_cents)} pour les versements de ${rules.income_year})` : ""}.</p>
         {/each}
         {#each r.activities.filter((s) => s.madelin_ceiling_cents) as s}
           <p class="small">Au réel ({activityOf(s.activity_id)?.name}) : plafond Madelin estimé à <b class="num">{money0(s.madelin_ceiling_cents ?? 0)}</b> de versements PER déductibles du bénéfice.</p>
+          {#if s.madelin && (s.madelin.health_cents || s.madelin.job_loss_cents)}
+            {@const m = s.madelin}
+            <p class="small">
+              Madelin prévoyance et santé : {money0(Math.min(m.health_cents, m.health_ceiling_cents))} déduits du bénéfice
+              (plafond {money0(m.health_ceiling_cents)}){#if m.job_loss_cents} ; perte d'emploi : {money0(Math.min(m.job_loss_cents, m.job_loss_ceiling_cents))}
+              (plafond {money0(m.job_loss_ceiling_cents)}){/if}.
+              {#if m.health_cents > m.health_ceiling_cents || m.job_loss_cents > m.job_loss_ceiling_cents}
+                <span class="over">{money0(Math.max(0, m.health_cents - m.health_ceiling_cents) + Math.max(0, m.job_loss_cents - m.job_loss_ceiling_cents))} dépassent les plafonds et ne sont pas déductibles.</span>
+              {/if}
+              <Help entry={H.madelin_health} />
+            </p>
+          {/if}
         {/each}
         {#if !r.persons.length}<p class="muted small">Ton budget suivra tes factures dès le premier encaissement.</p>{/if}
       </div>
@@ -751,6 +765,14 @@
                 <div class="amount"><input class="input num" inputmode="decimal" placeholder="ex. 20" value={ratePct(a.expense_rate)} onchange={(e) => (a.expense_rate = parsePct(e.currentTarget.value))} /><em>%</em></div></label>
               <label class="field"><span>Cotisations, en part du bénéfice <Help entry={H.rate_override} /></span>
                 <div class="amount"><input class="input num" inputmode="decimal" placeholder="31 par défaut" value={ratePct(a.rate_override)} onchange={(e) => (a.rate_override = parsePct(e.currentTarget.value))} /><em>%</em></div></label>
+              <label class="field"><span>Madelin prévoyance et santé, par an <Help entry={H.madelin_health} /></span>
+                <div class="amount"><input class="input num" inputmode="decimal" placeholder="0"
+                  value={a.madelin_health_cents ? amountField(a.madelin_health_cents) : ""}
+                  onchange={(e) => (a.madelin_health_cents = parseAmount(e.currentTarget.value) || null)} /><em>€</em></div></label>
+              <label class="field"><span>Madelin perte d'emploi, par an <Help entry={H.madelin_job_loss} /></span>
+                <div class="amount"><input class="input num" inputmode="decimal" placeholder="0"
+                  value={a.madelin_job_loss_cents ? amountField(a.madelin_job_loss_cents) : ""}
+                  onchange={(e) => (a.madelin_job_loss_cents = parseAmount(e.currentTarget.value) || null)} /><em>€</em></div></label>
             {:else}
               <label class="field"><span>Taux de cotisations <Help entry={H.rate_override} /></span>
                 <div class="amount"><input class="input num" inputmode="decimal" placeholder="barème normal" value={ratePct(a.rate_override)} onchange={(e) => (a.rate_override = parsePct(e.currentTarget.value))} /><em>%</em></div></label>
@@ -918,4 +940,5 @@
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .danger { color: var(--bad); }
+  .over { color: var(--bad); }
 </style>

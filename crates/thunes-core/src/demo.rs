@@ -470,6 +470,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         account_id: Some(family_house.account_id),
         donees: vec![share(me), share(hugo)],
         update_owners: true,
+        outside_share: false,
         note: "Donation-partage, Me Le Goff".into(),
     })?;
 
@@ -912,6 +913,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                     kind: crate::salary::ExtraKind::ProfitSharing,
                     amount_cents: amount,
                     placed,
+                    to_per: false,
                     label: format!("Intéressement {}", y - 1),
                 },
                 today,

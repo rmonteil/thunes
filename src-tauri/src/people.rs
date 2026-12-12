@@ -9,6 +9,7 @@ use thunes_core::model::Cents;
 use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
 use thunes_core::store::PersonPhoto;
 use thunes_core::transmission::{
+    Bequest,
     self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship,
 };
 
@@ -50,8 +51,21 @@ pub fn set_account_owners(
     state: State<'_, AppState>,
     account_id: i64,
     owners: Vec<Owner>,
+    reversion: Option<bool>,
 ) -> Result<Vec<Owner>> {
-    state.with_store(|s| s.set_account_owners(account_id, &owners))
+    state.with_store(|s| {
+        let saved = s.set_account_owners(account_id, &owners)?;
+        if let Some(r) = reversion {
+            s.set_usufruct_reversion(account_id, r)?;
+        }
+        Ok(saved)
+    })
+}
+
+/// Whether a dismembered account carries a reversion-of-usufruct clause.
+#[tauri::command(async)]
+pub fn get_usufruct_reversion(state: State<'_, AppState>, account_id: i64) -> Result<bool> {
+    state.with_reader(|s| s.usufruct_reversion(account_id))
 }
 
 #[derive(Serialize)]
@@ -80,6 +94,21 @@ pub fn transmission_report(state: State<'_, AppState>) -> Result<TransmissionRep
 #[tauri::command(async)]
 pub fn save_donation(state: State<'_, AppState>, donation: Donation) -> Result<Donation> {
     state.with_store(|s| s.save_donation(&donation))
+}
+
+#[tauri::command(async)]
+pub fn list_bequests(state: State<'_, AppState>) -> Result<Vec<Bequest>> {
+    state.with_reader(|s| s.list_bequests())
+}
+
+#[tauri::command(async)]
+pub fn save_bequest(state: State<'_, AppState>, bequest: Bequest) -> Result<Bequest> {
+    state.with_store(|s| s.save_bequest(&bequest))
+}
+
+#[tauri::command(async)]
+pub fn delete_bequest(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_bequest(id))
 }
 
 #[tauri::command(async)]
@@ -166,8 +195,11 @@ pub fn succession_report(
 #[tauri::command(async)]
 pub fn transmission_overview(
     state: State<'_, AppState>,
+    years: Option<u32>,
 ) -> Result<thunes_core::store::TransmissionOverview> {
-    state.with_reader(|s| s.transmission_overview(Local::now().date_naive()))
+    state.with_reader(|s| {
+        s.transmission_overview_in(Local::now().date_naive(), years.unwrap_or(0).min(50))
+    })
 }
 
 /// Gift to the last survivor or will, and the spouse's option to simulate.

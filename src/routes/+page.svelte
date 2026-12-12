@@ -21,6 +21,7 @@
   import Lazy from "$lib/Lazy.svelte";
   import { preloadScreens } from "$lib/lazy";
   import Sidebar from "$lib/Sidebar.svelte";
+  import SyncPicker from "$lib/SyncPicker.svelte";
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
   import TodoButton from "$lib/TodoButton.svelte";
@@ -36,7 +37,7 @@
   import { loadPersons, people, personsScope, scope, scopeValue } from "$lib/scope.svelte";
   import { back, go, history, importFiles, nav, openImport, openTodo, tabOf, type TransmissionTab } from "$lib/nav.svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import type { AccountKind, Link, SyncReport } from "$lib/api";
+  import type { AccountKind, Link, SyncChoice, SyncReport } from "$lib/api";
   import { themeChanged } from "$lib/theme.svelte";
   import { appVersion, loadVersion } from "$lib/version.svelte";
   import { onImportSaved } from "$lib/imports.svelte";
@@ -129,8 +130,18 @@
     themeChanged();
   }
 
-  /** Syncs all connections; `auto` = only if the last sync is more than 6 h old. */
-  async function syncAll(auto = false) {
+  /** « Synchroniser » clicked: choose the connections and accounts first. */
+  let picking = $state(false);
+  async function askSync() {
+    try {
+      links = await api.listLinks();
+    } catch { /* the dialog shows the error */ }
+    if (links.length === 0) go("reglages", "sources");
+    else picking = true;
+  }
+
+  /** Syncs all connections (or the chosen ones); `auto` = only if the last sync is more than 6 h old. */
+  async function syncAll(auto = false, choices: SyncChoice[] | null = null) {
     try {
       links = await api.listLinks();
       if (links.length === 0) {
@@ -142,7 +153,7 @@
       );
       if (auto && !stale) return;
       syncing = true;
-      const reports: SyncReport[] = await api.syncAll();
+      const reports: SyncReport[] = choices ? await api.syncSelected(choices) : await api.syncAll();
       const failed = reports.filter((r) => !r.ok);
       if (!failed.length) notify(`Synchronisé · ${reports.length} connexion${reports.length > 1 ? "s" : ""} à jour`);
       const expired = links.filter((l) => l.status === "expired").length;
@@ -160,6 +171,20 @@
     }
   }
 
+  function checkRules() {
+    api.rulesRefresh(false).then((r) => {
+      if (r.changes.length) {
+        notify(r.changes.length > 1 ? `${r.changes.length} chiffres officiels ont changé : voir « À faire »` : `${r.changes[0].title}`);
+        refresh();
+      }
+    }).catch(() => {});
+  }
+  // The app can stay open for days: check the official figures again every 6 hours.
+  $effect(() => {
+    const t = setInterval(() => { if (status?.unlocked) checkRules(); }, 6 * 3600_000);
+    return () => clearInterval(t);
+  });
+
   async function refreshStatus(known?: VaultStatus) {
     status = known ?? (await api.vaultStatus());
     if (status.unlocked) {
@@ -171,6 +196,8 @@
       api.quotesRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
       // ECB exchange rates for foreign currency accounts: once a day.
       api.fxRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
+      // Official rates and scales (Livret A, PASS, tax scale): once a day; a change lands in « À faire ».
+      checkRules();
     }
   }
 
@@ -299,7 +326,7 @@
     if (a === "discreet") switchDiscreet();
     if (a === "add-account") form = { account: null };
     else if (a === "add-property") propertyForm = { account: null };
-    else if (a === "sync") syncAll(false);
+    else if (a === "sync") askSync();
     else if (a === "lock") lock();
     else if (a.startsWith("theme-")) applyTheme(a.slice(6) as ThemeMode);
   }
@@ -443,7 +470,7 @@
       {lastSync}
       hasLinks={links.length > 0}
       onSearch={() => (palette = true)}
-      onSync={() => syncAll(false)}
+      onSync={askSync}
       onLock={lock}
       vaultName={status.vaults.length > 1 ? (status.vault?.name ?? "") : ""}
     />
@@ -643,6 +670,13 @@
 
 {#if status?.unlocked && nav.bilanOpen}
   <Lazy screen="bilan" onClose={() => (nav.bilanOpen = false)} />
+{/if}
+
+{#if status?.unlocked && picking}
+  <SyncPicker
+    onClose={() => (picking = false)}
+    onManage={() => { picking = false; go("reglages", "sources"); }}
+    onConfirm={(choices) => { picking = false; syncAll(false, choices); }} />
 {/if}
 
 {#if toast}<div class="toast" role="status">✓ {toast}</div>{/if}

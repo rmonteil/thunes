@@ -360,7 +360,7 @@ impl Store {
     pub fn list_pay_extras(&self) -> Result<Vec<PayExtra>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, person_id, date, kind, amount_cents, placed, label FROM pay_extras ORDER BY date, id")?;
+            .prepare("SELECT id, person_id, date, kind, amount_cents, placed, label, to_per FROM pay_extras ORDER BY date, id")?;
         let rows = stmt.query_map([], |r| {
             let kind: String = r.get(3)?;
             Ok(PayExtra {
@@ -370,6 +370,7 @@ impl Store {
                 kind: ExtraKind::parse(&kind).unwrap_or(ExtraKind::Bonus),
                 amount_cents: r.get(4)?,
                 placed: r.get(5)?,
+                to_per: r.get(7)?,
                 label: r.get(6)?,
             })
         })?;
@@ -382,8 +383,8 @@ impl Store {
         let date = e.date.format("%Y-%m-%d").to_string();
         if e.id > 0 {
             let n = self.conn.execute(
-                "UPDATE pay_extras SET person_id = ?1, date = ?2, kind = ?3, amount_cents = ?4, placed = ?5, label = ?6 WHERE id = ?7",
-                params![e.person_id, date, e.kind.as_str(), e.amount_cents, e.placed, e.label, e.id],
+                "UPDATE pay_extras SET person_id = ?1, date = ?2, kind = ?3, amount_cents = ?4, placed = ?5, label = ?6, to_per = ?8 WHERE id = ?7",
+                params![e.person_id, date, e.kind.as_str(), e.amount_cents, e.placed, e.label, e.id, e.to_per],
             )?;
             if n == 0 {
                 return Err(Error::NotFound);
@@ -391,8 +392,8 @@ impl Store {
             return Ok(e.id);
         }
         self.conn.execute(
-            "INSERT INTO pay_extras (person_id, date, kind, amount_cents, placed, label) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![e.person_id, date, e.kind.as_str(), e.amount_cents, e.placed, e.label],
+            "INSERT INTO pay_extras (person_id, date, kind, amount_cents, placed, label, to_per) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![e.person_id, date, e.kind.as_str(), e.amount_cents, e.placed, e.label, e.to_per],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -779,6 +780,7 @@ mod tests {
             kind: ExtraKind::ProfitSharing,
             amount_cents: 1_500_00,
             placed: true,
+            to_per: false,
             label: "Intéressement 2025".into(),
         };
         let id = s.save_pay_extra(&e, d("2026-06-01")).unwrap();

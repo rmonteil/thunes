@@ -395,6 +395,9 @@ pub struct UsufructState {
     pub rate: f64,
     /// Share of the usufruct still held by living usufructuaries (0..1).
     pub alive_fraction: f64,
+    /// Factor applied to each living usufructuary's share: 1, or more when a
+    /// reversion clause gave them the share of a usufructuary who died.
+    pub reverted: f64,
 }
 
 /// Account holder with their share.
@@ -457,6 +460,9 @@ pub struct Ownership {
     pub owners: HashMap<i64, Vec<Owner>>,
     /// The "Moi" person, default holder.
     pub default_person: i64,
+    /// Dismembered accounts with a usufruct reversion clause: when a
+    /// usufructuary dies, the other usufructuaries take their usufruct.
+    pub reversion: std::collections::HashSet<i64>,
 }
 
 impl Ownership {
@@ -497,12 +503,14 @@ impl Ownership {
             return UsufructState {
                 rate: 0.5,
                 alive_fraction: 1.0,
+                reverted: 1.0,
             };
         }
         if alive_bp == 0 {
             return UsufructState {
                 rate: 0.0,
                 alive_fraction: 0.0,
+                reverted: 1.0,
             };
         }
         let rate = |id: i64| {
@@ -516,7 +524,18 @@ impl Ownership {
                 .map(|o| rate(o.person_id) * f64::from(o.share_bp))
                 .sum::<f64>()
                 / f64::from(alive_bp),
-            alive_fraction: f64::from(alive_bp) / f64::from(total),
+            // Reversion clause: the living usufructuaries take the dead's usufruct
+            // (art. 1133 doesn't apply: the bare owners don't recover it yet).
+            alive_fraction: if self.reversion.contains(&account_id) {
+                1.0
+            } else {
+                f64::from(alive_bp) / f64::from(total)
+            },
+            reverted: if self.reversion.contains(&account_id) {
+                f64::from(total) / f64::from(alive_bp)
+            } else {
+                1.0
+            },
         }
     }
 
@@ -524,8 +543,8 @@ impl Ownership {
     ///
     /// When a usufructuary dies, their usufruct ends and merges with the bare
     /// ownership (art. 617 of the Civil Code): the bare owners become full owners
-    /// of that share, duty-free (art. 1133 of the CGI). No reversion clause is
-    /// assumed.
+    /// of that share, duty-free (art. 1133 of the CGI). With a reversion clause,
+    /// the other usufructuaries take it instead, until the last one dies.
     pub fn economic_shares(
         &self,
         account_id: i64,
@@ -540,6 +559,7 @@ impl Ownership {
             UsufructState {
                 rate: 0.0,
                 alive_fraction: 0.0,
+                reverted: 1.0,
             }
         };
         let alive = |id: i64| {
@@ -552,7 +572,7 @@ impl Ownership {
         for o in owners {
             let factor = match o.right {
                 Right::FullOwnership => 1.0,
-                Right::Usufruct if alive(o.person_id) => us.rate,
+                Right::Usufruct if alive(o.person_id) => us.rate * us.reverted,
                 Right::Usufruct => 0.0,
                 Right::BareOwnership => 1.0 - us.rate * us.alive_fraction,
             };
@@ -910,6 +930,7 @@ mod tests {
         ];
         let o = Owner::full;
         let ownership = Ownership {
+            reversion: Default::default(),
             default_person: 1,
             owners: HashMap::from([
                 (11, vec![o(1, 5_000), o(2, 5_000)]),
@@ -1022,6 +1043,7 @@ mod tests {
             right,
         };
         let ownership = Ownership {
+            reversion: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 7,
@@ -1058,6 +1080,7 @@ mod tests {
             right,
         };
         let ownership = Ownership {
+            reversion: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 9,
@@ -1122,6 +1145,7 @@ mod tests {
             right,
         };
         let ownership = Ownership {
+            reversion: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 1,
@@ -1138,6 +1162,15 @@ mod tests {
         assert!((eco.iter().find(|e| e.0 == 3).unwrap().1 - 0.8).abs() < 1e-9);
         assert!((eco.iter().find(|e| e.0 == 1).unwrap().1 - 0.2).abs() < 1e-9);
         assert_eq!(eco.iter().find(|e| e.0 == 2).unwrap().1, 0.0);
+        // reversion clause: the surviving usufructuary keeps the whole usufruct, the
+        // child recovers nothing until the second death
+        let mut ownership = ownership;
+        ownership.reversion.insert(1);
+        let eco = ownership.economic_shares(1, &persons, t);
+        assert!((eco.iter().find(|e| e.0 == 3).unwrap().1 - 0.6).abs() < 1e-9);
+        assert!((eco.iter().find(|e| e.0 == 1).unwrap().1 - 0.4).abs() < 1e-9);
+        let sum: f64 = eco.iter().map(|e| e.1).sum();
+        assert!((sum - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -1155,6 +1188,7 @@ mod tests {
             right,
         };
         let ownership = Ownership {
+            reversion: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 9,

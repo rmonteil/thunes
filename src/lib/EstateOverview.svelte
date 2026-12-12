@@ -9,6 +9,7 @@
     type DeathEvent, type OptionOutcome, type Recipient, type SpouseOption, type TransmissionOverview,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import Bequests from "./Bequests.svelte";
   import Help from "./Help.svelte";
   import Seg from "./Seg.svelte";
   import UnionNotice from "./UnionNotice.svelte";
@@ -24,10 +25,13 @@
   let saving = $state(false);
   /** The scenario shown: index in `data.events`. */
   let picked = $state(0);
+  /** Deaths simulated today, or in 10, 20 or 30 years (values grown at their expected return). */
+  let years = $state(0);
+  const values = $derived(years ? `aux valeurs estimées dans ${years} ans` : "aux valeurs d'aujourd'hui");
 
   async function load() {
     try {
-      data = await api.transmissionOverview();
+      data = await api.transmissionOverview(years);
       error = "";
       if (picked >= data.events.length) picked = 0;
     } catch (e) {
@@ -36,6 +40,7 @@
   }
   $effect(() => {
     void refreshKey;
+    void years;
     load();
   });
 
@@ -143,12 +148,17 @@
       <div class="ev-head">
         <h3 id="ev-title">Ce que chacun recevrait <Help entry={ESTATE_HELP.recipients} /></h3>
         {#if scenarios.length > 1}<div class="scenario"><Seg label="Décès simulé" options={scenarios} bind:value={picked} small /></div>{/if}
+        <div class="scenario horizon">
+          <Seg label="Quand" small bind:value={years}
+            options={[{ value: 0, label: "Aujourd'hui" }, { value: 10, label: "Dans 10 ans" }, { value: 20, label: "20 ans" }, { value: 30, label: "30 ans" }]} />
+          <Help entry={ESTATE_HELP.horizon} />
+        </div>
       </div>
       {#if event}
         {@const succ = event.succession}
         <p class="muted small">
           {#if event.after_id !== null}
-            {name(event.after_id)} décède le premier, puis {name(event.deceased_id)}, les deux aux valeurs d'aujourd'hui. <Help entry={ESTATE_HELP.second} />
+            {name(event.after_id)} décède le premier, puis {name(event.deceased_id)}, les deux {values}. <Help entry={ESTATE_HELP.second} />
             {#if event.inherited_from_first_cents}{name(event.deceased_id)} transmet aussi {money0(event.inherited_from_first_cents)} reçus au premier décès.{/if}
           {:else}
             Si {name(event.deceased_id)} décédait aujourd'hui, {setup?.provision ? (married ? "avec la donation au dernier vivant indiquée" : "avec le testament indiqué") : "sans testament"}.
@@ -267,16 +277,55 @@
             {/if}
             <table>
               <tbody>
-                <tr><td>Comptes et biens (sa part) <Help entry={SUCCESSION_HELP.gross} /></td><td class="num">{money0(e.gross_cents)}</td></tr>
+                <tr><td>Comptes et biens (sa part) <Help entry={SUCCESSION_HELP.gross} /></td><td class="num">{money0(e.gross_cents - Math.max(0, e.participation_cents))}</td></tr>
                 {#if e.main_home_allowance_cents}<tr><td>Abattement de 20 % sur la résidence principale <Help entry={SUCCESSION_HELP.main_home} /></td><td class="num">− {money0(e.main_home_allowance_cents)}</td></tr>{/if}
-                {#if e.debts_cents}<tr><td>Dettes restant dues <Help entry={SUCCESSION_HELP.debts} /></td><td class="num">− {money0(e.debts_cents)}</td></tr>{/if}
+                {#if e.participation_cents > 0}<tr><td>Créance de participation sur {name(devolution?.partner_id)} <Help entry={ESTATE_HELP.participation} /></td><td class="num">{money0(e.participation_cents)}</td></tr>{/if}
+                {#if e.participation_cents < 0}<tr><td>Créance de participation due à {name(devolution?.partner_id)} <Help entry={ESTATE_HELP.participation} /></td><td class="num">− {money0(-e.participation_cents)}</td></tr>{/if}
+                {#if e.debts_cents + Math.min(0, e.participation_cents)}<tr><td>Dettes restant dues <Help entry={SUCCESSION_HELP.debts} /></td><td class="num">− {money0(e.debts_cents + Math.min(0, e.participation_cents))}</td></tr>{/if}
                 {#if e.funeral_cents}<tr><td>Frais d'obsèques (forfait) <Help entry={SUCCESSION_HELP.funeral} /></td><td class="num">− {money0(e.funeral_cents)}</td></tr>{/if}
                 <tr class="total"><td>Actif net taxable</td><td class="num">{money0(e.value_cents)}</td></tr>
+                {#each succ.bequests as b (b.bequest_id)}
+                  <tr><td>dont legs à {personById(b.beneficiary_id)?.name ?? "?"} ({b.label}) <Help entry={ESTATE_HELP.bequests} /></td><td class="num">{money0(b.cents)}</td></tr>
+                {/each}
               </tbody>
             </table>
             {#if e.insurance_repaid_cents}<p class="muted small">L'assurance emprunteur rembourserait {money0(e.insurance_repaid_cents)} de crédit : cette dette disparaît, elle n'est pas déduite.</p>{/if}
             {#if e.matrimonial_cents}<p class="muted small">{money0(e.matrimonial_cents)} de biens communs vont au survivant par le contrat de mariage, hors succession.</p>{/if}
             {#if e.praslicka_cents}<p class="muted small">La moitié des contrats d'assurance vie du conjoint encore en cours ({money0(e.praslicka_cents)}) compte dans le partage entre héritiers, sans droits à payer maintenant.</p>{/if}
+            {#if succ.bequests_reduced_cents}
+              <p class="warning small" role="note">
+                Les legs dépassent la quotité disponible : réduits de {money0(succ.bequests_reduced_cents)}, la part réservée
+                aux enfants restant intacte. <Help entry={ESTATE_HELP.bequests} />
+              </p>
+            {/if}
+            {#if succ.civil_recall.length}
+              <table>
+                <thead><tr><th>Donations rapportées <Help entry={SUCCESSION_HELP.civil_recall} /></th><th class="num">Déjà reçu</th><th class="num">Part sans les dons</th><th class="num">Reçoit</th></tr></thead>
+                <tbody>
+                  {#each succ.civil_recall as r (r.person_id)}
+                    <tr>
+                      <td>{personById(r.person_id)?.name ?? "?"}</td>
+                      <td class="num">{money0(r.gifts_cents)}</td>
+                      <td class="num">{money0(r.legal_cents)}</td>
+                      <td class="num">{money0(r.after_cents)}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+              {#if succ.civil_recall.some((r) => r.exceeds)}
+                <p class="muted small">
+                  {succ.civil_recall.filter((r) => r.exceeds).map((r) => personById(r.person_id)?.name ?? "?").join(", ")} a déjà
+                  reçu plus que sa part : rien de plus dans la succession, et le notaire règle la différence avec les autres
+                  héritiers.
+                </p>
+              {/if}
+            {/if}
+            {#if succ.outside_share_excess_cents}
+              <p class="warning small" role="note">
+                Les donations « hors part successorale » dépassent la quotité disponible de {money0(succ.outside_share_excess_cents)} :
+                les enfants pourraient demander à réduire cet excédent. <Help topic="gift.outside_share" />
+              </p>
+            {/if}
             {#if succ.heirs.some((h) => !h.exempt)}
               <table>
                 <thead><tr><th>Héritier</th><th class="num">Abattement restant <Help entry={SUCCESSION_HELP.allowance} /></th></tr></thead>
@@ -342,9 +391,11 @@
     </div>
     {#if spouse}<UnionNotice union={setup?.union ?? null} consequence="Pacsés ou en concubinage, ton conjoint n'hériterait de rien sans testament." />{/if}
     {#if setup?.union === "marie_participation"}
-      <p class="muted small">Participation aux acquêts : calculé comme une séparation de biens. Au décès, celui qui s'est le moins enrichi pendant le mariage reçoit une créance que le notaire calcule : elle peut changer les montants.</p>
+      <p class="muted small">Participation aux acquêts : celui qui s'est le moins enrichi pendant le mariage reçoit la moitié de la différence au premier décès. Indique « bien propre » dans la fiche des comptes que vous aviez avant le mariage ou avez reçus. <Help entry={ESTATE_HELP.participation} /></p>
     {/if}
   </section>
+
+  <Bequests onChange={load} />
 
   {#if optionSet && optionSet.rows.length > 1}
     <section class="card" aria-labelledby="opt-title">
@@ -352,7 +403,7 @@
         Si {name(optionSet.first_id)} décède en premier : {married ? `le choix de ${name(optionSet.survivor_id)}` : "avec ou sans testament"}
         <Help entry={married ? ESTATE_HELP.option : ESTATE_HELP.provision_will} />
       </h3>
-      <p class="muted small">Les droits de succession sur les deux décès, aux valeurs d'aujourd'hui. {married ? "Choisis l'option à appliquer dans les calculs." : "Coche votre situation."}</p>
+      <p class="muted small">Les droits de succession sur les deux décès, {values}. {married ? "Choisis l'option à appliquer dans les calculs." : "Coche votre situation."}</p>
       <fieldset>
         <legend class="sr-only">{married ? "Option du conjoint" : "Testament"}</legend>
         <div class="table-wrap">
@@ -394,13 +445,13 @@
         </div>
       </fieldset>
       {#if married}
-        <p class="muted small">Le choix appartient au conjoint, au décès. « Par défaut » : s'il ne répond pas dans les 3 mois quand un héritier le lui demande, il a l'usufruit de tout. Les deux décès sont comptés aux valeurs d'aujourd'hui : plus le second est lointain, moins l'usufruit pèse pour les enfants.</p>
+        <p class="muted small">Le choix appartient au conjoint, au décès. « Par défaut » : s'il ne répond pas dans les 3 mois quand un héritier le lui demande, il a l'usufruit de tout. Les deux décès sont comptés {values} : plus le second est lointain, moins l'usufruit pèse pour les enfants.</p>
       {/if}
     </section>
   {/if}
 
   <p class="muted small">
-    Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, aux valeurs d'aujourd'hui, selon les règles du Code civil et le barème 2026. Le notaire fait foi.
+    Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, {values}{years ? ` (le ${date(data.as_of)}, sans nouveaux versements ni donations)` : ""}, selon les règles du Code civil et le barème 2026. Le notaire fait foi.
     <Help entry={ESTATE_HELP.limits} />
   </p>
 {/if}
@@ -415,6 +466,7 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .chip { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 10px; border-radius: 14px; background: var(--surface-2); font-size: 13px; }
   .check { cursor: pointer; }
+  .horizon { display: flex; align-items: center; gap: 6px; }
   .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
   .link:hover { text-decoration: underline; }
   .ev-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }

@@ -285,6 +285,9 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 fn opened(app: &AppHandle, state: &AppState, entry: &VaultEntry, store: Store) {
     // The previous vault is closed before the new one becomes current.
     state.set_store(None);
+    // Official figures downloaded earlier, and what changed since last time.
+    let _ = store.install_rules_feed();
+    let _ = store.check_rule_changes(chrono::Local::now().date_naive());
     let entry = state
         .vaults
         .touch(&entry.id)
@@ -896,6 +899,8 @@ pub fn run() {
             sync::bank_complete,
             sync::sync_link,
             sync::sync_all,
+            sync::sync_selected,
+            sync::sync_targets,
             sync::bank_fetch_history,
             sync::bank_accounts,
             sync::set_bank_account_followed,
@@ -954,6 +959,10 @@ pub fn run() {
             people::delete_person_photo,
             people::get_account_owners,
             people::set_account_owners,
+            people::get_usufruct_reversion,
+            people::list_bequests,
+            people::save_bequest,
+            people::delete_bequest,
             people::transmission_report,
             people::save_donation,
             people::delete_donation,
@@ -1011,6 +1020,9 @@ pub fn run() {
             declaration::declaration_check,
             declaration::declaration_set_op,
             salary::household_tax_estimate,
+            salary::rules_info,
+            salary::rules_refresh,
+            salary::rule_changes,
             salary::set_tax_notice,
             salary::tax_notice_read,
             salary::is_tax_notice,

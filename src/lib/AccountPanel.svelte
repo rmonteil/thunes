@@ -111,7 +111,7 @@
   const showRate = $derived(RATE_KINDS.includes(account.kind));
   /** Married under the legal community regime: an account can be the spouse's own property (owned before the marriage, received by gift or inheritance). */
   let coupleUnion = $state<Union | null>(null);
-  const showOwn = $derived(coupleUnion === "marie_communaute" && !isDebt(account.kind));
+  const showOwn = $derived((coupleUnion === "marie_communaute" || coupleUnion === "marie_participation") && !isDebt(account.kind));
   const showMeta = $derived(showFee || showOpened || showRate || showOwn);
   /** Fees used by the engine (the single estimate, the same as in Mes comptes). */
   let fee = $state<FeeEstimate | null>(null);

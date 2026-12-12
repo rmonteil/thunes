@@ -117,6 +117,7 @@
     return c === null ? v : (c / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   let owners = $state<OwnerRow[]>([]);
+  let reversion = $state(false);
 
   onMount(async () => {
     // `autofocus` is ignored by WebKitGTK in an already displayed window: focus stays
@@ -127,7 +128,10 @@
       usedInstitutions = [...new Set(list.map((a) => a.institution.trim()).filter(Boolean))];
     });
     if (!people.list.length) await loadPersons();
-    if (editing) owners = ownersToRows(await api.accountOwners(initial!.id));
+    if (editing) {
+        owners = ownersToRows(await api.accountOwners(initial!.id));
+        reversion = await api.usufructReversion(initial!.id);
+      }
     else {
       const me = people.list.find((p) => p.relation === "moi");
       owners = me ? [{ person_id: me.id, pct: "100", right: "pleine_propriete" }] : [];
@@ -188,7 +192,7 @@
         : await api.createAccount(input);
       // Currency first: the value entered below is in this currency.
       if (currency !== initialCurrency) saved = await api.setAccountCurrency(saved.id, currency, editing && convertExisting);
-      await api.setAccountOwners(saved.id, ownerList);
+      await api.setAccountOwners(saved.id, ownerList, ownerList.filter((o) => o.right === "usufruit").length >= 2 ? reversion : false);
       if (cents !== null) await api.setValuation(saved.id, valueDate || today(), cents, invested);
       if (!editing && (FEE_KINDS.includes(kind) || OPENED_KINDS.includes(kind))) {
         const fee = FEE_KINDS.includes(kind) && feeNum !== null && Number.isFinite(feeNum) ? feeNum / 100 : null;
@@ -256,7 +260,7 @@
     {/if}
 
     {#if owners.length}
-      <OwnersEditor bind:rows={owners} />
+      <OwnersEditor bind:rows={owners} bind:reversion />
     {/if}
 
     {#if editing}

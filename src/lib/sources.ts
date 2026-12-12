@@ -46,6 +46,16 @@ export const SOURCES = {
   pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
   investment_income: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
   // Life insurance and retirement
+  madelin_insurance: {
+    label: "Contrats Madelin de prévoyance, santé et perte d'emploi : limites de déduction (BOI-BIC-CHG-40-50-40-20)",
+    site: BOFIP,
+    url: "https://bofip.impots.gouv.fr/bofip/6566-PGP.html",
+  },
+  av_before_1998: {
+    label: "Assurance vie au décès : primes versées avant le 13/10/1998, contrats souscrits avant ou après le 20/11/1991",
+    site: IMPOTS,
+    url: "https://www.impots.gouv.fr/international-particulier/questions/je-suis-beneficiaire-dune-assurance-vie-comment-sont-imposees",
+  },
   assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414") },
   per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982") },
   retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
@@ -91,6 +101,11 @@ export const SOURCES = {
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/brochures/ir/ir_2026/accueil.htm",
   },
+  plf_2027: {
+    label: "Projet de loi de finances pour 2027, article 2 : barème des revenus 2026 (+2,1 %), rapport du Sénat",
+    site: "senat.fr",
+    url: "https://www.senat.fr/rap/l26-156-21/l26-156-212.html",
+  },
   crypto: {
     label: "Plus-values sur actifs numériques (brochure IR 2026, chapitre plus-values)",
     site: IMPOTS,
@@ -117,6 +132,12 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/particulier/questions/je-veux-me-mensualiser-pour-la-taxe-dhabitation-ou-la-taxe-fonciere-dois-je",
   },
   // Credit
+  will: { label: "Faire un testament : réserve héréditaire, quotité disponible et legs", site: SP, url: sp("F770") },
+  civil_recall: {
+    label: "Rapport civil des donations (art. 843 du Code civil) : les donations en avancement d'hoirie sont ajoutées à la succession pour calculer les parts, puis déduites de ce qui est taxé (réponse du ministre, JO du 1er août 2006)",
+    site: "assemblee-nationale.fr",
+    url: "https://www.assemblee-nationale.fr/dyn/12/questions/QANR5L12QE90194",
+  },
   hcsf: {
     label: "Taux d'effort de 35 % au plus et durée de 25 ans (décision D-HCSF-2021-7, réponse du ministre publiée au JO du 9 janvier 2024)",
     site: "assemblee-nationale.fr",

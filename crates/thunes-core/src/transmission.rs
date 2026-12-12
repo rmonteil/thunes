@@ -242,6 +242,54 @@ pub struct Donation {
     pub duties_paid_cents: Option<Cents>,
     #[serde(default)]
     pub note: String,
+    /// Gift « hors part successorale » (préciput): not reported when the
+    /// estate is shared, but limited to the disposable quota.
+    #[serde(default)]
+    pub outside_share: bool,
+}
+
+/// A particular bequest in a will (legs particulier): a sum of money, or all or part
+/// of the testator's share of an account or asset, to one person. The legatee does
+/// not bear the estate's debts; a bequest to an heir comes on top of their share
+/// (art. 843 of the Civil Code), except for the spouse, on whose rights it is imputed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bequest {
+    #[serde(default)]
+    pub id: i64,
+    pub testator_id: i64,
+    pub beneficiary_id: i64,
+    /// Account or asset bequeathed; `None` for a sum of money.
+    #[serde(default)]
+    pub account_id: Option<i64>,
+    /// Share of the testator's part of the account (10 000 = all of it).
+    #[serde(default = "full_share")]
+    pub share_bp: u32,
+    /// Sum of money bequeathed (when no account).
+    #[serde(default)]
+    pub amount_cents: Option<Cents>,
+    #[serde(default)]
+    pub note: String,
+}
+
+fn full_share() -> u32 {
+    FULL_SHARE
+}
+
+impl Bequest {
+    pub fn validate(&self) -> crate::Result<()> {
+        let invalid = |m: &str| Err(crate::Error::Invalid(m.into()));
+        if self.testator_id == self.beneficiary_id {
+            return invalid("on ne se lègue rien à soi-même : choisis un autre bénéficiaire");
+        }
+        match (self.account_id, self.amount_cents) {
+            (Some(_), _) if self.share_bp == 0 || self.share_bp > FULL_SHARE => {
+                invalid("la part léguée du compte doit être comprise entre 1 et 100 %")
+            }
+            (Some(_), _) => Ok(()),
+            (None, Some(c)) if c > 0 => Ok(()),
+            _ => invalid("indique le compte ou le bien légué, ou la somme léguée"),
+        }
+    }
 }
 
 impl Donation {
@@ -633,6 +681,7 @@ pub fn simulate(
         account_id: None,
         duties_paid_cents: None,
         note: String::new(),
+        outside_share: false,
     };
     let mut all: Vec<&Donation> = previous.to_vec();
     all.push(&probe);
@@ -802,6 +851,9 @@ pub struct GiftDeed {
     pub update_owners: bool,
     #[serde(default)]
     pub note: String,
+    /// Made « hors part successorale »: not brought back when the estate is shared.
+    #[serde(default)]
+    pub outside_share: bool,
 }
 
 /// What a donee receives, and what it costs them.
@@ -933,6 +985,7 @@ mod tests {
             account_id: None,
             duties_paid_cents: None,
             note: String::new(),
+            outside_share: false,
         }
     }
 
@@ -1191,6 +1244,7 @@ mod tests {
                 },
             ],
             update_owners: false,
+            outside_share: false,
             note: String::new(),
         };
         let lines = plan_gift(&deed, &[], &persons, None).unwrap();

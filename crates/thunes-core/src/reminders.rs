@@ -54,7 +54,7 @@ impl Family {
 
 /// "À faire" (to-do) items that trigger a notification (identifier
 /// prefix), with their family.
-const NOTIFY: [(&str, Family); 22] = [
+const NOTIFY: [(&str, Family); 23] = [
     ("backup", Family::Backup),             // missing or old backup
     ("link:", Family::Accounts),            // expired or failing connection
     ("linksync:", Family::Accounts),        // connection not synced for 10 days
@@ -77,6 +77,7 @@ const NOTIFY: [(&str, Family); 22] = [
     ("recap:", Family::Summary),         // summary of the past month
     ("rappro:", Family::Accounts),       // finished month to reconcile with the statement
     ("rapprorev:", Family::Accounts),    // reconciled month that changed
+    ("rules:", Family::Deadlines),       // official rate, ceiling or tax scale changed
 ];
 
 /// Family of an item, if it triggers a notification.

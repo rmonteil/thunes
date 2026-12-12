@@ -38,7 +38,9 @@
         <button class="btn ghost small" title="Aucun versement, retrait ni frais ces mois-là : pas de relevé à importer. Ces mois ne seront plus signalés."
           onclick={() => quietHoles(gap)}>Aucun mouvement ces mois-là</button>
       {/if}
-      {#if gap.area === "echeances"}
+      {#if gap.id.startsWith("rules:")}
+        <button class="btn ghost small" aria-label="Compris : ne plus l'afficher" onclick={onDismiss}>Compris</button>
+      {:else if gap.area === "echeances"}
         <button class="btn ghost small" aria-label="C'est fait : ne plus le rappeler jusqu'à la prochaine échéance" onclick={onDismiss}>C'est fait</button>
       {:else if gap.dismissable !== false}
         <button class="btn ghost small" aria-label="Ne me concerne pas : ne plus le signaler (il compte alors comme fait)" onclick={onDismiss}>Ne me concerne pas</button>

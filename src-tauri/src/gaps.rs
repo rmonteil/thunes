@@ -121,6 +121,7 @@ pub(crate) fn with_inputs<T>(
         overdrafts: &overdrafts,
         line_fees: &line_fees,
         reconcile: &s.reconcile_dues(today)?,
+        rule_changes: &s.rule_changes(today)?,
     }))
 }
 

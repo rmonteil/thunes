@@ -38,6 +38,7 @@ mod projects;
 mod reconcile;
 mod retirement;
 mod review;
+mod rules;
 mod salary;
 mod securities;
 mod standing;
@@ -50,8 +51,8 @@ pub use drafts::{DRAFT_MAX_BYTES, Draft, PendingWork};
 pub use estate_plan::{DeathEvent, GiftSummary, OptionOutcome, Recipient, TransmissionOverview};
 pub use freelance::{InvoiceQueueAdd, QueuedInvoice};
 pub use imports::{ImportCommit, ImportRecord, ImportSummary, MisreadImport, ValuationToWrite};
-pub use photos::{PHOTO_MAX_INPUT_BYTES, PHOTO_SIZE, PersonPhoto, normalize_photo};
 pub use operations::{BankOp, BankOpsResult, MATCH_DAYS, NativeAmount, OperationRow};
+pub use photos::{PHOTO_MAX_INPUT_BYTES, PHOTO_SIZE, PersonPhoto, normalize_photo};
 pub use reconcile::ReconcileInput;
 pub use retirement::PersonRetirement;
 pub use salary::{AutoSaved, QueueAdd, QueuedPayslip};
@@ -498,6 +499,35 @@ const MIGRATIONS: &[&str] = &[
     -- parent_id: the tracked parent of a grandchild, nephew, cousin… (representation).
     ALTER TABLE persons ADD COLUMN family_side TEXT;
     ALTER TABLE persons ADD COLUMN parent_id INTEGER REFERENCES persons(id) ON DELETE SET NULL;
+"#,
+    r#"
+    -- 23: civil recall of gifts, usufruct reversion, particular bequests and
+    -- pre-1998 life insurance premiums.
+    -- donations.outside_share: gift made « hors part successorale » (not reported to
+    -- the estate when it is shared). account_owners.reversion: on the death of a
+    -- usufructuary, their usufruct goes to the other usufructuaries (clause de
+    -- réversion), instead of ending.
+    ALTER TABLE donations ADD COLUMN outside_share INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE account_owners ADD COLUMN reversion INTEGER NOT NULL DEFAULT 0;
+    -- Self-employed, real regime: yearly Madelin prévoyance/health and
+    -- loss-of-business contributions.
+    ALTER TABLE freelance_activities ADD COLUMN madelin_health_cents INTEGER;
+    ALTER TABLE freelance_activities ADD COLUMN madelin_job_loss_cents INTEGER;
+    -- Employee savings paid into a PER collectif rather than a PEE.
+    ALTER TABLE pay_extras ADD COLUMN to_per INTEGER NOT NULL DEFAULT 0;
+    -- Life insurance: premiums paid before 13 October 1998 (not taxed on death).
+    ALTER TABLE life_contracts ADD COLUMN premiums_before_1998_cents INTEGER;
+    -- Particular bequests of a will (legs particuliers): a sum, or a share of the
+    -- testator's part of an account or asset.
+    CREATE TABLE bequests (
+        id INTEGER PRIMARY KEY,
+        testator_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        beneficiary_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+        share_bp INTEGER NOT NULL DEFAULT 10000,
+        amount_cents INTEGER,
+        note TEXT NOT NULL DEFAULT ''
+    );
 "#,
 ];
 
