@@ -1937,6 +1937,8 @@ export interface HeirDuty {
   usufruct: number;
   bare: number;
   share_cents: number;
+  /** Particular bequest received on top of the share (included in share_cents). */
+  bequest_cents: number;
   recalled_cents: number;
   allowance_cents: number;
   exempt: boolean;
@@ -1951,6 +1953,29 @@ export interface SuccessionEstimate {
   civil_recall: CivilRecall[];
   /** Gifts « hors part successorale » above the disposable quota. */
   outside_share_excess_cents: number;
+  /** Particular bequests, after any reduction to the disposable quota. */
+  bequests: BequestValue[];
+  bequests_reduced_cents: number;
+}
+
+export interface BequestValue {
+  bequest_id: number;
+  beneficiary_id: number;
+  label: string;
+  cents: number;
+}
+
+/** A particular bequest of a will (legs particulier). */
+export interface Bequest {
+  id: number;
+  testator_id: number;
+  beneficiary_id: number;
+  /** Account or asset bequeathed; null for a sum of money. */
+  account_id: number | null;
+  /** Share of the testator's part of the account (10 000 = all). */
+  share_bp: number;
+  amount_cents: number | null;
+  note: string;
 }
 
 export interface CivilRecall {
@@ -2355,6 +2380,9 @@ export const api = {
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
   transmissionOverview: () => invoke<TransmissionOverview>("transmission_overview"),
+  listBequests: () => invoke<Bequest[]>("list_bequests"),
+  saveBequest: (bequest: Bequest) => invoke<Bequest>("save_bequest", { bequest }),
+  deleteBequest: (id: number) => invoke<void>("delete_bequest", { id }),
   setCoupleSetup: (provision: boolean, option: SpouseOption | null) =>
     invoke<void>("set_couple_setup", { provision, option }),
   standardClause: (insuredId: number) => invoke<Beneficiary[]>("standard_clause", { insuredId }),

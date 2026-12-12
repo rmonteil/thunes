@@ -9,6 +9,7 @@ use thunes_core::model::Cents;
 use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
 use thunes_core::store::PersonPhoto;
 use thunes_core::transmission::{
+    Bequest,
     self, AllowanceStatus, Donation, DonationKind, GiftDeed, GiftLine, GiftSimulation, Kinship,
 };
 
@@ -93,6 +94,21 @@ pub fn transmission_report(state: State<'_, AppState>) -> Result<TransmissionRep
 #[tauri::command(async)]
 pub fn save_donation(state: State<'_, AppState>, donation: Donation) -> Result<Donation> {
     state.with_store(|s| s.save_donation(&donation))
+}
+
+#[tauri::command(async)]
+pub fn list_bequests(state: State<'_, AppState>) -> Result<Vec<Bequest>> {
+    state.with_reader(|s| s.list_bequests())
+}
+
+#[tauri::command(async)]
+pub fn save_bequest(state: State<'_, AppState>, bequest: Bequest) -> Result<Bequest> {
+    state.with_store(|s| s.save_bequest(&bequest))
+}
+
+#[tauri::command(async)]
+pub fn delete_bequest(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_bequest(id))
 }
 
 #[tauri::command(async)]

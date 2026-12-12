@@ -501,13 +501,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE persons ADD COLUMN parent_id INTEGER REFERENCES persons(id) ON DELETE SET NULL;
 "#,
     r#"
-    -- 23: civil recall of gifts and usufruct reversion.
+    -- 23: civil recall of gifts, usufruct reversion and particular bequests.
     -- donations.outside_share: gift made « hors part successorale » (not reported to
     -- the estate when it is shared). account_owners.reversion: on the death of a
     -- usufructuary, their usufruct goes to the other usufructuaries (clause de
     -- réversion), instead of ending.
     ALTER TABLE donations ADD COLUMN outside_share INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE account_owners ADD COLUMN reversion INTEGER NOT NULL DEFAULT 0;
+    -- Particular bequests of a will (legs particuliers): a sum, or a share of the
+    -- testator's part of an account or asset.
+    CREATE TABLE bequests (
+        id INTEGER PRIMARY KEY,
+        testator_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        beneficiary_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+        share_bp INTEGER NOT NULL DEFAULT 10000,
+        amount_cents INTEGER,
+        note TEXT NOT NULL DEFAULT ''
+    );
 "#,
 ];
 

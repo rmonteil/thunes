@@ -315,6 +315,7 @@ impl Store {
         let ownership = self.ownership()?;
         let dashboard = self.dashboard(&Scope::default(), date)?;
         let properties = self.list_properties()?;
+        let bequests = self.list_bequests()?;
         let mut estates = HashMap::new();
         for &id in ids {
             let Some(p) = persons.iter().find(|p| p.id == id) else {
@@ -463,6 +464,38 @@ impl Store {
             let net = e.gross_cents - e.main_home_allowance_cents - e.debts_cents;
             e.funeral_cents = net.clamp(0, life_insurance::FUNERAL_ALLOWANCE_CENTS);
             e.value_cents = net - e.funeral_cents;
+            // particular bequests: lapsed when the legatee is dead (art. 1039)
+            e.bequests = bequests
+                .iter()
+                .filter(|b| b.testator_id == id)
+                .filter(|b| present.iter().any(|q| q.id == b.beneficiary_id && q.alive_at(date)))
+                .map(|b| match b.account_id {
+                    Some(a) => life_insurance::BequestValue {
+                        bequest_id: b.id,
+                        beneficiary_id: b.beneficiary_id,
+                        label: e
+                            .lines
+                            .iter()
+                            .find(|l| l.account_id == a)
+                            .map_or_else(|| "Compte légué".into(), |l| l.name.clone()),
+                        cents: e
+                            .lines
+                            .iter()
+                            .filter(|l| l.account_id == a && !l.matrimonial)
+                            .map(|l| l.cents.max(0))
+                            .sum::<Cents>()
+                            * Cents::from(b.share_bp)
+                            / Cents::from(crate::people::FULL_SHARE),
+                    },
+                    None => life_insurance::BequestValue {
+                        bequest_id: b.id,
+                        beneficiary_id: b.beneficiary_id,
+                        label: "Somme d'argent".into(),
+                        cents: b.amount_cents.unwrap_or(0),
+                    },
+                })
+                .filter(|b| b.cents > 0)
+                .collect();
             // unsettled contracts funded by the community (Praslicka): the spouse's ones,
             // and jointly subscribed contracts settled on the second death
             e.praslicka_cents = if community && !full_attribution {
@@ -764,5 +797,26 @@ mod tests {
         assert_eq!(emma.fraction, 0.375);
         assert!(emma.duties_cents > 0);
         assert!(mine.heirs.iter().any(|h| h.exempt && h.duties_cents == 0));
+        // half of the savings account bequeathed to Emma, on top of her share
+        let b = s
+            .save_bequest(&crate::transmission::Bequest {
+                id: 0,
+                testator_id: me,
+                beneficiary_id: k1.id,
+                account_id: Some(cc.id),
+                share_bp: 5_000,
+                amount_cents: Some(1),
+                note: String::new(),
+            })
+            .unwrap();
+        assert_eq!(b.amount_cents, None);
+        let succ = s.succession_estimates(d, &[]).unwrap();
+        let mine = succ.iter().find(|x| x.deceased_id == me).unwrap();
+        assert_eq!(mine.bequests[0].cents, 75_000_00);
+        assert_eq!(mine.bequests[0].label, "Livret");
+        let emma = mine.heirs.iter().find(|h| h.person_id == k1.id).unwrap();
+        assert_eq!(emma.bequest_cents, 75_000_00);
+        s.delete_bequest(b.id).unwrap();
+        assert!(s.list_bequests().unwrap().is_empty());
     }
 }

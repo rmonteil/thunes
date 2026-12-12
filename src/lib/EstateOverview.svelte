@@ -9,6 +9,7 @@
     type DeathEvent, type OptionOutcome, type Recipient, type SpouseOption, type TransmissionOverview,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import Bequests from "./Bequests.svelte";
   import Help from "./Help.svelte";
   import Seg from "./Seg.svelte";
   import UnionNotice from "./UnionNotice.svelte";
@@ -272,11 +273,20 @@
                 {#if e.debts_cents}<tr><td>Dettes restant dues <Help entry={SUCCESSION_HELP.debts} /></td><td class="num">− {money0(e.debts_cents)}</td></tr>{/if}
                 {#if e.funeral_cents}<tr><td>Frais d'obsèques (forfait) <Help entry={SUCCESSION_HELP.funeral} /></td><td class="num">− {money0(e.funeral_cents)}</td></tr>{/if}
                 <tr class="total"><td>Actif net taxable</td><td class="num">{money0(e.value_cents)}</td></tr>
+                {#each succ.bequests as b (b.bequest_id)}
+                  <tr><td>dont legs à {personById(b.beneficiary_id)?.name ?? "?"} ({b.label}) <Help entry={ESTATE_HELP.bequests} /></td><td class="num">{money0(b.cents)}</td></tr>
+                {/each}
               </tbody>
             </table>
             {#if e.insurance_repaid_cents}<p class="muted small">L'assurance emprunteur rembourserait {money0(e.insurance_repaid_cents)} de crédit : cette dette disparaît, elle n'est pas déduite.</p>{/if}
             {#if e.matrimonial_cents}<p class="muted small">{money0(e.matrimonial_cents)} de biens communs vont au survivant par le contrat de mariage, hors succession.</p>{/if}
             {#if e.praslicka_cents}<p class="muted small">La moitié des contrats d'assurance vie du conjoint encore en cours ({money0(e.praslicka_cents)}) compte dans le partage entre héritiers, sans droits à payer maintenant.</p>{/if}
+            {#if succ.bequests_reduced_cents}
+              <p class="warning small" role="note">
+                Les legs dépassent la quotité disponible : réduits de {money0(succ.bequests_reduced_cents)}, la part réservée
+                aux enfants restant intacte. <Help entry={ESTATE_HELP.bequests} />
+              </p>
+            {/if}
             {#if succ.civil_recall.length}
               <table>
                 <thead><tr><th>Donations rapportées <Help entry={SUCCESSION_HELP.civil_recall} /></th><th class="num">Déjà reçu</th><th class="num">Part sans les dons</th><th class="num">Reçoit</th></tr></thead>
@@ -373,6 +383,8 @@
       <p class="muted small">Participation aux acquêts : calculé comme une séparation de biens. Au décès, celui qui s'est le moins enrichi pendant le mariage reçoit une créance que le notaire calcule : elle peut changer les montants.</p>
     {/if}
   </section>
+
+  <Bequests onChange={load} />
 
   {#if optionSet && optionSet.rows.length > 1}
     <section class="card" aria-labelledby="opt-title">

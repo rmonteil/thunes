@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::people::{
     FULL_SHARE, NewPerson, Owner, Ownership, Person, Relation, Right, Scope, validate_owners,
 };
-use crate::transmission::{self, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
+use crate::transmission::{self, Bequest, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
 
 const PERSON_SELECT: &str =
     "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, family_side, parent_id FROM persons";
@@ -500,6 +500,76 @@ impl Store {
             .into_iter()
             .filter(|d| ids.contains(&d.id))
             .collect())
+    }
+
+    // ------------------------------------------------------------ bequests
+
+    pub fn list_bequests(&self) -> Result<Vec<Bequest>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, testator_id, beneficiary_id, account_id, share_bp, amount_cents, note
+             FROM bequests ORDER BY testator_id, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Bequest {
+                id: r.get(0)?,
+                testator_id: r.get(1)?,
+                beneficiary_id: r.get(2)?,
+                account_id: r.get(3)?,
+                share_bp: r.get(4)?,
+                amount_cents: r.get(5)?,
+                note: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Creates (id = 0) or updates a bequest.
+    pub fn save_bequest(&self, b: &Bequest) -> Result<Bequest> {
+        b.validate()?;
+        self.get_person(b.testator_id)?;
+        self.get_person(b.beneficiary_id)?;
+        if let Some(a) = b.account_id {
+            self.get_account(a)?;
+        }
+        let amount = if b.account_id.is_some() { None } else { b.amount_cents };
+        let values = params![
+            b.testator_id,
+            b.beneficiary_id,
+            b.account_id,
+            b.share_bp,
+            amount,
+            b.note.trim(),
+            b.id
+        ];
+        let id = if b.id == 0 {
+            self.conn.execute(
+                "INSERT INTO bequests (testator_id, beneficiary_id, account_id, share_bp, amount_cents, note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                &values[..6],
+            )?;
+            self.conn.last_insert_rowid()
+        } else {
+            if self.conn.execute(
+                "UPDATE bequests SET testator_id = ?1, beneficiary_id = ?2, account_id = ?3, share_bp = ?4,
+                 amount_cents = ?5, note = ?6 WHERE id = ?7",
+                values,
+            )? == 0
+            {
+                return Err(Error::NotFound);
+            }
+            b.id
+        };
+        self.list_bequests()?
+            .into_iter()
+            .find(|x| x.id == id)
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn delete_bequest(&self, id: i64) -> Result<()> {
+        if self.conn.execute("DELETE FROM bequests WHERE id = ?1", [id])? == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
     }
 
     pub fn delete_donation(&self, id: i64) -> Result<()> {

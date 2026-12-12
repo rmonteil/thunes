@@ -122,6 +122,7 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/particulier/questions/je-veux-me-mensualiser-pour-la-taxe-dhabitation-ou-la-taxe-fonciere-dois-je",
   },
   // Credit
+  will: { label: "Faire un testament : réserve héréditaire, quotité disponible et legs", site: SP, url: sp("F770") },
   civil_recall: {
     label: "Rapport civil des donations (art. 843 du Code civil) : les donations en avancement d'hoirie sont ajoutées à la succession pour calculer les parts, puis déduites de ce qui est taxé (réponse du ministre, JO du 1er août 2006)",
     site: "assemblee-nationale.fr",

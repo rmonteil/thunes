@@ -710,6 +710,13 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
 
 /** Transmission › overview: estate, life insurance and gifts together. */
 export const ESTATE_HELP: Record<string, HelpEntry> = {
+  bequests: {
+    title: "Legs particuliers",
+    source: ["will", "inheritance_tax"],
+    text: "Un bien précis ou une somme laissés par testament à une personne. Le légataire ne paie pas les dettes de la succession, mais il paie des droits selon son lien avec toi (60 % pour quelqu'un sans lien de parenté, après 1 594 €). Un legs à un enfant s'ajoute à sa part ; un legs au conjoint compte dans ses droits. Avec des enfants, les legs ne peuvent pas dépasser la quotité disponible (la moitié avec un enfant, un tiers avec deux, un quart avec trois ou plus) : au-delà, Thunes les réduit.",
+    example: "Ta montre à ton filleul et 10 000 € à une amie : ils sortent de la succession, tes enfants se partagent le reste.",
+    where: "Dans ton testament (olographe ou chez le notaire).",
+  },
   union: {
     source: "marriage_contract",
     title: "Ton régime",
@@ -781,7 +788,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   limits: {
     title: "Ce que Thunes ne calcule pas",
-    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs particuliers d'un testament, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",
