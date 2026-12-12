@@ -5,6 +5,7 @@
 <script lang="ts">
   import DateField from "./DateField.svelte";
   import { go, nav, openAccount, openCrypto, openOperations } from "./nav.svelte";
+  import { routeTaxNotices } from "./taxNoticeFiles";
   import {
     api,
     errorMessage,
@@ -132,6 +133,8 @@
     cryptoDone = false;
     busy = true;
     try {
+      // A tax notice is not a statement: it goes to « Mon impôt ».
+      files = (await routeTaxNotices(files)).rest;
       files = await sortCrypto(files);
     } catch (e) {
       error = errorMessage(e);

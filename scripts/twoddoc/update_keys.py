@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Regenerates crates/thunes-core/src/twoddoc/keys.rs: the public keys that the
+DGFiP (Direction générale des finances publiques) uses to sign the 2D-Doc of
+tax notices (avis d'impôt, avis de situation déclarative).
+
+Sources, all official:
+- the ANTS trust service list (TSL) of 2D-Doc certification authorities:
+  https://pub.ants.gouv.fr/2D-DOC/V1/PRD/01_TSL/tsl_signed.xml
+- the certificate bundles that each authority publishes at the address the TSL
+  gives (TSPInformationURI).
+
+FR04 has left the TSL (its CA expired in 2025) but notices signed with it are
+still around: its CA certificate is pinned in FR04-ca.pem and its bundle is
+still published by the authority.
+
+Every leaf certificate is checked against its CA with `openssl verify` before
+its key is kept. Needs Python 3 and the openssl command, nothing else.
+
+Usage: python3 scripts/twoddoc/update_keys.py
+"""
+
+import base64
+import os
+import re
+import subprocess
+import tempfile
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "..", "crates", "thunes-core", "src", "twoddoc", "keys.rs")
+TSL_URL = "https://pub.ants.gouv.fr/2D-DOC/V1/PRD/01_TSL/tsl_signed.xml"
+# Organization of the DGFiP in the certificates (SIREN 130004955).
+ISSUER = "DIRECTION GENERALE DES FINANCES PUBLIQUES"
+PINNED = {"FR04": ("FR04-ca.pem", "http://pki-g2.ariadnext.fr/pki-2ddoc.der")}
+
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "thunes-2ddoc-keys"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def openssl(args, data=None):
+    return subprocess.run(["openssl", *args], input=data, capture_output=True, check=True).stdout
+
+
+def pem(der):
+    return openssl(["x509", "-inform", "der"], der)
+
+
+def subject_cn(der):
+    out = openssl(["x509", "-inform", "der", "-noout", "-subject", "-nameopt", "multiline"], der).decode()
+    return re.search(r"commonName\s*=\s*(\S+)", out).group(1)
+
+
+def authorities():
+    """(CA id, CA certificate PEM, bundle URL) from the TSL, plus the pinned ones."""
+    xml = get(TSL_URL).decode("utf-8")
+    out = {}
+    for prov in xml.split("<tsl:TrustServiceProvider>")[1:]:
+        cert = re.search(r"<tsl:X509Certificate>([^<]+)</tsl:X509Certificate>", prov)
+        uris = re.findall(r'<tsl:URI xml:lang="fr">(http[^<]+\.der)</tsl:URI>', prov)
+        if not cert or not uris:
+            continue
+        der = base64.b64decode(re.sub(r"\s", "", cert.group(1)))
+        out[subject_cn(der)] = (pem(der), uris[0])
+    for ca, (file, url) in PINNED.items():
+        if ca not in out:
+            with open(os.path.join(HERE, file), "rb") as f:
+                out[ca] = (f.read(), url)
+    return out
+
+
+def bundle(blob):
+    """DER certificates of a multipart bundle (parts separated by --End)."""
+    certs = []
+    for part in blob.split(b"--End--")[0].split(b"--End\r\n"):
+        if b"\r\n\r\n" not in part:
+            continue
+        head, data = part.split(b"\r\n\r\n", 1)
+        if b"pkix-cert" in head.lower():
+            certs.append(data[:-2] if data.endswith(b"\r\n") else data)
+    return certs
+
+
+def main():
+    rows = []
+    for ca, (ca_pem, url) in sorted(authorities().items()):
+        try:
+            blob = get(url)
+        except Exception as e:  # an authority offline must not stop the others
+            print(f"{ca}: {url} unreachable ({e})")
+            continue
+        for der in bundle(blob):
+            text = openssl(["x509", "-inform", "der", "-noout", "-subject", "-issuer", "-startdate", "-enddate", "-nameopt", "multiline,utf8"], der).decode()
+            if ISSUER not in text:
+                continue
+            with tempfile.TemporaryDirectory() as d:
+                ca_file, leaf = os.path.join(d, "ca.pem"), os.path.join(d, "leaf.pem")
+                open(ca_file, "wb").write(ca_pem)
+                open(leaf, "wb").write(pem(der))
+                ok = subprocess.run(["openssl", "verify", "-partial_chain", "-no_check_time", "-CAfile", ca_file, leaf], capture_output=True)
+                if ok.returncode != 0:
+                    print(f"{ca}: certificate {subject_cn(der)} does not chain to its CA, skipped")
+                    continue
+            spki = openssl(["pkey", "-pubin", "-outform", "der"], openssl(["x509", "-inform", "der", "-noout", "-pubkey"], der))
+            if b"\x2a\x86\x48\xce\x3d\x03\x01\x07" not in spki:  # prime256v1
+                print(f"{ca}: certificate {subject_cn(der)} is not P-256, skipped")
+                continue
+            point = spki[-65:]
+            dates = [openssl(["x509", "-inform", "der", "-noout", f"-{w}date", "-dateopt", "iso_8601"], der).decode().split("=")[1][:10] for w in ("start", "end")]
+            rows.append((ca, subject_cn(der), dates[0], dates[1], point.hex()))
+    rows.sort()
+    lines = [
+        "//! Public keys of the DGFiP (Direction générale des finances publiques) 2D-Doc",
+        "//! certificates, generated by scripts/twoddoc/update_keys.py from the ANTS",
+        "//! trust service list and the bundles its certification authorities publish.",
+        "//! Do not edit by hand: run the script again.",
+        "",
+        "/// (CA id, certificate id, valid from, valid until, P-256 uncompressed point).",
+        "pub(super) const DGFIP: &[(&str, &str, &str, &str, &str)] = &[",
+    ]
+    for ca, cert, start, end, point in rows:
+        lines.append(f'    ("{ca}", "{cert}", "{start}", "{end}", "{point}"),')
+    lines.append("];")
+    with open(OUT, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"{len(rows)} keys written to {os.path.relpath(OUT)}")
+
+
+if __name__ == "__main__":
+    main()

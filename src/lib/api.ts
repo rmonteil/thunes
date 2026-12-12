@@ -2361,6 +2361,9 @@ export const api = {
   declarationSetOp: (id: number, bucket: DeclarationBucket | "aucune" | null) =>
     invoke<void>("declaration_set_op", { id, bucket }),
   setTaxNotice: (notice: TaxNotice) => invoke<void>("set_tax_notice", { notice }),
+  /** Reads a tax notice (PDF, scan or photo): 2D-Doc checked, figures of the text. Saves nothing. */
+  taxNoticeRead: (bytes: number[]) => invoke<NoticeReading>("tax_notice_read", { bytes }),
+  isTaxNotice: (fileName: string, bytes: number[]) => invoke<boolean>("is_tax_notice", { fileName, bytes }),
   freelanceOverview: (scope: Scope | null = null) => invoke<FreelanceOverview>("freelance_overview", { scope }),
   saveActivity: (activity: Activity) => invoke<number>("save_activity", { activity }),
   deleteActivity: (id: number) => invoke<void>("delete_activity", { id }),
@@ -2821,6 +2824,22 @@ export interface TaxNotice {
   lives_alone: boolean | null;
   reductions_cents?: number | null;
   credits_cents?: number | null;
+}
+/** Signature check of a 2D-Doc (twoddoc::Seal). */
+export type Seal = "valid" | "invalid" | "unknown_key";
+/** What Thunes read on a tax notice, to review (salary::notice::NoticeReading). */
+export interface NoticeReading {
+  notice: TaxNotice;
+  /** Field of `notice` → notice line, or "Code 2D-Doc de l'avis". */
+  evidence: Record<string, string>;
+  /** Fields guaranteed by the signed 2D-Doc. */
+  certified: string[];
+  code: { seal: Seal; document: string; signed_on: string | null; key: string } | null;
+  tax_cents: number | null;
+  marginal_rate: number | null;
+  declarants: string[];
+  ocr: boolean;
+  notes: string[];
 }
 export type ProjectKind = "voyage" | "voiture" | "apport" | "travaux" | "mariage" | "naissance" | "etudes" | "equipement" | "autre" | "provision";
 /** True available cash (finance::Available). */

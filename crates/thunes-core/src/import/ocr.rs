@@ -177,6 +177,41 @@ pub fn image(bytes: &[u8]) -> Result<Vec<Line>, String> {
     page(&path, 1)
 }
 
+/// The first `pages` pages of a PDF as grayscale images, at `dpi` dots per
+/// inch (to look for a barcode drawn on the page).
+pub fn render_pages(bytes: &[u8], pages: u32, dpi: f64) -> Result<Vec<image::GrayImage>, String> {
+    let dir = TempDir::new().map_err(|e| e.to_string())?;
+    let input = dir.0.join("document.pdf");
+    std::fs::write(&input, bytes).map_err(|e| e.to_string())?;
+    run(tool("pdftoppm")
+        .args([
+            "-r",
+            &dpi.to_string(),
+            "-gray",
+            "-png",
+            "-f",
+            "1",
+            "-l",
+            &pages.to_string(),
+        ])
+        .arg(&input)
+        .arg(dir.0.join("page")))?;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir.0)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "png"))
+        .collect();
+    files.sort_by_key(|p| page_number(p));
+    files
+        .iter()
+        .map(|p| {
+            image::open(p)
+                .map(|i| i.to_luma8())
+                .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
 /// Reads all the pages of a scanned PDF.
 pub fn pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     let dir = TempDir::new().map_err(|e| e.to_string())?;
