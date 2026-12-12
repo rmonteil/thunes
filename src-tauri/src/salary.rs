@@ -615,6 +615,9 @@ mod tests {
                 in_household: true,
                 archived: false,
                 death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
             })
             .unwrap();
         s.create_person(&NewPerson {
@@ -625,6 +628,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         })
         .unwrap();
         let people = s.list_persons().unwrap();

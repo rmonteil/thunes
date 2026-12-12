@@ -774,6 +774,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         };
         let mut me = person(1, Relation::Me);
         me.birth_date = Some(d("1965-01-01")); // 61 years old: usufruit 40%

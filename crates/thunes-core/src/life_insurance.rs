@@ -124,6 +124,17 @@ pub enum Union {
     /// Married under separation of property.
     #[serde(rename = "marie_separation")]
     MarriedSeparateProperty,
+    /// Married under participation in acquests (separation during the marriage, the
+    /// gains are shared at dissolution through a claim the notary computes).
+    #[serde(rename = "marie_participation")]
+    MarriedParticipation,
+    /// Married under universal community: everything is common.
+    #[serde(rename = "marie_communaute_universelle")]
+    MarriedUniversal,
+    /// Universal community with full attribution to the survivor: the whole community
+    /// goes to the surviving spouse through the marriage contract, outside the estate.
+    #[serde(rename = "marie_communaute_universelle_integrale")]
+    MarriedUniversalFull,
     #[serde(rename = "pacse")]
     CivilPartnership,
     #[serde(rename = "concubin")]
@@ -132,15 +143,41 @@ pub enum Union {
 
 impl Union {
     pub fn married(self) -> bool {
-        matches!(self, Self::MarriedCommunity | Self::MarriedSeparateProperty)
+        !matches!(self, Self::CivilPartnership | Self::Cohabiting)
+    }
+
+    /// The couple's fully-owned assets are split half and half on death.
+    pub fn community(self) -> bool {
+        matches!(
+            self,
+            Self::MarriedCommunity | Self::MarriedUniversal | Self::MarriedUniversalFull
+        )
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::MarriedCommunity => "marie_communaute",
             Self::MarriedSeparateProperty => "marie_separation",
+            Self::MarriedParticipation => "marie_participation",
+            Self::MarriedUniversal => "marie_communaute_universelle",
+            Self::MarriedUniversalFull => "marie_communaute_universelle_integrale",
             Self::CivilPartnership => "pacse",
             Self::Cohabiting => "concubin",
+        }
+    }
+
+    /// Wording shown to the user (dossier for relatives, bilan).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MarriedCommunity => "Mariés sans contrat (communauté réduite aux acquêts)",
+            Self::MarriedSeparateProperty => "Mariés sous séparation de biens",
+            Self::MarriedParticipation => "Mariés sous participation aux acquêts",
+            Self::MarriedUniversal => "Mariés sous communauté universelle",
+            Self::MarriedUniversalFull => {
+                "Mariés sous communauté universelle avec attribution intégrale au survivant"
+            }
+            Self::CivilPartnership => "Pacsés",
+            Self::Cohabiting => "En concubinage (sans mariage ni PACS)",
         }
     }
 
@@ -148,6 +185,9 @@ impl Union {
         Some(match s {
             "marie_communaute" => Self::MarriedCommunity,
             "marie_separation" => Self::MarriedSeparateProperty,
+            "marie_participation" => Self::MarriedParticipation,
+            "marie_communaute_universelle" => Self::MarriedUniversal,
+            "marie_communaute_universelle_integrale" => Self::MarriedUniversalFull,
             "pacse" => Self::CivilPartnership,
             "concubin" => Self::Cohabiting,
             _ => return None,
@@ -328,6 +368,30 @@ pub struct Estate {
     pub main_home_allowance_cents: Cents,
     #[serde(default)]
     pub funeral_cents: Cents,
+    /// Universal community with full attribution: the deceased's half of the
+    /// community, which the survivor receives through the marriage contract (outside
+    /// the estate, no duties). Not included in `value_cents`.
+    #[serde(default)]
+    pub matrimonial_cents: Cents,
+    /// Who inherits what, by right (full ownership, usufruct, bare ownership).
+    #[serde(default)]
+    pub devolution: Option<crate::succession::Devolution>,
+    /// Account by account: the deceased's share, net of the debt it carries.
+    #[serde(default)]
+    pub lines: Vec<EstateLine>,
+}
+
+/// One account or asset in an estate.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct EstateLine {
+    pub account_id: i64,
+    pub name: String,
+    /// Share of the value counted in the estate (after the debt it carries).
+    pub cents: Cents,
+    /// Fraction of the account counted (half of a common asset, an own share…).
+    pub factor: f64,
+    /// Goes to the survivor through the marriage contract instead.
+    pub matrimonial: bool,
 }
 
 /// Flat funeral expense deduction allowed without receipts (art. 775 of the CGI).
@@ -342,6 +406,10 @@ pub struct HeirDuty {
     pub person_id: i64,
     pub name: String,
     pub fraction: f64,
+    /// Rights received, as fractions of the estate (see [`crate::succession::HeirShare`]).
+    pub full: f64,
+    pub usufruct: f64,
+    pub bare: f64,
     pub share_cents: Cents,
     /// Recalled gifts less than 15 years old.
     pub recalled_cents: Cents,
@@ -377,14 +445,31 @@ pub fn succession_duties(
         .filter_map(|(id, f)| {
             let p = persons.iter().find(|p| p.id == *id)?;
             let share = (estate.value_cents.max(0) as f64 * f).round() as Cents;
-            let kinship = effective_kinship(kinship_between(deceased, p), union);
-            let exempt = kinship == Kinship::Spouse;
+            let rights = estate
+                .devolution
+                .as_ref()
+                .and_then(|d| d.heirs.iter().find(|h| h.person_id == *id));
+            let represents = rights.and_then(|r| r.represents);
+            // a grandchild representing their parent: direct line, the parent's
+            // allowance shared among the grandchildren (art. 779 I)
+            let kinship = if represents.is_some() {
+                Kinship::DirectLine
+            } else {
+                effective_kinship(kinship_between(deceased, p), union)
+            };
+            // spouse or PACS partner; brother or sister meeting art. 796-0 ter
+            let exempt = kinship == Kinship::Spouse
+                || (kinship == Kinship::Sibling
+                    && p.sibling_exempt
+                    && deceased.relation == Relation::Me);
             let pair: Vec<&Donation> = donations
                 .iter()
                 .filter(|d| d.donor_id == deceased.id && d.donee_id == *id)
                 .collect();
             let recalled = recall(&pair, persons, date).taxable;
-            let allowance = succession_allowance(kinship);
+            let allowance = represents.map_or(succession_allowance(kinship), |(_, n)| {
+                succession_allowance(kinship) / Cents::from(n.max(1))
+            }) + if p.disabled { DISABLED_ALLOWANCE } else { 0 };
             let duties = if exempt {
                 0
             } else {
@@ -396,6 +481,9 @@ pub fn succession_duties(
                 person_id: *id,
                 name: p.name.clone(),
                 fraction: *f,
+                full: rights.map_or(*f, |r| r.full),
+                usufruct: rights.map_or(0.0, |r| r.usufruct),
+                bare: rights.map_or(0.0, |r| r.bare),
                 share_cents: share,
                 recalled_cents: recalled,
                 allowance_cents: if exempt {
@@ -416,47 +504,24 @@ pub fn succession_duties(
     }
 }
 
-/// Simplified legal heirs: children in equal shares and, if the couple is married,
-/// the spouse for a quarter in full ownership (art. 757 of the Civil Code).
-/// With no child, only the married spouse is kept; a PACS partner or cohabiting
-/// partner does not inherit. Parents, brothers and sisters are not modelled.
+/// Legal heirs in full ownership, for a "my heirs" clause: the devolution without a
+/// will, the married spouse taking a quarter in full ownership (see [`crate::succession`]).
 pub fn heirs_of(
     insured: &Person,
     persons: &[Person],
     union: Option<Union>,
     date: NaiveDate,
 ) -> Vec<(i64, f64)> {
-    if !matches!(insured.relation, Relation::Me | Relation::Spouse) {
-        return vec![];
-    }
-    let alive = |p: &&Person| !p.archived && p.alive_at(date) && p.id != insured.id;
-    let kids: Vec<&Person> = persons
-        .iter()
-        .filter(alive)
-        .filter(|p| p.relation == Relation::Child)
-        .collect();
-    let spouse_relation = if insured.relation == Relation::Me {
-        Relation::Spouse
-    } else {
-        Relation::Me
+    let setup = crate::succession::CoupleSetup {
+        union,
+        provision: false,
+        option: Some(crate::succession::SpouseOption::Quarter),
     };
-    let spouse = persons
-        .iter()
-        .filter(alive)
-        .find(|p| p.relation == spouse_relation);
-    let married = union.is_none_or(Union::married);
-    let spouse_share = match (spouse, married, kids.is_empty()) {
-        (Some(_), true, false) => 0.25,
-        (Some(_), true, true) => 1.0,
-        _ => 0.0,
-    };
-    let mut out: Vec<(i64, f64)> = Vec::new();
-    if let Some(sp) = spouse.filter(|_| spouse_share > 0.0) {
-        out.push((sp.id, spouse_share));
-    }
-    let n = kids.len() as f64;
-    out.extend(kids.iter().map(|k| (k.id, (1.0 - spouse_share) / n)));
-    out
+    crate::succession::devolution(insured, persons, &setup, date)
+        .heirs
+        .into_iter()
+        .map(|h| (h.person_id, h.full))
+        .collect()
 }
 
 /// Effective tax kinship: a cohabiting (unmarried) "spouse" is taxed as a third party
@@ -472,7 +537,7 @@ pub fn effective_kinship(k: Kinship, union: Option<Union>) -> Kinship {
 /// Tax kinship between the insured and a beneficiary, derived from the relations
 /// (all defined relative to "Moi" (me)).
 pub fn kinship_between(insured: &Person, b: &Person) -> Kinship {
-    crate::transmission::kinship_from_relations(insured.relation, b.relation)
+    crate::transmission::kinship_of(insured, b)
 }
 
 /// Inheritance allowance (art. 779 and 788), which differs from gifts for
@@ -860,7 +925,9 @@ fn estimate_event(
                 let gross_value = c.value_cents.max(0);
                 let social = match ct.uc_share_bp {
                     // a PER paid out on death bears no social levies
-                    Some(uc) if source != PremiumsSource::Estimated && c.kind != AccountKind::Per => {
+                    Some(uc)
+                        if source != PremiumsSource::Estimated && c.kind != AccountKind::Per =>
+                    {
                         let rate = SOCIAL_RATE_AV;
                         // approximation: total gains × unit-linked share
                         let gain = (gross_value - before - after).max(0) as f64;
@@ -1044,9 +1111,8 @@ fn estimate_event(
                                 .iter()
                                 .filter_map(|(id, part)| {
                                     let p = person(*id)?;
-                                    let kinship = insured.map_or(Kinship::DirectLine, |ins| {
-                                        kinship_between(ins, p)
-                                    });
+                                    let kinship = insured
+                                        .map_or(Kinship::DirectLine, |ins| kinship_between(ins, p));
                                     let spouse = kinship == Kinship::Spouse;
                                     Some((
                                         BeneficiaryKey {
@@ -1071,7 +1137,11 @@ fn estimate_event(
                                 kinship,
                                 1.0,
                                 exempt,
-                                b.disabled,
+                                // ticked on the clause, or on the person's sheet
+                                b.disabled
+                                    || b.person_id.is_some_and(|id| {
+                                        persons.iter().any(|p| p.id == id && p.disabled)
+                                    }),
                             )]
                         };
                         for (key, name, kinship, part, exempt, disabled) in targets {
@@ -1101,7 +1171,9 @@ fn estimate_event(
                             e.b757 += base757 as f64 * f;
                             e.weight_990 = e.weight_990.max(weight);
                             match right {
-                                Right::BareOwnership => e.restitution += value as f64 * whole * part,
+                                Right::BareOwnership => {
+                                    e.restitution += value as f64 * whole * part
+                                }
                                 _ => e.cash += value as f64 * whole * part,
                             }
                         }
@@ -1436,6 +1508,9 @@ mod tests {
             in_household: true,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         }
     }
 
@@ -1801,13 +1876,7 @@ mod tests {
             Right::FullOwnership,
         )]);
         assert!(bad.validate().is_err());
-        let me = contract(vec![ben(
-            1,
-            1,
-            Kinship::Other,
-            FULL,
-            Right::FullOwnership,
-        )]);
+        let me = contract(vec![ben(1, 1, Kinship::Other, FULL, Right::FullOwnership)]);
         assert!(me.validate().is_err());
         let p = family();
         let std = standard_clause(&p[0], &p);
@@ -1818,13 +1887,7 @@ mod tests {
 
     #[test]
     fn concubin_is_taxed_and_heirs_follow_union() {
-        let c = contract(vec![ben(
-            1,
-            2,
-            Kinship::Spouse,
-            FULL,
-            Right::FullOwnership,
-        )]);
+        let c = contract(vec![ben(1, 2, Kinship::Spouse, FULL, Right::FullOwnership)]);
         let ctx = Context {
             union: Some(Union::Cohabiting),
             ..Context::default()

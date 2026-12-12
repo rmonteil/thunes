@@ -12,7 +12,8 @@
   import Avatar from "./Avatar.svelte";
   import PhotoPicker, { type PhotoChange } from "./PhotoPicker.svelte";
   import Help from "./Help.svelte";
-  import { PEOPLE_HELP } from "./help";
+  import { GIFT_HELP, PEOPLE_HELP } from "./help";
+  import { UNION_HELP, UNION_LABELS } from "./union";
   import { DraftKeeper } from "./drafts.svelte";
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
@@ -57,25 +58,10 @@
   let byPerson = $state<Dashboard["by_person"]>([]);
   let donations = $state<Donation[]>([]);
   let allowances = $state<AllowanceStatus[]>([]);
-  /** Parent → child pairs without a gift: full allowance available. */
-  let fresh = $state<AllowanceStatus[]>([]);
   let error = $state("");
   /** Reloads the estimate on death when a gift changes (tax lookback of prior gifts). */
 
   let editing = $state<{ id: number | null; form: NewPerson; union: Union | ""; wasSpouse: boolean; photo: PhotoChange } | null>(null);
-  const UNIONS: Record<Union, string> = {
-    marie_communaute: "Mariés sans contrat de mariage (communauté légale)",
-    marie_separation: "Mariés avec séparation de biens",
-    pacse: "Pacsés",
-    concubin: "En union libre (concubinage)",
-  };
-  const UNION_HELP: Record<Union | "", string> = {
-    marie_communaute: "Ton conjoint hérite sans droits et reçoit l'assurance vie sans droits. Les biens achetés pendant le mariage sont à vous deux.",
-    marie_separation: "Ton conjoint hérite sans droits et reçoit l'assurance vie sans droits. Chacun garde ses biens.",
-    pacse: "Ton partenaire reçoit l'assurance vie sans droits, mais n'hérite de rien sans testament.",
-    concubin: "Ton concubin n'hérite pas sans testament et paie des droits sur l'assurance vie au-delà de 152 500 € (versements avant 70 ans).",
-    "": "Précise-le : cela change le calcul de la transmission.",
-  };
   // Arriving via "Ma famille change" or "Ajouter une personne": blank record open.
   $effect(() => {
     if (nav.intent !== "new_person" || mode !== "personnes") return;
@@ -103,6 +89,44 @@
     simKinship = untrack(() => guessKinship(personById(simDonor ?? -1), personById(simDonee ?? -1)));
   });
   let simAmount = $state("");
+  /** The pair whose card shows the simulator ("donor-donee"), or null: the standalone card. */
+  let simInline = $state<string | null>(null);
+  /** The kinship comes from the people's records; it is only shown as a select once the user corrects it. */
+  let kinshipEdit = $state(false);
+  const pairKey = (a: AllowanceStatus) => `${a.donor_id}-${a.donee_id}`;
+  function openSim(a: AllowanceStatus) {
+    if (simInline === pairKey(a)) return void (simInline = null);
+    simInline = pairKey(a);
+    simDonor = a.donor_id;
+    simDonee = a.donee_id;
+    kinshipEdit = false;
+  }
+  const isMinorId = (id: number) => {
+    const age = ageOf(personById(id)?.birth_date ?? null);
+    return age !== null && age < 18;
+  };
+  /** Why the money-gift envelope is closed, when the engine gives no note. */
+  function cashReason(a: AllowanceStatus): string {
+    if (isMinorId(a.donee_id)) return "pas avant ses 18 ans";
+    const donorAge = ageOf(personById(a.donor_id)?.birth_date ?? null);
+    if (donorAge !== null && donorAge >= 80) return "donateur de 80 ans ou plus";
+    return "pas pour ce lien";
+  }
+  /** Why the housing envelope is empty: not for this kinship, or used up. */
+  function housingReason(a: AllowanceStatus): string {
+    const forKin = ["ligne_directe", "petit_enfant", "arriere_petit_enfant", "neveu_niece"].includes(a.kinship) && personById(a.donee_id)?.relation !== "parent";
+    if (a.kinship === "neveu_niece" && a.family_cash_note) return a.family_cash_note;
+    return forKin ? "déjà utilisé" : "réservé aux enfants, petits-enfants, neveux et nièces";
+  }
+  /** Which envelope a gift of this form uses, in the engine's order. */
+  const ENVELOPE_USED: Record<DonationKind, string> = {
+    don_familial_argent: "Ce don d'argent utilise d'abord l'enveloppe « don d'argent », puis l'abattement.",
+    don_logement: "Ce don utilise d'abord l'enveloppe « logement neuf ou travaux », puis l'abattement.",
+    present_usage: "Un présent d'usage n'utilise aucune enveloppe, s'il reste proportionné à tes revenus.",
+    donation_partage: "Ce don utilise l'abattement.",
+    donation_simple: "Ce don utilise l'abattement.",
+    don_manuel: "Ce don utilise l'abattement.",
+  };
   let simResult = $state<GiftPlan | null>(null);
 
   const active = $derived(people.list.filter((p) => !p.archived));
@@ -114,6 +138,9 @@
   /** Shares computed on the household alone: a relative outside the household is not counted in the total. */
   const householdTotal = $derived(household.reduce((s, p) => s + valueOf(p.id), 0));
 
+  const spouse = $derived(active.find((p) => p.relation === "conjoint"));
+  const hasSpouse = $derived(!!spouse);
+  const spouseName = $derived(spouse?.name ?? "");
   /** Kinship inferred from each person's relations with "Moi" (same rule as the engine). */
   /** Couple status (Famille › Mon foyer, spouse's record); null if not specified. */
   let coupleUnion = $state<Union | null>(null);
@@ -130,6 +157,8 @@
       is(["moi", "conjoint"], ["enfant"]) || is(["parent"], ["moi", "frere_soeur"]) ||
       is(["enfant"], ["moi", "conjoint"]) || is(["moi", "frere_soeur"], ["parent"])
     ) return "ligne_directe";
+    // A child of another union is not the step-parent's direct line.
+    if (b === "enfant" && (a === "moi" || a === "conjoint") && donee.parentage && donee.parentage !== "commun" && donee.parentage !== a) return "autre";
     if (is(["parent"], ["enfant"]) || is(["moi", "conjoint"], ["petit_enfant"])) return "petit_enfant";
     // A cohabiting partner is not a spouse: 60 % duties, no allowance.
     if (is(["moi"], ["conjoint"]) || is(["conjoint"], ["moi"])) return coupleUnion === "concubin" ? "autre" : "epoux";
@@ -149,20 +178,6 @@
       byPerson = db.by_person;
       donations = report.donations;
       allowances = report.allowances;
-      // household parents → children with no recorded gift
-      const parents = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "conjoint"));
-      const kids = people.list.filter((p) => !p.archived && p.relation === "enfant");
-      // and my parents → me, my brothers and sisters (what they can still give us tax-free)
-      const elders = people.list.filter((p) => !p.archived && p.relation === "parent" && !p.death_date);
-      const heirs = people.list.filter((p) => !p.archived && (p.relation === "moi" || p.relation === "frere_soeur"));
-      const pairs = [
-        ...parents.flatMap((d) => kids.map((k) => [d.id, k.id] as const)),
-        ...elders.flatMap((d) => heirs.map((k) => [d.id, k.id] as const)),
-      ];
-      const missing = pairs.filter(([d, k]) => !allowances.some((a) => a.donor_id === d && a.donee_id === k));
-      fresh = (
-        await Promise.all(missing.map(([d, k]) => api.simulateGift(d, k, "ligne_directe", "don_manuel", 0)))
-      ).map((g) => g.status);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -179,6 +194,7 @@
       id: null,
       form: {
         name: "", relation: inHousehold ? "enfant" : "parent", birth_date: null, color: freeColor(), in_household: inHousehold, archived: false, death_date: null,
+        parentage: "commun", disabled: false, sibling_exempt: false,
       },
       union: "",
       wasSpouse: false,
@@ -196,6 +212,7 @@
       form: {
         name: p.name, relation: p.relation, birth_date: p.birth_date, color: p.color ?? personColor(p),
         in_household: p.in_household, archived: p.archived, death_date: p.death_date,
+        parentage: p.parentage ?? "commun", disabled: !!p.disabled, sibling_exempt: !!p.sibling_exempt,
       },
     };
   }
@@ -300,7 +317,7 @@
   let deedPristine = "";
   const deedKeeper = new DraftKeeper<DeedDraft | null>({
     kind: "donation",
-    title: () => `Nouvelle donation${deed?.full.trim() ? ` de ${deed.full.trim()} €` : ""}`,
+    title: () => "Nouvelle donation",
     summary: () => {
       if (!deed) return "";
       const donor = personById(deed.d.donor_id)?.name ?? "?";
@@ -457,6 +474,21 @@
     simulate();
   });
 
+  /** Donors with at least one pair, in the order of the people list. */
+  const donors = $derived(active.filter((p) => allowances.some((a) => a.donor_id === p.id)));
+  const pairsOf = (id: number) => allowances.filter((a) => a.donor_id === id);
+  /** Days left for the housing gift (art. 790 A bis), open until 31/12/2026. */
+  const housingDays = $derived(Math.ceil((Date.parse("2026-12-31T23:59:59") - Date.parse(today() + "T00:00:00")) / 86_400_000));
+  const housingOpen = $derived(housingDays > 0);
+  const KINSHIP_SHORT: Record<Kinship, string> = {
+    ligne_directe: "parent → enfant",
+    petit_enfant: "grand-parent → petit-enfant",
+    arriere_petit_enfant: "arrière-petit-enfant",
+    epoux: "entre époux",
+    frere_soeur: "entre frères et sœurs",
+    neveu_niece: "neveu ou nièce",
+    autre: "",
+  };
   const pairName = (a: AllowanceStatus) => `${personById(a.donor_id)?.name ?? "?"} → ${personById(a.donee_id)?.name ?? "?"}`;
   const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? "";
 </script>
@@ -516,78 +548,9 @@
 
 {:else}
 
-<ResumeBanner kinds={["donation"]} hide={deed ? ["donation"] : []} onResume={resumeDeed} />
-
-<section class="card">
-  <div class="card-head">
-    <div>
-      <h3>Donations : ce que tu peux donner sans droits</h3>
-      <p class="muted small">Abattements par donateur et bénéficiaire, qui se reconstituent 15 ans après chaque donation.</p>
-    </div>
-    <button class="btn primary" onclick={() => newGift()} disabled={active.length < 2}>+ Enregistrer une donation</button>
-  </div>
-
-  {#if allowances.length || fresh.length}
-    <table>
-      <thead>
-        <tr>
-          <th>Donateur → bénéficiaire</th>
-          <th class="right">Déjà donné (15 ans)</th>
-          <th class="right">Abattement restant</th>
-          <th class="right">+ don d'argent</th>
-          <th class="right">+ logement neuf</th>
-          <th class="right">Sans droits aujourd'hui</th>
-          <th class="right">Prochaine recharge</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each [...allowances, ...fresh] as a (a.donor_id + "-" + a.donee_id)}
-          <tr>
-            <td>
-              <span class="pair">
-                <Avatar person={personById(a.donor_id)} size={22} /> → <Avatar person={personById(a.donee_id)} size={22} />
-                <span>{pairName(a)}</span>
-              </span>
-              <div class="muted small">{KINSHIP_LABELS[a.kinship]} · abattement {money0(a.allowance_cents)}</div>
-            </td>
-            <td class="right num">{money0(a.recalled_cents)}</td>
-            <td class="right num">
-              <div class="meter"><span style:width="{a.allowance_cents ? (a.allowance_left_cents / a.allowance_cents) * 100 : 0}%"></span></div>
-              {money0(a.allowance_left_cents)}
-            </td>
-            <td class="right num" title={a.family_cash_note ?? "Don familial de sommes d'argent (art. 790 G)"}>
-              {a.family_cash_left_cents ? money0(a.family_cash_left_cents) : "—"}
-              {#if a.family_cash_note}<div class="small muted">non ouvert ⓘ</div>{/if}
-            </td>
-            <td class="right num" title="Don exonéré pour l'achat d'un logement neuf ou des travaux de rénovation énergétique, jusqu'au 31/12/2026">
-              {a.housing_left_cents ? money0(a.housing_left_cents) : "—"}
-            </td>
-            <td class="right num strong">{money0(a.tax_free_left_cents)}</td>
-            <td class="right small">
-              {#if a.next_recharge}
-                {date(a.next_recharge[0])}<div class="muted">+{money0(a.next_recharge[1])}</div>
-              {:else}<span class="muted">—</span>{/if}
-            </td>
-          </tr>
-          {#if a.duties_estimated_cents > 0}
-            <tr class="sub"><td colspan="7" class="small">
-              Droits estimés sur la période : <b class="num">{money0(a.duties_estimated_cents)}</b>
-              {#if a.duties_paid_cents} · payés : {money0(a.duties_paid_cents)}{/if}
-            </td></tr>
-          {/if}
-        {/each}
-      </tbody>
-    </table>
-  {:else}
-    <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
-      <button class="btn ghost" onclick={() => go("famille", "foyer")}>Gérer les personnes</button></p>
-  {/if}
-</section>
-
-<section class="grid">
-  <div class="card">
-    <h3>Simuler une donation</h3>
-    <div class="sim">
+{#snippet simulator(pickPeople: boolean)}
+  <div class="sim">
+    {#if pickPeople}
       <label class="field"><span>Donateur</span>
         <select class="input" bind:value={simDonor}>
           <option value={null}>—</option>
@@ -600,37 +563,135 @@
           {#each active.filter((p) => p.id !== simDonor) as p}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </label>
+    {/if}
+    <label class="field"><span>Montant <Help entry={GIFT_HELP.amount} /></span>
+      <input class="input num" bind:value={simAmount} placeholder="0 €" inputmode="decimal" />
+    </label>
+    <label class="field"><span>Forme <Help topic="gift.form" /></span>
+      <select class="input" bind:value={simKind}>
+        {#each Object.entries(KIND_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
+      </select>
+    </label>
+    {#if kinshipEdit}
       <label class="field"><span>Lien de parenté <Help topic="gift.kinship" /></span>
         <select class="input" bind:value={simKinship}>
           {#each Object.entries(KINSHIP_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
         </select>
       </label>
-      <label class="field"><span>Forme <Help topic="gift.form" /></span>
-        <select class="input" bind:value={simKind}>
-          {#each Object.entries(KIND_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
-        </select>
-      </label>
-      <label class="field"><span>Montant</span>
-        <input class="input num" bind:value={simAmount} placeholder="0 €" inputmode="decimal" />
-      </label>
-    </div>
-    {#if simResult}
-      <div class="sim-result">
-        <div><span class="muted">Sans droits aujourd'hui</span><b class="num">{money0(simResult.status.tax_free_left_cents)}</b></div>
-        <div><span class="muted">Part taxable</span><b class="num">{money0(simResult.simulation.taxable_cents)}</b></div>
-        <div><span class="muted">Droits estimés</span>
-          <span>
-            {#if simResult.simulation.duties_cents > 0}<span class="muted small">{percent(simResult.simulation.effective_rate).replace("+", "")} du montant · </span>{/if}
-            <b class="num" class:down={simResult.simulation.duties_cents > 0}>{money0(simResult.simulation.duties_cents)}</b>
-          </span>
-        </div>
-        <div><span class="muted">Lien retenu</span><span>{KINSHIP_LABELS[simResult.status.kinship]}</span></div>
-      </div>
-      {#if simKinship === "epoux" && coupleUnion === null}
-        <p class="field-warn">Mariés, pacsés ou en concubinage ? Seuls l'époux et le partenaire de PACS ont l'abattement de 80 724 €. Un concubin est taxé à 60 % sans abattement : <button type="button" class="bridge" onclick={() => { const c = people.list.find((p) => p.relation === "conjoint"); if (c) openPerson(c.id); }}>précise-le dans sa fiche</button>.</p>
-      {/if}
+    {:else if simDonor !== null && simDonee !== null}
+      <p class="muted small kin">Lien : {KINSHIP_LABELS[simKinship]} (d'après les fiches) <button class="link" onclick={() => (kinshipEdit = true)}>corriger</button></p>
     {/if}
-    <p class="muted small">Estimation selon le barème 2026 (art. 777 et 779 du CGI). Le notaire fait foi.</p>
+  </div>
+  {#if simResult}
+    <div class="sim-result">
+      <div><span class="muted">Encore possible sans droits avant ce don</span><b class="num">{money0(simResult.status.tax_free_left_cents + (simKind === "don_logement" ? simResult.status.housing_left_cents : 0))}</b></div>
+      <div><span class="muted">Part taxable</span><b class="num">{money0(simResult.simulation.taxable_cents)}</b></div>
+      <div><span class="muted">Droits estimés</span>
+        <span>
+          {#if simResult.simulation.duties_cents > 0}<span class="muted small">{percent(simResult.simulation.effective_rate).replace("+", "")} du montant · </span>{/if}
+          <b class="num" class:down={simResult.simulation.duties_cents > 0}>{money0(simResult.simulation.duties_cents)}</b>
+        </span>
+      </div>
+      <p class="muted small">{ENVELOPE_USED[simKind]}{simKind === "don_manuel" && simResult.status.family_cash_left_cents ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
+    </div>
+    {#if simKinship === "epoux" && coupleUnion === null}
+      <p class="field-warn">Mariés, pacsés ou en concubinage ? Seuls l'époux et le partenaire de PACS ont l'abattement de 80 724 €. Un concubin est taxé à 60 % sans abattement : <button type="button" class="bridge" onclick={() => { const c = people.list.find((p) => p.relation === "conjoint"); if (c) openPerson(c.id); }}>précise-le dans sa fiche</button>.</p>
+    {/if}
+  {/if}
+  <p class="muted small">Estimation selon le barème 2026 (art. 777 et 779 du CGI). Le notaire fait foi.</p>
+{/snippet}
+
+<ResumeBanner kinds={["donation"]} hide={deed ? ["donation"] : []} onResume={resumeDeed} />
+
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h3>Ce que tu peux encore donner sans droits</h3>
+      <p class="muted small">Pour chaque proche, des enveloppes qui s'additionnent. L'abattement vaut pour tout don (argent, bien, titres) ; les deux autres, seulement pour de l'argent. Elles se rechargent 15 ans après chaque donation.</p>
+    </div>
+    <button class="btn primary" onclick={() => newGift()} disabled={active.length < 2}>+ Enregistrer une donation</button>
+  </div>
+
+  {#if housingOpen}
+    <p class="deadline" role="note">
+      <b>Plus que {housingDays} jour{housingDays > 1 ? "s" : ""}</b> pour l'enveloppe « logement neuf ou travaux » : elle s'arrête le 31/12/2026 (l'argent doit être versé avant).
+      <Help entry={GIFT_HELP.housing} />
+    </p>
+  {/if}
+
+  {#if donors.length}
+    {#each donors as d (d.id)}
+      {@const rows = pairsOf(d.id)}
+      <div class="donor">
+        <div class="donor-head">
+          <Avatar person={personById(d.id)} size={26} />
+          <b>Ce que {d.id === people.list.find((p) => p.relation === "moi")?.id ? "tu peux" : `${d.name} peut`} donner</b>
+        </div>
+        {#each rows as a (a.donor_id + "-" + a.donee_id)}
+          {@const donee = personById(a.donee_id)}
+          <article class="pair-card" aria-label="{pairName(a)}">
+            <header>
+              <Avatar person={donee} size={22} />
+              <span><b>{donee?.name ?? "?"}</b> <span class="muted small">{KINSHIP_LABELS[a.kinship]}{ageOf(donee?.birth_date ?? null) !== null ? ` · ${ageOf(donee?.birth_date ?? null)} ans` : ""}</span></span>
+              <span class="grow"></span>
+              <span class="upto">
+                <span class="muted small">jusqu'à</span>
+                <b class="num strong">{money0(a.tax_free_left_cents)}</b>
+                {#if housingOpen && a.housing_left_cents && !isMinorId(a.donee_id)}<span class="muted small block">+ {money0(a.housing_left_cents)} si logement neuf</span>{/if}
+              </span>
+            </header>
+            <ul class="envelopes">
+              <li>
+                <span class="env-name">Abattement {KINSHIP_SHORT[a.kinship]} (tous dons) <Help entry={GIFT_HELP.allowance} /></span>
+                <span class="env-meter" aria-hidden="true"><span style:width="{a.allowance_cents ? (a.allowance_left_cents / a.allowance_cents) * 100 : 0}%"></span></span>
+                <span class="num">{a.allowance_cents ? `${money0(a.allowance_left_cents)} sur ${money0(a.allowance_cents)}` : "aucun"}</span>
+              </li>
+              <li>
+                <span class="env-name">Don d'argent (majeur, &lt; 80 ans) <Help entry={GIFT_HELP.family_cash} /></span>
+                <span class="env-meter" aria-hidden="true"><span style:width="{a.family_cash_left_cents ? 100 : 0}%"></span></span>
+                <span class="num">{a.family_cash_left_cents ? money0(a.family_cash_left_cents) : (a.family_cash_note ?? cashReason(a))}</span>
+              </li>
+              {#if housingOpen}
+                <li class="extra">
+                  <span class="env-name">Logement neuf ou travaux (jusqu'au 31/12/2026) <Help entry={GIFT_HELP.housing} /></span>
+                  <span class="env-meter" aria-hidden="true"><span style:width="{a.housing_left_cents ? 100 : 0}%"></span></span>
+                  <span class="num">{a.housing_left_cents ? money0(a.housing_left_cents) : housingReason(a)}{#if a.housing_left_cents && isMinorId(a.donee_id)}<span class="muted small block">rarement utilisable avant 18 ans</span>{/if}</span>
+                </li>
+              {/if}
+            </ul>
+            <footer class="muted small">
+              {#if a.total_given_cents}
+                Déjà donné : {money0(a.total_given_cents)}{a.recalled_cents !== a.total_given_cents ? `, dont ${money0(a.recalled_cents)} qui comptent encore sur l'abattement` : ""} <Help entry={GIFT_HELP.recalled} />
+                {#if a.next_recharge} · l'abattement revient à {money0(Math.min(a.allowance_cents, Math.max(0, a.allowance_cents - (a.recalled_cents - a.next_recharge[1]))))} le {date(a.next_recharge[0])}{/if}
+                {#if a.duties_estimated_cents > 0} · droits estimés : <b class="num down">{money0(a.duties_estimated_cents)}</b>{#if a.duties_paid_cents} (payés : {money0(a.duties_paid_cents)}){/if}{/if}
+              {:else}
+                Aucune donation enregistrée : tout est disponible.
+              {/if}
+              <button class="link" aria-expanded={simInline === pairKey(a)} onclick={() => openSim(a)}>{simInline === pairKey(a) ? "Fermer la simulation" : "Simuler un don"}</button>
+            </footer>
+            {#if simInline === pairKey(a)}
+              <div class="inline-sim">{@render simulator(false)}</div>
+            {/if}
+          </article>
+        {/each}
+      </div>
+    {/each}
+    <p class="muted small">« Jusqu'à » additionne l'abattement et le don d'argent : c'est ce que tu peux donner en argent sans droits. Pour donner un bien (maison, titres), seul l'abattement compte.</p>
+  {:else}
+    <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
+      <button class="btn ghost" onclick={() => go("famille", "foyer")}>Gérer les personnes</button></p>
+  {/if}
+</section>
+
+<section class="grid">
+  <div class="card" id="gift-sim">
+    <h3>Simuler une donation</h3>
+    {#if simInline}
+      <p class="muted small">La simulation est ouverte sous le proche choisi, plus haut. <button class="link" onclick={() => (simInline = null)}>La faire ici</button></p>
+    {:else}
+      <p class="muted small">Pour un proche listé plus haut, « Simuler un don » sur sa carte. Pour quelqu'un d'autre :</p>
+      {@render simulator(true)}
+    {/if}
   </div>
 
   <div class="card">
@@ -654,6 +715,7 @@
       </ul>
     {:else}
       <p class="muted">Aucune donation pour l'instant.</p>
+      <p><button class="btn ghost small" onclick={() => newGift()} disabled={active.length < 2}>Enregistrer une donation</button></p>
     {/if}
   </div>
 </section>
@@ -692,10 +754,29 @@
         <label class="field"><span>Situation du couple <Help topic="couple" /></span>
           <select class="input" bind:value={editing.union} aria-describedby="union-desc">
             <option value="">Non précisée</option>
-            {#each Object.entries(UNIONS) as [k, l]}<option value={k}>{l}</option>{/each}
+            {#each Object.entries(UNION_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
         </label>
         <p class="muted small" id="union-desc">{UNION_HELP[editing.union]}</p>
+      {/if}
+      {#if editing.form.relation === "enfant" && hasSpouse}
+        <label class="field"><span>Enfant de <Help entry={PEOPLE_HELP.parentage} /></span>
+          <select class="input" bind:value={editing.form.parentage}>
+            <option value="commun">{spouseName ? `Toi et ${spouseName}` : "Vous deux"}</option>
+            <option value="moi">Toi seulement (autre union)</option>
+            <option value="conjoint">{spouseName ? `${spouseName} seulement` : "Ton conjoint seulement"} (autre union)</option>
+          </select>
+        </label>
+      {/if}
+      <label class="check">
+        <input type="checkbox" bind:checked={editing.form.disabled} />
+        En situation de handicap (abattement de plus sur dons et héritages) <Help entry={PEOPLE_HELP.disabled} />
+      </label>
+      {#if editing.form.relation === "frere_soeur"}
+        <label class="check">
+          <input type="checkbox" bind:checked={editing.form.sibling_exempt} />
+          Exonéré sur ton héritage (vit avec toi depuis 5 ans, seul, plus de 50 ans) <Help entry={PEOPLE_HELP.sibling_exempt} />
+        </label>
       {/if}
       {#if editing.form.relation !== "moi"}
         <label class="field"><span>Date de décès (le cas échéant)</span>
@@ -950,16 +1031,32 @@
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
   .card-head p { margin: 4px 0 0; }
   h3 { font-size: 15px; margin-bottom: 4px; }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-muted); padding: 8px; border-bottom: 1px solid var(--border); }
-  td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  tr.sub td { padding-top: 0; color: var(--text-secondary); }
-  .right { text-align: right; }
   .strong { font-weight: 650; color: var(--good); }
   .pair { display: inline-flex; align-items: center; gap: 4px; }
-  .pair span:last-child { margin-left: 6px; }
-  .meter { height: 4px; background: var(--surface-3); border-radius: 2px; margin-bottom: 4px; overflow: hidden; }
-  .meter span { display: block; height: 100%; background: var(--good); }
+  .deadline { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 13px; }
+  .donor { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .donor:first-of-type { border-top: none; padding-top: 0; }
+  .donor-head { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; }
+  .pair-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .pair-card header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pair-card footer { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .envelopes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .envelopes li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 220px) 250px; grid-template-areas: "name meter amount"; gap: 4px 12px; align-items: center; font-size: 13px; }
+  .envelopes .env-name { grid-area: name; }
+  .envelopes .env-meter { grid-area: meter; }
+  .envelopes li > .num { grid-area: amount; }
+  .upto { text-align: right; }
+  .block { display: block; }
+  .inline-sim { border-top: 1px dashed var(--border); padding-top: 8px; }
+  .kin { grid-column: 1 / -1; margin: 0; }
+  .envelopes li .num { text-align: right; white-space: normal; }
+  .env-name { display: inline-flex; align-items: center; gap: 4px; }
+  .env-meter { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+  .env-meter span { display: block; height: 100%; background: var(--good); }
+  @media (max-width: 720px) {
+    .envelopes li { grid-template-columns: 1fr auto; grid-template-areas: "name amount" "meter meter"; }
+  }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .sim { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 12px; }
   .sim-result { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface-2); border-radius: var(--radius-sm); margin-bottom: 8px; }

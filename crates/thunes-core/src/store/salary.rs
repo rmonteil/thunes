@@ -718,6 +718,9 @@ mod tests {
                 in_household: true,
                 archived: false,
                 death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
             })
             .unwrap();
         let p = |person_id: i64, month: &str| Payslip {
@@ -760,6 +763,9 @@ mod tests {
                 in_household: true,
                 archived: false,
                 death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
             })
             .unwrap();
         let e = PayExtra {
