@@ -2690,6 +2690,8 @@ export interface PayExtra {
   kind: ExtraKind;
   amount_cents: number;
   placed: boolean;
+  /** Paid into a PER collectif rather than a PEE (a match there reduces the PER ceiling). */
+  to_per: boolean;
   label: string;
 }
 /** Payslip rules depending on its month (withholding tax, mutuelle…). */
@@ -2925,6 +2927,8 @@ export interface PersonSalary {
   net_taxable_annual_cents: number;
   taxable_year: number | null;
   per_ceiling_cents: number;
+  /** Employer match on a PER collectif, already deducted from per_ceiling_cents. */
+  per_match_cents: number;
   median_ratio: number | null;
   last_tax_rate: number | null;
 }

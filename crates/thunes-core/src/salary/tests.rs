@@ -68,6 +68,22 @@ fn twelve_month_average_and_per_ceiling() {
     assert_eq!(linked_monthly(&slips, 3, d("2026-03-10")), None);
     // Floor: 10% of the PASS
     assert_eq!(per_ceiling(1_000_00, 2026), crate::rules::pass(2025) / 10);
+    // the employer's match on a PER collectif in 2025 comes off the ceiling; on a
+    // PEE, or another year, it does not
+    let matched = |to_per, date: &str| PayExtra {
+        id: 0,
+        person_id: 1,
+        date: d(date),
+        kind: ExtraKind::EmployerMatch,
+        amount_cents: 1_000_00,
+        placed: true,
+        to_per,
+        label: String::new(),
+    };
+    let extras = [matched(true, "2025-06-01"), matched(false, "2025-06-01"), matched(true, "2024-06-01")];
+    let r = report(&slips, &extras, &[1], d("2026-03-10"), 0.02);
+    assert_eq!(r.persons[0].per_match_cents, 1_000_00);
+    assert_eq!(r.persons[0].per_ceiling_cents, crate::rules::pass(2025) / 10 - 1_000_00);
 }
 
 #[test]
@@ -141,6 +157,7 @@ fn advice_in_order() {
         kind: ExtraKind::ProfitSharing,
         amount_cents: 2_000_00,
         placed: false,
+        to_per: false,
         label: String::new(),
     }];
     let a = advice(&r, &inp, &extras, &[1], today);

@@ -448,6 +448,10 @@ pub struct PayExtra {
     /// Invested in the PEE or PER (income-tax exempt) rather than received.
     #[serde(default)]
     pub placed: bool,
+    /// Paid into a PER collectif (PERECO/PERCO) rather than a PEE: an employer match
+    /// there reduces the PER deduction ceiling.
+    #[serde(default)]
+    pub to_per: bool,
     #[serde(default)]
     pub label: String,
 }
@@ -546,6 +550,10 @@ pub struct PersonSalary {
     /// Year of the taxable net used; `None` = last 12 months annualised.
     pub taxable_year: Option<i32>,
     pub per_ceiling_cents: Cents,
+    /// Employer match paid into a PER collectif over the same period, already
+    /// deducted from `per_ceiling_cents`.
+    #[serde(default)]
+    pub per_match_cents: Cents,
     /// Monthly net before tax / private-sector median net salary.
     pub median_ratio: Option<f64>,
     pub last_tax_rate: Option<f64>,
@@ -802,6 +810,17 @@ pub fn report(
                 None,
             )
         };
+        // the employer's match on a PER collectif counts against the ceiling
+        // (service-public F34982): over the year of reference, or the last 12 months
+        let per_match: Cents = extras
+            .iter()
+            .filter(|e| e.person_id == pid && e.kind == ExtraKind::EmployerMatch && e.to_per)
+            .filter(|e| match taxable_year {
+                Some(y) => e.date.year() == y,
+                None => e.date > today - chrono::Duration::days(365) && e.date <= today,
+            })
+            .map(|e| e.amount_cents)
+            .sum();
         let ratio = (net_before_monthly > 0)
             .then(|| net_before_monthly as f64 / INSEE_MEDIAN_NET_MONTHLY_CENTS as f64);
         people.push(PersonSalary {
@@ -813,7 +832,8 @@ pub fn report(
             net_before_tax_monthly_cents: net_before_monthly,
             net_taxable_annual_cents: taxable,
             taxable_year,
-            per_ceiling_cents: per_ceiling(taxable, today.year()),
+            per_ceiling_cents: (per_ceiling(taxable, today.year()) - per_match).max(0),
+            per_match_cents: per_match,
             median_ratio: ratio,
             last_tax_rate: last.tax_rate,
         });

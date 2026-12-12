@@ -913,6 +913,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
                     kind: crate::salary::ExtraKind::ProfitSharing,
                     amount_cents: amount,
                     placed,
+                    to_per: false,
                     label: format!("Intéressement {}", y - 1),
                 },
                 today,

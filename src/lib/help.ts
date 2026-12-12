@@ -214,6 +214,12 @@ export const STATIC = {
     example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
     where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
   },
+  "per.match": {
+    source: "per",
+    title: "Abondement sur le PER collectif",
+    text: "Ce que ton employeur verse sur ton PER d'entreprise collectif (PERECO, ancien PERCO) est retiré de ton plafond de déduction de l'année : 10 % de tes revenus d'activité de l'année d'avant, moins cet abondement (et moins les cotisations d'un PER obligatoire d'entreprise). Thunes le déduit pour toi. Ton avis d'impôt donne le plafond exact.",
+    example: "Plafond de 5 000 €, 1 200 € d'abondement sur le PERECO : 3 800 € de versements déductibles.",
+  },
   "life.before1998": {
     source: "av_before_1998",
     title: "Versé avant le 13 octobre 1998",

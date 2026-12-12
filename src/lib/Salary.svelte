@@ -12,7 +12,7 @@
   // and the PER ceiling (Objectifs) starts from their taxable net.
   import {
     api, errorMessage,
-    type AutoSaved, type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type SalaryOverview, type Scope,
+    type AutoSaved, type ExtraKind, type PayExtra, type Payslip, type PayslipDraft, type PayslipEra, type QueuedPayslip, type RulesInfo, type SalaryOverview, type Scope,
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -36,6 +36,9 @@
 
   let ov = $state<SalaryOverview | null>(null);
   let error = $state("");
+  /** Dated legal caps (employer match on the PEE and the PER collectif). */
+  let rules = $state<RulesInfo | null>(null);
+  api.rulesInfo().then((r) => (rules = r)).catch(() => {});
 
   async function load() {
     try {
@@ -600,7 +603,7 @@
     extraError = "";
     extra = e
       ? { ...e }
-      : { id: 0, person_id: ov?.payslips[0]?.person_id ?? persons[0]?.id ?? 0, date: today(), kind: "interessement", amount_cents: 0, placed: true, label: "" };
+      : { id: 0, person_id: ov?.payslips[0]?.person_id ?? persons[0]?.id ?? 0, date: today(), kind: "interessement", amount_cents: 0, placed: true, to_per: false, label: "" };
     extraAmount = extra.amount_cents ? amountField(extra.amount_cents) : "";
   }
   async function saveExtra() {
@@ -990,9 +993,24 @@
         {#if ex.kind === "interessement" || ex.kind === "participation"}
           <label class="check wide"><input type="checkbox" bind:checked={ex.placed} /> Placé sur le PEE ou le PER collectif (exonéré d'impôt sur le revenu)</label>
         {/if}
+        {#if ex.kind === "abondement" || ((ex.kind === "interessement" || ex.kind === "participation") && ex.placed)}
+          <div class="wide">
+            <Seg label="Plan" small value={ex.to_per ? "per" : "pee"} onchange={(v) => ex && (ex.to_per = v === "per")}
+              options={[{ value: "pee", label: "Sur le PEE" }, { value: "per", label: "Sur le PER collectif" }]} />
+          </div>
+        {/if}
         <label class="field wide"><span>Libellé</span><input class="input" placeholder="Ex. : intéressement 2025" bind:value={ex.label} /></label>
       </div>
-      {#if ex.kind === "abondement"}<p class="muted small">Plafond légal de l'abondement sur le PEE : {money0(3_844_80)} par an en 2026 (8 % du plafond de la Sécurité sociale).</p>{/if}
+      {#if ex.kind === "abondement" && rules}
+        <p class="muted small">
+          {#if ex.to_per}
+            Plafond légal de l'abondement sur le PER collectif : {money0(rules.per_collectif_match_cap_cents)} par an en {rules.pass_year} (16 % du plafond de la Sécurité sociale).
+            Il réduit d'autant ton plafond de déduction des versements sur un PER. <Help topic="per.match" />
+          {:else}
+            Plafond légal de l'abondement sur le PEE : {money0(rules.pee_match_cap_cents)} par an en {rules.pass_year} (8 % du plafond de la Sécurité sociale).
+          {/if}
+        </p>
+      {/if}
       {#if extraError}<p class="field-error">{extraError}</p>{/if}
       <div class="drawer-actions">
         <button class="btn primary" onclick={saveExtra}>Enregistrer</button>

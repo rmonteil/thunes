@@ -509,6 +509,8 @@ const MIGRATIONS: &[&str] = &[
     -- réversion), instead of ending.
     ALTER TABLE donations ADD COLUMN outside_share INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE account_owners ADD COLUMN reversion INTEGER NOT NULL DEFAULT 0;
+    -- Employee savings paid into a PER collectif rather than a PEE.
+    ALTER TABLE pay_extras ADD COLUMN to_per INTEGER NOT NULL DEFAULT 0;
     -- Life insurance: premiums paid before 13 October 1998 (not taxed on death).
     ALTER TABLE life_contracts ADD COLUMN premiums_before_1998_cents INTEGER;
     -- Particular bequests of a will (legs particuliers): a sum, or a share of the

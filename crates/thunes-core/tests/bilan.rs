@@ -87,6 +87,7 @@ fn household(dir: &std::path::Path, today: NaiveDate) -> Store {
         clause_text: "Mon partenaire de PACS, à défaut mes enfants nés ou à naître".into(),
         premiums_before_70_cents: None,
         premiums_after_70_cents: None,
+        premiums_before_1998_cents: None,
         reviewed_on: None,
         co_insured_id: None,
         unwind: Default::default(),
