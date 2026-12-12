@@ -59,9 +59,9 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" use:backdrop={onClose}>
-  <aside class="drawer" aria-label="Choisir les comptes à synchroniser">
-    <header>
-      <h2>Synchroniser</h2>
+  <div class="card modal" aria-labelledby="sync-picker-title">
+    <header class="head">
+      <h2 id="sync-picker-title">Synchroniser</h2>
       <button class="btn ghost" onclick={onClose} aria-label="Fermer">✕</button>
     </header>
     {#if error}
@@ -72,6 +72,7 @@
       <p>Aucune connexion à synchroniser.</p>
       <p><button class="btn primary" onclick={onManage}>Connecter une banque ou une plateforme</button></p>
     {:else}
+      <div class="body">
       <p class="muted small">Tout est coché : décoche ce que tu ne veux pas mettre à jour cette fois-ci. La synchronisation automatique continue de tout mettre à jour.</p>
       <p class="small"><button class="bridge" onclick={() => setAll(!allOn)}>{allOn ? "Tout décocher" : "Tout cocher"}</button></p>
       <ul class="targets">
@@ -97,6 +98,7 @@
           </li>
         {/each}
       </ul>
+      </div>
       <footer>
         <button class="btn ghost" onclick={onClose}>Annuler</button>
         <button class="btn primary" disabled={choices.length === 0} onclick={() => onConfirm(choices)}>
@@ -104,13 +106,21 @@
         </button>
       </footer>
     {/if}
-  </aside>
+  </div>
 </div>
 
 <style>
+  /* Scoped like every other window of the app (missing in 0.105.0: the
+     dialog then showed unstyled at the bottom of the page). */
+  .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; padding: 16px; }
+  .modal { width: min(560px, 100%); max-height: 92vh; overflow: hidden; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .head h2 { margin: 0; }
+  .body { overflow: auto; overscroll-behavior: contain; min-height: 0; padding-right: 4px; }
+  .body p { margin: 0 0 8px; }
   .targets { list-style: none; padding: 0; margin: 0.5rem 0 1rem; display: grid; gap: 0.6rem; }
-  .targets > li { border: 1px solid var(--line, #8883); border-radius: 10px; padding: 0.6rem 0.8rem; }
+  .targets > li { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; }
   label { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; cursor: pointer; }
   .accounts { list-style: none; padding: 0.3rem 0 0 1.7rem; margin: 0; display: grid; gap: 0.25rem; }
-  footer { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+  footer { flex-shrink: 0; display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
 </style>
