@@ -27,3 +27,14 @@ describe("every screen size", () => {
     for (const f of ["../lib/AccountPanel.svelte", "../lib/PropertyPanel.svelte"]) expect(files[f]).toMatch(/width: min\(\d+px, 100vw\)/);
   });
 });
+
+describe("windows", () => {
+  it("styles the backdrop wherever a window uses one", () => {
+    // Styles are scoped per component: a window without its own `.backdrop`
+    // rule renders as plain page content (Synchroniser in 0.105.0).
+    const bad = Object.entries(files)
+      .filter(([, src]) => src.includes('class="backdrop"') && !/\.backdrop\s*\{[^}]*position:\s*fixed/.test(src))
+      .map(([f]) => f);
+    expect(bad).toEqual([]);
+  });
+});
