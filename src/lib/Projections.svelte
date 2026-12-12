@@ -320,7 +320,7 @@
           const paid = contributed[i] * 100;
           const fees = real ? r.years[i].fees_real : r.years[i].fees_nominal;
           const sep = `<div style="border-top:1px solid ${cssVar("var(--border)")};margin:6px 0"></div>`;
-          return `<div style="min-width:240px"><div style="opacity:.7;margin-bottom:6px">${years[i]} · dans ${i} an${i > 1 ? "s" : ""}</div>${row("Optimiste (9 cas sur 10 en dessous)", p[4])}${row("Médiane", p[2], true)}${row("Prudent (9 cas sur 10 au-dessus)", p[0])}${sep}${row("dont départ et apports", paid)}${row("dont les gains (médiane)", p[2] - paid)}${fees > 0 ? row("Frais payés d'ici là, gains perdus compris", fees) : ""}</div>`;
+          return `<div style="min-width:240px"><div style="opacity:.7;margin-bottom:6px">${years[i]} · dans ${i} an${i > 1 ? "s" : ""}</div>${row("Optimiste (9 cas sur 10 en dessous)", p[4])}${row("Médiane", p[2], true)}${row("Prudent (9 cas sur 10 au-dessus)", p[0])}${sep}${row("dont départ et apports", paid)}${row("dont les gains (médiane)", p[2] - paid)}${fees > 0 ? row("Frais payés d'ici là, gains perdus compris", fees) : ""}<div style="opacity:.6;margin-top:6px;font-size:11px">Clique pour le détail par enveloppe</div></div>`;
         },
       },
       xAxis: { type: "category", data: years, boundaryGap: false, ...axis() },
@@ -403,6 +403,45 @@
   });
 
   const last = $derived(r ? r.years[r.years.length - 1] : null);
+
+  // Clicking a year on the curve shows what makes up its amount (Kubera-style
+  // detail) in the "by wrapper" card, which otherwise shows the horizon.
+  let picked = $state<number | null>(null);
+  let detailOpen = $state(false);
+  let detailEl = $state<HTMLElement>();
+  const detailIndex = $derived(r ? (picked !== null && picked < r.years.length ? picked : r.years.length - 1) : 0);
+  const atHorizon = $derived(!r || detailIndex === r.years.length - 1);
+  const detail = $derived.by(() => {
+    if (!r) return null;
+    const y = r.years[detailIndex];
+    const outcome = (k: AccountKind) => r.by_kind.find((o) => o.kind === k);
+    const calendarYear = thisYear + y.year;
+    // Pensions already started that year (today's euros, as on Ma retraite).
+    const pension = retirement
+      .filter((m) => new Date(m.date + "T00:00:00").getFullYear() <= calendarYear)
+      .reduce((a, m) => a + m.monthly_net_cents, 0);
+    return {
+      year: calendarYear,
+      inYears: y.year,
+      median: y.nominal[2],
+      paid: y.contributed,
+      fees: y.fees_nominal,
+      tax: y.kinds.reduce((a, k) => a + k.tax_cents, 0),
+      pension,
+      rows: y.kinds.map((k) => ({ ...k, start_cents: outcome(k.kind)?.start_cents ?? 0, net_return: outcome(k.kind)?.net_return ?? 0, annual_fee: outcome(k.kind)?.annual_fee ?? 0 })),
+    };
+  });
+  function pickYear(i: number) {
+    if (!r) return;
+    picked = Math.min(i, r.years.length - 1);
+    detailOpen = true;
+    setTimeout(() => detailEl?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+  }
+  // Another scenario: back to its horizon.
+  $effect(() => {
+    void current;
+    picked = null;
+  });
 </script>
 
 {#if loading}
@@ -598,7 +637,7 @@
             <Seg small label="Unité" options={[{ value: "reel", label: "Euros d'aujourd'hui" }, { value: "courant", label: "Euros courants" }]}
               value={real ? "reel" : "courant"} onchange={(v) => (real = v === "reel")} />
           </div>
-          <Chart option={fanOption} height="320px" />
+          <Chart option={fanOption} height="320px" onAxisClick={pickYear} />
           <div class="legend">
             <span><i class="sw" style:background={SCENARIO_COLORS[current % SCENARIO_COLORS.length]}></i>Médiane</span>
             <span><i class="sw band" style:background={SCENARIO_COLORS[current % SCENARIO_COLORS.length]}></i>1 chance sur 2 / 8 chances sur 10 <Help topic="glossary.montecarlo" /></span>
@@ -647,12 +686,30 @@
           </div>
         {/if}
 
-        <details class="card fold-detail">
-          <summary><h3>Détail par enveloppe et fiscalité <span class="muted small">en {thisYear + s.horizon_years}, médiane, euros courants</span></h3></summary>
+        <details class="card fold-detail" bind:open={detailOpen} bind:this={detailEl}>
+          <summary><h3>{atHorizon ? "Détail par enveloppe et fiscalité" : `Détail de ${detail?.year}`} <span class="muted small">{atHorizon ? `en ${thisYear + s.horizon_years}` : `dans ${detail?.inYears} an${(detail?.inYears ?? 0) > 1 ? "s" : ""}`}, médiane, euros courants</span></h3></summary>
+          {#if detail}
+            <div class="year-pick">
+              <label class="small muted" for="detail-year">Année</label>
+              <select id="detail-year" class="input" value={detailIndex} onchange={(e) => (picked = Number(e.currentTarget.value))}>
+                {#each r.years as y, i}<option value={i}>{thisYear + y.year}{i === r.years.length - 1 ? " (horizon)" : ""}</option>{/each}
+              </select>
+              {#if !atHorizon}<button class="linkbtn small" onclick={() => (picked = null)}>Revenir à l'horizon</button>{/if}
+              <span class="muted small hint">ou clique sur une année de la courbe</span>
+            </div>
+            <div class="year-sum">
+              <div><span class="muted small">Médiane</span><b class="num">{money0(detail.median)}</b></div>
+              <div><span class="muted small">dont départ et apports</span><b class="num">{money0(detail.paid)}</b></div>
+              <div><span class="muted small">dont les gains</span><b class="num">{money0(detail.median - detail.paid)}</b></div>
+              {#if detail.fees > 0}<div><span class="muted small">Frais payés d'ici là</span><b class="num">{money0(detail.fees)}</b><span class="muted small">gains perdus compris</span></div>{/if}
+              {#if detail.tax > 0}<div><span class="muted small">Impôt si tout est retiré</span><b class="num">{money0(detail.tax)}</b></div>{/if}
+              {#if detail.pension > 0}<div><span class="muted small">Retraite obligatoire</span><b class="num">{money0(detail.pension)} / mois</b><span class="muted small">nets, euros d'aujourd'hui</span></div>{/if}
+            </div>
+          {/if}
           <table class="cmp">
-            <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements</th><th class="right" title="Rendement moyen retenu, frais déduits">Rendement net</th><th class="right">Médiane <Help entry={GLOSSARY.mediane_volatile} /></th><th class="right">Impôt estimé</th></tr></thead>
+            <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements{atHorizon ? "" : " d'ici là"}</th><th class="right" title="Rendement moyen retenu, frais déduits">Rendement net</th><th class="right">Médiane <Help entry={GLOSSARY.mediane_volatile} /></th><th class="right">Impôt estimé</th></tr></thead>
             <tbody>
-              {#each r.by_kind as k}
+              {#each detail?.rows ?? [] as k}
                 <tr>
                   <td><span class="dot" style:background={categoryColorVar(KIND_CATEGORY[k.kind])}></span> {KIND_LABELS[k.kind]}</td>
                   <td class="right num">{money0(k.start_cents)}</td>
@@ -667,7 +724,8 @@
             </tbody>
           </table>
           <p class="muted small note">
-            Simulation de {r.paths.toLocaleString("fr-FR")} trajectoires de marché ; l'impôt est calculé dans chacune.
+            Simulation de {r.paths.toLocaleString("fr-FR")} trajectoires de marché. La médiane de chaque enveloppe est calculée à part :
+            leur somme n'est pas exactement la médiane du total. L'impôt est estimé sur la médiane, comme si tout était retiré cette année-là.
             Fiscalité 2026 si tout est retiré : PEA 18,6 % après 5 ans (31,4 % avant) ; compte-titres, crypto et livrets
             bancaires 31,4 % ; PEL et CEL 30 % ; assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains après 8 ans
             (30 % avant) ; PER : versements déduits imposés à ta tranche + 31,4 % sur les gains. Livrets réglementés
@@ -689,6 +747,11 @@
   .step { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-fill); color: #fff; font-size: 12px; align-items: center; justify-content: center; margin-right: 6px; }
   .variant { width: auto; max-width: 280px; }
   .fold-detail summary { cursor: pointer; list-style: none; }
+  .year-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .year-pick select { width: auto; }
+  .year-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .year-sum div { display: flex; flex-direction: column; gap: 2px; }
+  .year-sum b { font-size: 16px; }
   .fold-detail summary::-webkit-details-marker { display: none; }
   .fold-detail summary h3::before { content: "▸ "; color: var(--text-secondary); font-size: 12px; }
   .fold-detail[open] summary h3::before { content: "▾ "; }

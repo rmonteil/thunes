@@ -10,7 +10,14 @@
     option,
     height = "300px",
     onClick,
-  }: { option: EChartsCoreOption; height?: string; onClick?: (p: { dataIndex: number; seriesIndex: number; name: string; dataType?: string; data?: any }) => void } = $props();
+    onAxisClick,
+  }: {
+    option: EChartsCoreOption;
+    height?: string;
+    onClick?: (p: { dataIndex: number; seriesIndex: number; name: string; dataType?: string; data?: any }) => void;
+    /** Click anywhere in the plot area: index of the nearest category on the x axis. */
+    onAxisClick?: (index: number) => void;
+  } = $props();
 
   // Generated text description for screen readers.
   const withAria = (o: EChartsCoreOption): EChartsCoreOption => ({ aria: { enabled: true }, ...o });
@@ -29,6 +36,15 @@
       const c = echarts.init(el, null, { renderer: "canvas", locale: "FR" });
       if (onClick) {
         c.on("click", (p) => onClick(p as unknown as { dataIndex: number; seriesIndex: number; name: string; dataType?: string; data?: any }));
+        el.style.cursor = "pointer";
+      }
+      if (onAxisClick) {
+        c.getZr().on("click", (e: { offsetX: number; offsetY: number }) => {
+          const at = [e.offsetX, e.offsetY];
+          if (!c.containPixel("grid", at)) return;
+          const [i] = c.convertFromPixel({ gridIndex: 0 }, at) as number[];
+          if (Number.isFinite(i)) onAxisClick(Math.max(0, Math.round(i)));
+        });
         el.style.cursor = "pointer";
       }
       ro = new ResizeObserver(() => c.resize());

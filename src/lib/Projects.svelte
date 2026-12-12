@@ -4,11 +4,13 @@
   // A single engine (thunes_core::projects): the savings plan takes the total monthly
   // effort, the emergency fund ignores the money reserved here.
   import { api, errorMessage, type Account, type Project, type ProjectKind, type ProjectStatus, type ProjectsSummary, type Scope } from "./api";
-  import { amountField, money0, parseAmount } from "./format";
+  import { amountField, money0, moneyCompact, parseAmount } from "./format";
   import { nav, openAccount } from "./nav.svelte";
   import { takeResume } from "./drafts.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import Provisions from "./Provisions.svelte";
+  import Chart from "./Chart.svelte";
+  import { cssVar } from "./theme.svelte";
 
   let { scope, version = 0, onChange = () => {} }: { scope: Scope; version?: number; onChange?: () => void } = $props();
 
@@ -69,6 +71,97 @@
       share,
       title: `À ${money0(s.planned_monthly_cents)} par mois : ${money0(Math.min(reached, target))} en ${when}`,
       legend: share >= 0.999 ? `à ce rythme, tout est là en ${when}` : `à ce rythme en ${when} : ${money0(reached)}`,
+    };
+  }
+
+  /** Projects whose trajectory chart is open. */
+  let shown = $state<Set<number>>(new Set());
+  function toggleChart(id: number) {
+    const next = new Set(shown);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    shown = next;
+  }
+
+  const SHORT_MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  const shortMonth = (iso: string) => {
+    const [y, m] = iso.split("-").map(Number);
+    return `${SHORT_MONTHS[m - 1]} ${String(y).slice(2)}`;
+  };
+
+  /** "Where I am" against "where I should be": the steady path from the start to the target. */
+  function gapText(s: ProjectStatus): { text: string; cls: string } | null {
+    const t = s.trajectory;
+    if (!t || t.gap_cents === null) return null;
+    const since = monthLabel(t.start);
+    // Within 2 % of the target (or 10 €): on the path.
+    if (Math.abs(t.gap_cents) <= Math.max(1000, s.project.target_cents * 0.02))
+      return { text: `Depuis ${since}, pile sur une trajectoire régulière`, cls: "good" };
+    return t.gap_cents > 0
+      ? { text: `Depuis ${since}, ${money0(t.gap_cents)} d'avance sur une trajectoire régulière`, cls: "good" }
+      : { text: `Depuis ${since}, ${money0(-t.gap_cents)} de retard sur une trajectoire régulière`, cls: "warn" };
+  }
+
+  function chartOption(s: ProjectStatus) {
+    const t = s.trajectory!;
+    const late = s.state === "en_retard" || s.state === "depasse";
+    const accent = cssVar("var(--accent)");
+    const planColor = cssVar(late ? "var(--warn)" : "var(--accent)");
+    const muted = cssVar("var(--text-muted)");
+    const val = (x: number | null) => (x === null ? null : x / 100);
+    return {
+      animation: false,
+      legend: { top: 0, left: 0, textStyle: { color: cssVar("var(--text-secondary)") }, itemWidth: 14, itemHeight: 8 },
+      grid: { left: 8, right: 16, top: 32, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: cssVar("var(--surface-2)"),
+        borderColor: cssVar("var(--border)"),
+        textStyle: { color: cssVar("var(--text-primary)") },
+        valueFormatter: (v: number | null) => (v === null || v === undefined ? "—" : money0(v * 100)),
+      },
+      xAxis: {
+        type: "category",
+        boundaryGap: false,
+        data: t.points.map((p) => shortMonth(p.month)),
+        axisLabel: { color: muted },
+        axisLine: { lineStyle: { color: cssVar("var(--grid)") } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: "value",
+        max: Math.ceil(s.project.target_cents / 100),
+        axisLabel: { color: muted, formatter: (x: number) => moneyCompact(x * 100) },
+        splitLine: { lineStyle: { color: cssVar("var(--grid)") } },
+      },
+      series: [
+        {
+          name: "Mis de côté",
+          type: "line",
+          symbol: "none",
+          connectNulls: true,
+          lineStyle: { width: 2.5, color: accent },
+          itemStyle: { color: accent },
+          areaStyle: { color: accent, opacity: 0.08 },
+          data: t.points.map((p) => val(p.saved_cents)),
+        },
+        {
+          name: "Trajectoire régulière",
+          type: "line",
+          symbol: "none",
+          lineStyle: { width: 1.5, type: "dashed", color: muted },
+          itemStyle: { color: muted },
+          data: t.points.map((p) => val(p.steady_cents)),
+        },
+        {
+          name: `À ${money0(s.planned_monthly_cents)} par mois`,
+          type: "line",
+          symbol: "none",
+          lineStyle: { width: 2, type: "dotted", color: planColor },
+          itemStyle: { color: planColor },
+          data: t.points.map((p) => val(p.planned_cents)),
+        },
+      ],
     };
   }
 
@@ -154,6 +247,12 @@
             <i class="now" class:full={s.progress >= 0.999} class:late={s.state === "en_retard" || s.state === "depasse"} style:width="{Math.round(s.progress * 100)}%"></i>
           </div>
           {#if ahead}<div class="trajectory small muted"><span class="key now" class:late={s.state === "en_retard" || s.state === "depasse"}></span>mis de côté <span class="key ahead" class:short={ahead.share < 0.999}></span>{ahead.legend}</div>{/if}
+          {#if s.trajectory && shown.has(s.project.id)}
+            <div class="chart">
+              <Chart option={chartOption(s)} height="200px" />
+              <p class="small muted">Trajectoire régulière : la même somme chaque mois, de {money0(s.trajectory.start_cents)} en {monthLabel(s.trajectory.start)} jusqu'à {money0(s.project.target_cents)} en {monthLabel(s.project.target_date!)}.{s.project.whole_account ? " Le montant mis de côté suit la valeur du compte." : " Le montant mis de côté suit ce que tu as noté au fil des mois."}</p>
+            </div>
+          {/if}
           <div class="facts small">
             {#if s.project.target_date}
               <span>Pour {monthLabel(s.project.target_date)}{s.months_left ? `, dans ${inMonths(s.months_left)}` : ""}</span>
@@ -166,6 +265,10 @@
               {#if s.eta && (s.state === "sans_date" || (s.state === "en_retard" && !s.notes.some((x) => x.level === "warning")))}<span>montant réuni vers {monthLabel(s.eta)}</span>{/if}
             {:else if s.state === "sans_date"}
               <span class="muted">Indique un effort par mois ou une date pour savoir quand tu y seras.</span>
+            {/if}
+            {#if gapText(s)}
+              {@const g = gapText(s)!}
+              <span class="gap {g.cls}">{g.text}</span>
             {/if}
             {#if s.account_name && s.project.account_id}
               <button class="bridge" onclick={() => openAccount(s.project.account_id!)}>{s.project.whole_account ? "" : "part de "}{s.account_name}</button>
@@ -190,6 +293,9 @@
               {/if}
               {#if s.state === "atteint" || s.state === "depasse"}
                 <button class="bridge" onclick={() => setDone(s.project.id, true)}>C'est fait, je l'ai réalisé</button>
+              {/if}
+              {#if s.trajectory}
+                <button class="bridge" aria-expanded={shown.has(s.project.id)} onclick={() => toggleChart(s.project.id)}>{shown.has(s.project.id) ? "Masquer la trajectoire" : "Voir la trajectoire"}</button>
               {/if}
             {/if}
           </div>
@@ -250,6 +356,9 @@
   .progress i.late { background: var(--warn); }
   .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-secondary); }
   .facts b { color: var(--text-primary); }
+  .gap.good { color: var(--good); }
+  .gap.warn { color: var(--warn); }
+  .chart { display: flex; flex-direction: column; gap: 4px; }
   .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   .add { width: 140px; }
   .btn.sm { padding: 2px 10px; height: 30px; font-size: 13px; }

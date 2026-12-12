@@ -120,6 +120,7 @@ impl Store {
         if p.id == 0 {
             p.id = list.iter().map(|x| x.id).max().unwrap_or(0) + 1;
             p.created_on = p.created_on.or(Some(today));
+            p.record_saved(today);
             list.push(p.clone());
         } else {
             let slot = list
@@ -127,6 +128,9 @@ impl Store {
                 .find(|x| x.id == p.id)
                 .ok_or(Error::NotFound)?;
             p.created_on = slot.created_on.or(p.created_on);
+            // The form doesn't send the history: keep it, add today's amount.
+            p.history = std::mem::take(&mut slot.history);
+            p.record_saved(today);
             *slot = p.clone();
         }
         self.put_projects(&list)?;
@@ -145,7 +149,12 @@ impl Store {
 
     /// "J'ai mis de côté" (I set aside): adds (or removes, if negative) an amount to the
     /// reserved share or to the amount entered by hand.
-    pub fn add_to_project(&self, id: i64, amount_cents: Cents) -> Result<Project> {
+    pub fn add_to_project(
+        &self,
+        id: i64,
+        amount_cents: Cents,
+        today: NaiveDate,
+    ) -> Result<Project> {
         let mut list = self.list_projects()?;
         let p = list
             .iter_mut()
@@ -164,6 +173,7 @@ impl Store {
             ));
         }
         p.saved_cents = (p.saved_cents + amount_cents).max(0);
+        p.record_saved(today);
         let out = p.clone();
         self.put_projects(&list)?;
         Ok(out)
@@ -210,7 +220,7 @@ mod tests {
             (p.saved_cents, p.monthly_cents, p.whole_account),
             (0, None, false)
         );
-        assert!(s.add_to_project(id, 100_00).is_err());
+        assert!(s.add_to_project(id, 100_00, today()).is_err());
         let no_date = Project {
             id: 0,
             target_date: None,
@@ -265,11 +275,8 @@ mod tests {
                 today(),
             )
             .unwrap();
-        s.save_standing_order(
-            &order("Assurance", -300_00, Frequency::Quarterly),
-            today(),
-        )
-        .unwrap();
+        s.save_standing_order(&order("Assurance", -300_00, Frequency::Quarterly), today())
+            .unwrap();
         s.save_standing_order(&order("Salaire", 3_000_00, Frequency::Yearly), today())
             .unwrap();
         s.save_project(
@@ -322,7 +329,10 @@ mod tests {
         let p = &s.list_projects().unwrap()[0];
         assert_eq!(p.name, "Japon");
         assert_eq!(p.created_on, Some(today()));
-        assert_eq!(s.add_to_project(id, 200_00).unwrap().saved_cents, 700_00);
+        assert_eq!(
+            s.add_to_project(id, 200_00, today()).unwrap().saved_cents,
+            700_00
+        );
         let id2 = s
             .save_project(
                 &Project {

@@ -81,7 +81,10 @@ impl Growth {
 
 /// Expected annual return of an account, net of its fees: the rate entered on the
 /// account (bank savings, PEL), otherwise the default assumption of its type.
-pub fn expected_rate(kind: AccountKind, meta: Option<&crate::finance::profile::AccountMeta>) -> f64 {
+pub fn expected_rate(
+    kind: AccountKind,
+    meta: Option<&crate::finance::profile::AccountMeta>,
+) -> f64 {
     let base = match (kind, meta) {
         (AccountKind::Pel, Some(m)) if m.interest_rate.is_none() && m.opened_on.is_some() => {
             pel_rate(m.opened_on.expect("checked"))
@@ -381,6 +384,21 @@ pub struct YearPoint {
     pub fees_nominal: Cents,
     /// The same in today's euros.
     pub fees_real: Cents,
+    /// What makes up the median that year, per wrapper (nominal euros): the detail
+    /// shown when a year is clicked. The horizon year matches `by_kind`.
+    pub kinds: Vec<KindYear>,
+}
+
+/// One wrapper in a given year of the projection (nominal euros).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct KindYear {
+    pub kind: AccountKind,
+    /// Median value that year (net of the remaining loan for real estate).
+    pub median_cents: Cents,
+    /// Contributions made from today to that year.
+    pub contributed_cents: Cents,
+    /// Estimated tax on the median if everything were withdrawn that year.
+    pub tax_cents: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -463,6 +481,22 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     let idx = p * (sorted.len() - 1) as f64;
     let (lo, hi) = (idx.floor() as usize, idx.ceil() as usize);
     sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo as f64)
+}
+
+/// Median of values, the same as `percentile(sorted, 0.5)` without a full sort.
+fn median_f32(v: &mut [f32]) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let n = v.len();
+    let lo_i = (n - 1) / 2;
+    let (_, lo, rest) = v.select_nth_unstable_by(lo_i, f32::total_cmp);
+    let lo = *lo as f64;
+    if n % 2 == 1 {
+        return lo;
+    }
+    let hi = rest.iter().copied().fold(f32::INFINITY, f32::min) as f64;
+    (lo + hi) / 2.0
 }
 
 const PCTS: [f64; 5] = [0.10, 0.25, 0.50, 0.75, 0.90];
@@ -693,16 +727,25 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     // Monte Carlo: annual totals, final values per wrapper, and after-tax value
     // computed path by path.
     // The share gained by a bare ownership is not a capital gain: the basis follows.
-    let exit = |p: &Pocket, i: usize, value: f64| Exit {
+    // Contributions made by the end of each year, per pocket.
+    let contrib_by_year: Vec<Vec<f64>> = sched
+        .iter()
+        .map(|s| (0..=years).map(|y| s[..y * 12].iter().sum()).collect())
+        .collect();
+    let exit_at = |p: &Pocket, i: usize, y: usize, value: f64| Exit {
         value,
-        basis: p.basis * p.factor.get(years).copied().unwrap_or(1.0) + kind_contrib[i],
-        held_years: p.age + years as f64,
+        basis: p.basis * p.factor.get(y).copied().unwrap_or(1.0) + contrib_by_year[i][y],
+        held_years: p.age + y as f64,
         tmi: scenario.per_tmi,
         per_deducted: scenario.per_deducted,
         couple: scenario.couple,
     };
+    let exit = |p: &Pocket, i: usize, value: f64| exit_at(p, i, years, value);
     let mut totals = vec![vec![0.0f64; paths]; years + 1];
     let mut finals = vec![vec![0.0f64; paths]; pockets.len()];
+    // Each pocket's value at the end of each intermediate year, path by path
+    // (f32 is plenty for a median and halves the memory).
+    let mut yearly = vec![vec![vec![0.0f32; paths]; years]; pockets.len()];
     let mut after_tax = vec![0.0f64; paths];
     let mut rng = Rng::new(0x7468_756e_6573 ^ scenario.horizon_years as u64);
     let mut vals = vec![0.0f64; pockets.len()];
@@ -728,6 +771,11 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                     *v *= step(p, y);
                 }
                 totals[y][path] = vals.iter().sum::<f64>() - debt_total(y);
+                if y < years {
+                    for (i, v) in vals.iter().enumerate() {
+                        yearly[i][y][path] = *v as f32;
+                    }
+                }
             }
         }
         let tax: f64 = pockets
@@ -751,6 +799,50 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             / paths as f64
     });
 
+    // Median of each pocket at the horizon (paths sorted once, reused by `by_kind`).
+    for f in finals.iter_mut() {
+        f.sort_by(f64::total_cmp);
+    }
+    let shown: Vec<usize> = (0..pockets.len())
+        .filter(|&i| pockets[i].start != 0.0 || kind_contrib[i] > 0.0)
+        .collect();
+    let kinds_at = |y: usize, yearly: &mut [Vec<Vec<f32>>]| -> Vec<KindYear> {
+        let mut out: Vec<KindYear> = vec![];
+        for &i in &shown {
+            let p = &pockets[i];
+            let median = if y == 0 {
+                p.start
+            } else if y == years {
+                percentile(&finals[i], 0.5)
+            } else {
+                median_f32(&mut yearly[i][y])
+            };
+            let k = KindYear {
+                kind: p.kind,
+                median_cents: (median - p.debt[y]).round() as Cents,
+                contributed_cents: contrib_by_year[i][y].round() as Cents,
+                tax_cents: if y == 0 {
+                    0
+                } else {
+                    exit_tax_cents(p.kind, exit_at(p, i, y, median)).round() as Cents
+                },
+            };
+            // a dismembered pocket joins the line of its type
+            match out.iter_mut().find(|a| a.kind == k.kind) {
+                Some(a) => {
+                    a.median_cents += k.median_cents;
+                    a.contributed_cents += k.contributed_cents;
+                    a.tax_cents += k.tax_cents;
+                }
+                None => out.push(k),
+            }
+        }
+        out
+    };
+    let year_kinds: Vec<Vec<KindYear>> = (0..=years).map(|y| kinds_at(y, &mut yearly)).collect();
+    drop(yearly);
+
+    let mut year_kinds = year_kinds.into_iter();
     let year_points: Vec<YearPoint> = (0..=years)
         .map(|y| {
             let mut t = std::mem::take(&mut totals[y]);
@@ -765,6 +857,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 contributed: contributed[y].round() as Cents,
                 fees_nominal: (no_fees[y] - expected[y]).max(0.0).round() as Cents,
                 fees_real: ((no_fees[y] - expected[y]).max(0.0) / d).round() as Cents,
+                kinds: year_kinds.next().unwrap_or_default(),
             }
         })
         .collect();
@@ -774,9 +867,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         .enumerate()
         .filter(|(i, p)| p.start != 0.0 || kind_contrib[*i] > 0.0)
         .map(|(i, p)| {
-            let f = &mut finals[i];
-            f.sort_by(f64::total_cmp);
-            let median = percentile(f, 0.5);
+            let median = percentile(&finals[i], 0.5);
             KindOutcome {
                 kind: p.kind,
                 start_cents: (p.start - p.debt[0]).round() as Cents,
@@ -852,6 +943,54 @@ mod tests {
 
     fn pos(kind: AccountKind, value: Cents) -> Position {
         Position::simple(kind, value)
+    }
+
+    #[test]
+    fn each_year_details_its_wrappers_and_the_horizon_matches_by_kind() {
+        let mut s = scenario(15);
+        s.monthly.insert(AccountKind::Pea, 300_00);
+        let ps = [
+            pos(AccountKind::Pea, 20_000_00),
+            pos(AccountKind::LivretA, 10_000_00),
+        ];
+        let p = project(&ps, &s, 1_000);
+        assert_eq!(p.years.len(), 16);
+        // Today: starting values, nothing contributed, no tax.
+        let y0 = &p.years[0].kinds;
+        let pea0 = y0.iter().find(|k| k.kind == AccountKind::Pea).unwrap();
+        assert_eq!(pea0.median_cents, 20_000_00);
+        assert_eq!((pea0.contributed_cents, pea0.tax_cents), (0, 0));
+        // Year 5: five years of 300 € a month on the PEA, none on the Livret A.
+        let y5 = &p.years[5].kinds;
+        let pea5 = y5.iter().find(|k| k.kind == AccountKind::Pea).unwrap();
+        assert_eq!(pea5.contributed_cents, 18_000_00);
+        assert!(pea5.median_cents > 38_000_00);
+        let la5 = y5.iter().find(|k| k.kind == AccountKind::LivretA).unwrap();
+        assert_eq!((la5.contributed_cents, la5.tax_cents), (0, 0));
+        // The sum of the wrappers' medians is close to the overall median
+        // (not equal: a sum of medians isn't the median of sums).
+        let sum: Cents = y5.iter().map(|k| k.median_cents).sum();
+        let total = p.years[5].nominal[2];
+        assert!((sum - total).abs() < total / 20, "{sum} vs {total}");
+        // Horizon: the same figures as the detail by wrapper.
+        for k in &p.by_kind {
+            let y = p.years[15].kinds.iter().find(|x| x.kind == k.kind).unwrap();
+            assert_eq!(
+                (y.median_cents, y.contributed_cents, y.tax_cents),
+                (k.median_cents, k.contributed_cents, k.tax_cents)
+            );
+        }
+    }
+
+    #[test]
+    fn median_without_sorting_matches_the_percentile() {
+        for n in [1usize, 2, 7, 10, 1_001] {
+            let v: Vec<f64> = (0..n).map(|i| ((i * 7919) % 1_009) as f64).collect();
+            let mut sorted = v.clone();
+            sorted.sort_by(f64::total_cmp);
+            let mut f: Vec<f32> = v.iter().map(|x| *x as f32).collect();
+            assert_eq!(median_f32(&mut f), percentile(&sorted, 0.5), "n = {n}");
+        }
     }
 
     fn exit(value: f64, basis: f64, held: f64) -> Exit {

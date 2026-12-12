@@ -939,6 +939,7 @@ pub fn run() {
             finance::set_account_meta,
             finance::fee_estimate,
             finance::typical_fee,
+            finance::fee_cost,
             finance::delete_category_rule,
             finance::finance_indicators,
             recap::monthly_recap,
