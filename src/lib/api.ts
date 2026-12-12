@@ -2518,6 +2518,8 @@ export const api = {
   householdTax: (scope: Scope | null = null) => invoke<TaxEstimate | null>("household_tax_estimate", { scope }),
   /** Yearly figures in use this year (PASS, PER bounds…). */
   rulesInfo: () => invoke<RulesInfo>("rules_info"),
+  /** Downloads the official-rates feed (once a day unless `force`), records what changed. */
+  rulesRefresh: (force: boolean) => invoke<RulesRefresh>("rules_refresh", { force }),
   perVerdict: (scope: Scope | null = null) => invoke<PerAdvice | null>("per_verdict", { scope }),
   declarationGuide: (scope: Scope | null = null) => invoke<DeclarationGuide>("declaration_guide", { scope }),
   declarationCheck: (id: string, done: boolean) => invoke<void>("declaration_check", { id, done }),
@@ -2908,6 +2910,25 @@ export interface TaxEstimate {
   /** Shown when the scale is from a bill or carried forward. */
   rules_note: string | null;
   qf_half_part_cap_cents: number;
+}
+/** An official figure that changed (Livret A rate, PASS, tax scale). */
+export interface RuleChange {
+  key: string;
+  value: string;
+  title: string;
+  why: string;
+  applies_on: string | null;
+  detected: string;
+  view: string;
+  tab: string | null;
+}
+export interface RulesRefresh {
+  skipped: boolean;
+  changes: RuleChange[];
+  error: string | null;
+  /** Last download of the feed, and the day it was last reviewed. */
+  checked_on: string | null;
+  feed_updated: string | null;
 }
 /** Dated yearly figures (thunes_core::rules). */
 export type RulesStatus = "official" | "bill" | "carried";

@@ -285,6 +285,9 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 fn opened(app: &AppHandle, state: &AppState, entry: &VaultEntry, store: Store) {
     // The previous vault is closed before the new one becomes current.
     state.set_store(None);
+    // Official figures downloaded earlier, and what changed since last time.
+    let _ = store.install_rules_feed();
+    let _ = store.check_rule_changes(chrono::Local::now().date_naive());
     let entry = state
         .vaults
         .touch(&entry.id)
@@ -1014,6 +1017,8 @@ pub fn run() {
             declaration::declaration_set_op,
             salary::household_tax_estimate,
             salary::rules_info,
+            salary::rules_refresh,
+            salary::rule_changes,
             salary::set_tax_notice,
             salary::tax_notice_read,
             salary::is_tax_notice,

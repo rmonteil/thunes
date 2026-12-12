@@ -24,12 +24,15 @@
 //!   (€48,060); 2027: €48,900 announced by the BOSS on 16 October
 //!   2026.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::model::Cents;
 
+pub mod changes;
+pub mod feed;
+
 /// How reliable the figures of a year are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// Published in the finance act, a decree or the official brochure.
@@ -41,7 +44,7 @@ pub enum Status {
 }
 
 /// Income-tax figures for one income year (tax paid the following year).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct IncomeTax {
     /// Income year these figures apply to.
     pub income_year: i32,
@@ -160,11 +163,12 @@ const INCOME_TAX: [IncomeTax; 4] = [
 /// oldest one is used; after the last one, the latest is carried forward and
 /// flagged [`Status::Carried`].
 pub fn income_tax(income_year: i32) -> IncomeTax {
-    if let Some(r) = INCOME_TAX.iter().find(|r| r.income_year == income_year) {
+    let known = income_tax_years();
+    if let Some(r) = known.iter().find(|r| r.income_year == income_year) {
         return *r;
     }
-    let first = INCOME_TAX[0];
-    let last = INCOME_TAX[INCOME_TAX.len() - 1];
+    let first = known[0];
+    let last = known[known.len() - 1];
     let mut r = if income_year < first.income_year {
         first
     } else {
@@ -179,7 +183,25 @@ pub fn income_tax(income_year: i32) -> IncomeTax {
 
 /// Latest income year with figures (voted or from a bill).
 pub fn latest_income_year() -> i32 {
-    INCOME_TAX[INCOME_TAX.len() - 1].income_year
+    let known = income_tax_years();
+    known[known.len() - 1].income_year
+}
+
+/// Known income years, oldest first: the built-in table, completed or
+/// superseded by the figures of the official-rates feed (a feed year
+/// never replaces an official built-in year with other figures).
+pub fn income_tax_years() -> Vec<IncomeTax> {
+    let mut years = INCOME_TAX.to_vec();
+    for f in feed::income_tax() {
+        let next = years[years.len() - 1].income_year + 1;
+        match years.iter_mut().find(|y| y.income_year == f.income_year) {
+            Some(y) if y.status != Status::Official => *y = f,
+            Some(_) => {}
+            None if f.income_year == next => years.push(f),
+            None => {}
+        }
+    }
+    years
 }
 
 /// Plafond annuel de la Sécurité sociale (PASS) for a year, in cents, and its status.
@@ -212,11 +234,21 @@ pub fn pass_with_status(year: i32) -> (Cents, Status) {
         (2026, 48_060_00, Status::Official),
         (2027, 48_900_00, Status::Bill),
     ];
-    if let Some((_, v, st)) = TABLE.iter().find(|(y, _, _)| *y == year) {
+    let built_in = TABLE.iter().find(|(y, _, _)| *y == year);
+    // The official-rates feed adds the next years or confirms a bill.
+    if built_in.is_none_or(|(_, _, st)| *st != Status::Official)
+        && let Some(f) = feed::pass(year)
+    {
+        return f;
+    }
+    if let Some((_, v, st)) = built_in {
         return (*v, *st);
     }
     let (first, first_v, _) = TABLE[0];
-    let (last, last_v, _) = TABLE[TABLE.len() - 1];
+    let (mut last, mut last_v, _) = TABLE[TABLE.len() - 1];
+    if let Some((y, v)) = feed::latest_pass().filter(|(y, _)| *y > last) {
+        (last, last_v) = (y, v);
+    }
     if year < first {
         // Before 2002: about +2.5 % per year (only used for old careers).
         (

@@ -1,0 +1,87 @@
+// Weekly check of docs/rules.json against the official websites.
+//
+// Reads the current Livret A and LEP rates on service-public.gouv.fr, the
+// PASS on urssaf.fr, and whether impots.gouv.fr has published the brochure of
+// the next income-tax year. Prints one line per difference and exits with 1
+// when something must be updated (the workflow then opens an issue). A page
+// that cannot be read is reported but is not a difference.
+//
+// Usage: node scripts/official-rates/check.mjs [docs/rules.json]
+import { readFileSync } from "node:fs";
+
+const file = process.argv[2] ?? "docs/rules.json";
+const feed = JSON.parse(readFileSync(file, "utf8"));
+const UA = { "user-agent": "Mozilla/5.0 (compatible; thunes-official-rates-check)" };
+
+async function text(url) {
+  const r = await fetch(url, { headers: UA, redirect: "follow" });
+  if (!r.ok) throw new Error(`${url} : HTTP ${r.status}`);
+  return (await r.text())
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;| /g, " ")
+    .replace(/&#039;|&rsquo;/g, "'")
+    .replace(/\s+/g, " ");
+}
+
+const pct = (s) => Number(s.replace(",", ".")) / 100;
+const latest = (list) => [...(list ?? [])].sort((a, b) => a.from.localeCompare(b.from)).at(-1);
+
+const diffs = [];
+const unreadable = [];
+
+async function rate(name, url, re, list) {
+  try {
+    const m = (await text(url)).match(re);
+    if (!m) return unreadable.push(`${name} : taux introuvable sur ${url}`);
+    const official = pct(m[1]);
+    const known = latest(list)?.rate;
+    if (known === undefined || Math.abs(known - official) > 1e-9)
+      diffs.push(`${name} : ${m[1]} % sur ${url}, ${known === undefined ? "absent" : `${(known * 100).toFixed(2)} %`} dans ${file}`);
+  } catch (e) {
+    unreadable.push(`${name} : ${e.message}`);
+  }
+}
+
+await rate(
+  "Livret A",
+  "https://www.service-public.gouv.fr/particuliers/vosdroits/F2365",
+  /taux d'intérêt annuel du livret A est de (\d+,\d+) ?%/i,
+  feed.livret_a,
+);
+await rate(
+  "LEP",
+  "https://www.service-public.gouv.fr/particuliers/vosdroits/F2367",
+  /taux d'intérêt du LEP est de (\d+,\d+) ?%/i,
+  feed.lep,
+);
+
+// PASS of next year: once announced, it must be in the feed.
+try {
+  const year = new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0);
+  const t = await text("https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/plafonds-securite-sociale.html");
+  const m = t.match(new RegExp(`${year}[^€]{0,200}?(\\d{2} \\d{3}) ?€`));
+  const known = (feed.pass ?? []).find((p) => p.year === year);
+  if (m) {
+    const cents = Number(m[1].replace(" ", "")) * 100;
+    if (!known || known.cents !== cents) diffs.push(`PASS ${year} : ${m[1]} € sur urssaf.fr, ${known ? known.cents / 100 + " €" : "absent"} dans ${file}`);
+  } else if (!known) unreadable.push(`PASS ${year} : pas trouvé sur urssaf.fr`);
+} catch (e) {
+  unreadable.push(`PASS : ${e.message}`);
+}
+
+// Brochure of the next income-tax year published: the scale is final.
+try {
+  const years = (feed.income_tax ?? []).map((t) => t.income_year);
+  const nextBrochure = Math.max(...years) + 1; // brochure N describes income N-1
+  const r = await fetch(`https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_${nextBrochure}/accueil.htm`, { headers: UA });
+  const last = (feed.income_tax ?? []).find((t) => t.income_year === nextBrochure - 1);
+  if (r.ok && last?.status !== "official")
+    diffs.push(`Brochure IR ${nextBrochure} publiée sur impots.gouv.fr : le barème des revenus ${nextBrochure - 1} est définitif, à reporter dans ${file} et dans crates/thunes-core/src/rules/mod.rs`);
+} catch (e) {
+  unreadable.push(`Brochure IR : ${e.message}`);
+}
+
+for (const u of unreadable) console.log(`⚠ ${u}`);
+for (const d of diffs) console.log(`✗ ${d}`);
+if (!diffs.length) console.log("✓ docs/rules.json est à jour");
+process.exit(diffs.length ? 1 : 0);

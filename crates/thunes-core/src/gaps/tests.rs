@@ -123,6 +123,7 @@ impl F {
             retirement: &BTreeMap::new(),
             overdrafts: &self.overdrafts,
             reconcile: &[],
+            rule_changes: &[],
             line_fees: &BTreeMap::new(),
         })
     }

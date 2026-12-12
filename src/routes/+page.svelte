@@ -171,6 +171,20 @@
     }
   }
 
+  function checkRules() {
+    api.rulesRefresh(false).then((r) => {
+      if (r.changes.length) {
+        notify(r.changes.length > 1 ? `${r.changes.length} chiffres officiels ont changé : voir « À faire »` : `${r.changes[0].title}`);
+        refresh();
+      }
+    }).catch(() => {});
+  }
+  // The app can stay open for days: check the official figures again every 6 hours.
+  $effect(() => {
+    const t = setInterval(() => { if (status?.unlocked) checkRules(); }, 6 * 3600_000);
+    return () => clearInterval(t);
+  });
+
   async function refreshStatus(known?: VaultStatus) {
     status = known ?? (await api.vaultStatus());
     if (status.unlocked) {
@@ -182,6 +196,8 @@
       api.quotesRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
       // ECB exchange rates for foreign currency accounts: once a day.
       api.fxRefresh(false).then((r) => { if (!r.skipped && r.added) refresh(); }).catch(() => {});
+      // Official rates and scales (Livret A, PASS, tax scale): once a day; a change lands in « À faire ».
+      checkRules();
     }
   }
 

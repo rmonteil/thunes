@@ -1,0 +1,47 @@
+name: Official rates
+
+# Every Monday, compares docs/rules.json (the official-rates feed read by the
+# app) with the official websites, and opens an issue when a figure must be
+# updated. The feed itself is only changed by a reviewed pull request.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Compare with the official websites
+        id: check
+        run: |
+          set +e
+          node scripts/official-rates/check.mjs docs/rules.json > report.txt
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat report.txt
+      - name: Open an issue
+        if: steps.check.outputs.status != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Taux officiels à mettre à jour ($(date +%Y-%m))"
+          if gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number' | grep -q .; then
+            echo "Issue already open"
+            exit 0
+          fi
+          {
+            echo "Le contrôle hebdomadaire a trouvé une différence entre \`docs/rules.json\` et les sites officiels :"
+            echo
+            sed 's/^/    /' report.txt
+            echo
+            echo "Relire le chiffre sur le site officiel, mettre à jour \`docs/rules.json\` (et \`crates/thunes-core/src/rules\` si besoin), puis fusionner : les applications installées le récupèrent dans la journée."
+          } > body.md
+          gh issue create --title "$title" --body-file body.md
