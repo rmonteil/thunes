@@ -896,6 +896,8 @@ pub fn run() {
             sync::bank_complete,
             sync::sync_link,
             sync::sync_all,
+            sync::sync_selected,
+            sync::sync_targets,
             sync::bank_fetch_history,
             sync::bank_accounts,
             sync::set_bank_account_followed,

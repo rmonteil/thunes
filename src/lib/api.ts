@@ -460,6 +460,20 @@ export interface Link {
   created_at: string;
 }
 
+/** A connection offered in the « Synchroniser » dialog, with its bank accounts. */
+export interface SyncTarget {
+  link_id: number;
+  label: string;
+  provider: Provider;
+  last_sync_at: string | null;
+  accounts: RemoteAccount[];
+}
+/** A connection to sync, without the bank accounts unchecked for this run. */
+export interface SyncChoice {
+  link_id: number;
+  skip: string[];
+}
+
 /** Account provided by a bank: tracked, or ignored (never recreated by sync). */
 export interface RemoteAccount {
   uid: string;
@@ -2402,6 +2416,10 @@ export const api = {
     invoke<SyncReport>("bank_complete", { linkId, redirectedUrl }),
   syncLink: (id: number) => invoke<SyncReport>("sync_link", { id }),
   syncAll: () => invoke<SyncReport[]>("sync_all"),
+  /** Connections and bank accounts offered in the « Synchroniser » dialog. */
+  syncTargets: () => invoke<SyncTarget[]>("sync_targets"),
+  /** Syncs the chosen connections, leaving out the unchecked bank accounts. */
+  syncSelected: (choices: SyncChoice[]) => invoke<SyncReport[]>("sync_selected", { choices }),
   bankFetchHistory: (id: number) => invoke<SyncReport>("bank_fetch_history", { id }),
   bankAccounts: (id: number) => invoke<RemoteAccount[]>("bank_accounts", { id }),
   setBankAccountFollowed: (id: number, uid: string, followed: boolean) =>
