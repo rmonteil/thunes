@@ -18,6 +18,11 @@ export const os: Os = detectOs(typeof navigator === "undefined" ? "" : navigator
 /** Phone: no keyboard shortcuts, no system tray, no terminal. */
 export const mobile = os === "android";
 
+/** Where the data lives: "ce téléphone" or "cet ordinateur". */
+export const thisDevice = mobile ? "ce téléphone" : "cet ordinateur";
+/** "ton téléphone" or "ton ordinateur". */
+export const yourDevice = mobile ? "ton téléphone" : "ton ordinateur";
+
 /** Shortcut modifier key: ⌘ on Mac, Ctrl elsewhere (both work everywhere). */
 export const mod = os === "macos" ? "⌘" : "Ctrl";
 

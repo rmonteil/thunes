@@ -11,7 +11,7 @@
   import { ASSISTANT_ACCOUNT_HELP, ASSISTANT_LOCAL_HELP } from "./help";
   import { assistant, openAssistant, saveAssistant, SUGGESTED_MODELS } from "./assistant-state.svelte";
   import { SOURCES } from "./sources";
-  import { os, shortcut, terminalHint } from "./platform";
+  import { os, shortcut, terminalHint, thisDevice } from "./platform";
 
   /** Official Claude Code "open a terminal" guide (reviewed on 08/12/2026). */
   const TERMINAL_GUIDE = "https://code.claude.com/docs/en/terminal-guide";
@@ -181,7 +181,7 @@
     </p>
   {:else}
     <p>
-      Pose tes questions sur tes finances en français, à Claude ou ChatGPT avec ton compte, ou à une IA installée sur cet ordinateur. L'assistant lit
+      Pose tes questions sur tes finances en français, à Claude ou ChatGPT avec ton compte, ou à une IA installée sur {thisDevice}. L'assistant lit
       tes chiffres à travers les calculs de Thunes, ne peut rien modifier, et chaque montant qu'il cite est comparé à tes données : ceux qu'on ne
       retrouve pas sont signalés.
     </p>
@@ -214,7 +214,7 @@
       ChatGPT, sous ton compte. En mode discret, rien ne part.
     </p>
     {#if checking}
-      <p class="muted small">Recherche de Claude Code et Codex sur cet ordinateur…</p>
+      <p class="muted small">Recherche de Claude Code et Codex sur {thisDevice}…</p>
     {:else if accounts}
       <label class="consent small"><input type="checkbox" bind:checked={consent} />
         J'ai compris que mes questions et les chiffres lus pour y répondre partent chez le fournisseur choisi.</label>
@@ -252,9 +252,9 @@
       <p><button class="btn small ghost" onclick={checkAccounts}>Vérifier à nouveau</button></p>
     {/if}
 
-    <h4>Sur cet ordinateur, rien ne sort <Help entry={ASSISTANT_LOCAL_HELP} /></h4>
+    <h4>Sur {thisDevice}, rien ne sort <Help entry={ASSISTANT_LOCAL_HELP} /></h4>
     {#if searching}
-      <p class="muted small">Recherche d'une IA sur cet ordinateur…</p>
+      <p class="muted small">Recherche d'une IA sur {thisDevice}…</p>
     {:else if found && found.length}
       <p>Choisis le modèle à utiliser :</p>
       {#each found as f (f.url)}
@@ -287,7 +287,7 @@
       {/each}
       <p><button class="btn small ghost" onclick={detect}>Chercher à nouveau</button></p>
     {:else}
-      <p>Aucune IA trouvée sur cet ordinateur. Le plus simple : une appli gratuite, avec une fenêtre, sans terminal.</p>
+      <p>Aucune IA trouvée sur {thisDevice}. Le plus simple : une appli gratuite, avec une fenêtre, sans terminal.</p>
       <ol class="steps">
         <li>
           Installe <button class="link" onclick={() => openUrl("https://lmstudio.ai/download")}>LM Studio</button>
@@ -300,7 +300,7 @@
           Allume son serveur local : dans LM Studio, onglet <em>Developer</em>, interrupteur <em>Start server</em> ; dans Jan, <em>Settings › Local API Server</em>, choisis ton modèle puis <em>Start Server</em> (d'après <button class="link" onclick={() => openUrl("https://docs.jan.ai/desktop/api-server")}>la documentation de Jan</button>).
           Laisse l'appli ouverte pendant que tu utilises l'assistant.
         </li>
-        <li><button class="btn small primary" onclick={detect}>Chercher sur cet ordinateur</button></li>
+        <li><button class="btn small primary" onclick={detect}>Chercher sur {thisDevice}</button></li>
       </ol>
       <details class="custom">
         <summary class="small">Tu préfères le terminal ? Avec Ollama</summary>
@@ -323,7 +323,7 @@
               {/each}
             </ul>
           </li>
-          <li><button class="btn small" onclick={detect}>Chercher sur cet ordinateur</button></li>
+          <li><button class="btn small" onclick={detect}>Chercher sur {thisDevice}</button></li>
         </ol>
         <p class="muted small">
           Tu utilises déjà llama.cpp ? Lance <code>llama-server -m ton-modele.gguf</code> (port 9931 par défaut d'après
@@ -339,7 +339,7 @@
         <input class="input" placeholder="http://127.0.0.1:11434" bind:value={customUrl} />
         <button class="btn small" disabled={!customUrl.trim()} onclick={saveUrl}>Essayer</button>
       </div>
-      <p class="muted small">Uniquement une adresse de cet ordinateur (127.0.0.1 ou localhost) : Thunes refuse d'envoyer tes données ailleurs.</p>
+      <p class="muted small">Uniquement une adresse de {thisDevice} (127.0.0.1 ou localhost) : Thunes refuse d'envoyer tes données ailleurs.</p>
     </details>
 
     {#if setupError}<p class="error small">{setupError}</p>{/if}

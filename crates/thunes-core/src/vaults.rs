@@ -205,7 +205,7 @@ impl Vaults {
         self.load()
             .get(id)
             .cloned()
-            .ok_or_else(|| Error::Invalid("Ce coffre n'existe plus sur cet ordinateur.".into()))
+            .ok_or_else(|| Error::Invalid(format!("Ce coffre n'existe plus sur {}.", crate::system::THIS_DEVICE)))
     }
 
     /// Reserves a folder and a slot in the list for a new vault.
@@ -281,7 +281,7 @@ impl Vaults {
         let mut reg = self.load();
         let i =
             reg.vaults.iter().position(|v| v.id == id).ok_or_else(|| {
-                Error::Invalid("Ce coffre n'existe plus sur cet ordinateur.".into())
+                Error::Invalid(format!("Ce coffre n'existe plus sur {}.", crate::system::THIS_DEVICE))
             })?;
         f(&mut reg, i)?;
         let e = reg.vaults[i].clone();
@@ -319,7 +319,7 @@ impl Vaults {
         let e = reg
             .get(id)
             .cloned()
-            .ok_or_else(|| Error::Invalid("Ce coffre n'existe plus sur cet ordinateur.".into()))?;
+            .ok_or_else(|| Error::Invalid(format!("Ce coffre n'existe plus sur {}.", crate::system::THIS_DEVICE)))?;
         if e.dir.is_empty() {
             // At the root: only the vault's files, not the application
             // settings nor the other vaults.

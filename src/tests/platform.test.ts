@@ -12,3 +12,16 @@ describe("computer operating system", () => {
     expect(detectOs("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")).toBe("android");
   });
 });
+
+const svelteFiles = import.meta.glob("../lib/**/*.svelte", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+describe("texts on a phone", () => {
+  it("never says the data stays on « cet ordinateur » without checking the device", () => {
+    // On Android the same screens run on a phone: use thisDevice / yourDevice
+    // (platform.ts) or a `mobile ?` choice.
+    const bad = Object.entries(svelteFiles).flatMap(([f, src]) =>
+      src.split("\n").filter((l) => /(cet|ton) ordinateur/.test(l) && !/mobile \?|\/\*\*|<li>Choisis un dossier/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`),
+    );
+    expect(bad).toEqual([]);
+  });
+});

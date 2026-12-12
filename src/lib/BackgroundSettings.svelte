@@ -9,7 +9,7 @@
   import { openTodo } from "./nav.svelte";
   import { appVersion } from "./version.svelte";
   import { check, install, update } from "./update.svelte";
-  import { os, osName, updateInstallNote } from "./platform";
+  import { os, osName, updateInstallNote, thisDevice } from "./platform";
 
   const FAMILIES: { id: ReminderFamily; label: string; detail: string }[] = [
     { id: "echeances", label: "Échéances fiscales", detail: "Versement PER avant le 31 décembre, déclaration de revenus et des cryptos, URSSAF, TVA, nouvel avis d'impôt, 5 ans d'un PEA et 8 ans d'une assurance vie." },
@@ -193,7 +193,7 @@
   <h3>Mises à jour</h3>
   <p class="muted small">
     Version installée : {appVersion.value || "—"}. Thunes regarde au démarrage si une nouvelle version est sortie et te le signale
-    en haut de l'écran. Rien n'est installé sans ton accord, et tes données ne quittent pas ton ordinateur : seul le numéro de
+    en haut de l'écran. Rien n'est installé sans ton accord, et tes données ne quittent pas {thisDevice} : seul le numéro de
     version est demandé.
   </p>
   {#if view}

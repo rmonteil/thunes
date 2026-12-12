@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { yourDevice } from "./platform";
   // Net-worth statement as PDF: choose the recipient and the sections, see what
   // needs checking before sending it, then create the file in Documents.
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -112,7 +113,7 @@
     <header class="head">
       <div>
         <h2 id="bilan-title">Bilan patrimonial en PDF</h2>
-        <p class="muted small">Ce que tu possèdes, ce que tu dois et d'où vient chaque chiffre, en un document clair à remettre à un professionnel. Il est créé sur ton ordinateur : rien n'est envoyé.</p>
+        <p class="muted small">Ce que tu possèdes, ce que tu dois et d'où vient chaque chiffre, en un document clair à remettre à un professionnel. Il est créé sur {yourDevice} : rien n'est envoyé.</p>
       </div>
       <button class="btn ghost" onclick={onClose} aria-label="Fermer">✕</button>
     </header>

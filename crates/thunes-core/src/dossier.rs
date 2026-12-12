@@ -734,7 +734,7 @@ pub fn render_html(d: &Dossier, linked: bool) -> String {
         h.push_str("<p><small>Les documents eux-mêmes sont dans le fichier chiffré ou dans l'application Thunes.</small></p>");
     }
 
-    h.push_str("<footer>Créé avec Thunes, application de suivi de patrimoine qui garde tout sur l'ordinateur, chiffré.</footer>");
+    h.push_str("<footer>Créé avec Thunes, application de suivi de patrimoine qui garde tout sur l'appareil, chiffré.</footer>");
     h.push_str("</main></body></html>");
     h
 }

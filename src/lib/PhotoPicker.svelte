@@ -28,6 +28,7 @@
 </script>
 
 <script lang="ts">
+  import { thisDevice } from "./platform";
   // Choose, frame, replace or remove a person's photo (avatar), on their sheet.
   // Nothing is written until the sheet is saved: the parent applies `change`.
   import { tick } from "svelte";
@@ -233,7 +234,7 @@
       <span class="muted small">
         {#if change.kind === "set"}Nouvelle photo, enregistrée avec la fiche.
         {:else if change.kind === "remove"}La photo sera retirée à l'enregistrement : les initiales reviennent.
-        {:else}Ou glisse une photo ici. Elle reste dans ton coffre chiffré, sur cet ordinateur.{/if}
+        {:else}Ou glisse une photo ici. Elle reste dans ton coffre chiffré, sur {thisDevice}.{/if}
       </span>
     </div>
   {/if}

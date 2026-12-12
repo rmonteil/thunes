@@ -263,7 +263,7 @@ pub fn tool_schemas() -> Vec<Value> {
 /// Instructions given to the model before the conversation.
 pub fn system_prompt(today: NaiveDate) -> String {
     format!(
-        "Tu es l'assistant de Thunes, une application de suivi de patrimoine qui tourne entièrement sur l'ordinateur de l'utilisateur. \
+        "Tu es l'assistant de Thunes, une application de suivi de patrimoine qui tourne entièrement sur l'appareil de l'utilisateur (ordinateur ou téléphone). \
 Nous sommes le {today}.\n\
 Règles, à respecter strictement :\n\
 1. Tu ne sais rien des finances de l'utilisateur sans appeler un outil. Avant de donner un chiffre, appelle l'outil adapté.\n\

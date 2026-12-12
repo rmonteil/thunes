@@ -894,7 +894,7 @@ export const TAX_HELP: Record<string, HelpEntry> = {
   read_notice: {
     source: ["tax_notice_2ddoc", "twoddoc"],
     title: "Lire mon avis d'impôt",
-    text: "Dépose le PDF téléchargé sur impots.gouv.fr (ou une photo nette de la première page). Thunes lit le code 2D-Doc imprimé en haut de l'avis : signé par les impôts, il garantit l'année, le revenu fiscal de référence et le nombre de parts. Le reste (revenu imposable, plafond épargne retraite, réductions et crédits) est lu dans le texte. Tout se fait sur ton ordinateur, rien n'est envoyé.",
+    text: "Dépose le PDF téléchargé sur impots.gouv.fr (ou une photo nette de la première page). Thunes lit le code 2D-Doc imprimé en haut de l'avis : signé par les impôts, il garantit l'année, le revenu fiscal de référence et le nombre de parts. Le reste (revenu imposable, plafond épargne retraite, réductions et crédits) est lu dans le texte. Tout se fait dans Thunes, rien n'est envoyé.",
     example: "Avis 2025 sur les revenus 2024 : 2 déclarants, 3 parts, plafonds épargne retraite des deux déclarants additionnés.",
     where: "impots.gouv.fr › Espace particulier › Documents › Avis d'impôt (PDF).",
   },
@@ -1540,7 +1540,7 @@ export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placehold
   documents: {
     label: "Documents",
     title: "Coffre de documents",
-    text: "Les documents sont rangés dans ton coffre chiffré, pas ailleurs sur l'ordinateur. Rattache-les à un compte ou à un bien pour les retrouver sur sa fiche.",
+    text: "Les documents sont rangés dans ton coffre chiffré, pas ailleurs sur l'appareil. Rattache-les à un compte ou à un bien pour les retrouver sur sa fiche.",
     example: "Conditions générales d'une assurance vie, offre de prêt, acte d'achat, avis d'impôt, livret de famille.",
   },
 };
@@ -1806,7 +1806,7 @@ export const PROVISION_HELP = {
 export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   statement: {
     title: "Relevé de carrière",
-    text: "Le document officiel qui liste, année par année, tes revenus, tes trimestres et tes points dans tous les régimes de retraite obligatoires. Thunes le lit sur ton ordinateur et te montre chaque valeur avant de l'enregistrer.",
+    text: "Le document officiel qui liste, année par année, tes revenus, tes trimestres et tes points dans tous les régimes de retraite obligatoires. Thunes le lit lui-même et te montre chaque valeur avant de l'enregistrer.",
     example: "« Relevé de situation individuelle » de 6 pages : 96 trimestres, 4 812 points Agirc-Arrco.",
     where: "info-retraite.fr › Se connecter (FranceConnect) › Mon relevé de carrière › Télécharger. À partir de 55 ans, l'« estimation indicative globale » donne en plus le montant par âge de départ.",
   },
