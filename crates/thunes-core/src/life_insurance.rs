@@ -240,6 +240,10 @@ pub struct Contract {
     pub premiums_before_70_cents: Option<Cents>,
     #[serde(default)]
     pub premiums_after_70_cents: Option<Cents>,
+    /// Premiums paid before 13 October 1998 (part of the above): not taxed on death,
+    /// except those paid after 70 on a contract opened from 20 November 1991.
+    #[serde(default)]
+    pub premiums_before_1998_cents: Option<Cents>,
     /// Date the clause was last reviewed.
     #[serde(default)]
     pub reviewed_on: Option<NaiveDate>,
@@ -975,6 +979,9 @@ pub struct ContractEstimate {
     pub premiums_source: PremiumsSource,
     /// Capital falling under art. 990 I.
     pub base_990i_cents: Cents,
+    /// Capital arising from premiums paid before 13 October 1998: no duties.
+    #[serde(default)]
+    pub exempt_1998_cents: Cents,
     /// Premiums falling under art. 757 B (gains exempt).
     pub base_757b_cents: Cents,
     /// Social levies due on death on unit-linked gains.
@@ -1241,6 +1248,23 @@ fn estimate_event(
                 };
                 social_total += social;
                 let value = gross_value - social;
+                // contracts opened before 20/11/1991: never under 757 B; premiums paid
+                // before 13/10/1998 (on any contract, if paid before 70) are not taxed
+                // (impots.gouv.fr table « Je suis bénéficiaire d'une assurance-vie »)
+                let old_contract = c.kind != AccountKind::Per
+                    && c.opened_on
+                        .is_some_and(|o| o < NaiveDate::from_ymd_opt(1991, 11, 20).expect("valid date"));
+                let early = if c.kind == AccountKind::Per {
+                    0
+                } else {
+                    ct.premiums_before_1998_cents.unwrap_or(0).max(0)
+                };
+                let (before, after) = if old_contract {
+                    (before + after, 0)
+                } else {
+                    (before, after)
+                };
+                let early = early.min(before);
                 // share of the capital arising from pre-70 premiums
                 let (base990, base757) = if c.kind == AccountKind::Per {
                     match age {
@@ -1248,11 +1272,16 @@ fn estimate_event(
                         _ => (value, 0),
                     }
                 } else if before + after > 0 {
-                    let v1 =
-                        (value as f64 * before as f64 / (before + after) as f64).round() as Cents;
+                    let v1 = (value as f64 * (before - early) as f64 / (before + after) as f64)
+                        .round() as Cents;
                     (v1, after)
                 } else {
                     (value, 0)
+                };
+                let exempt_1998 = if early > 0 && before + after > 0 {
+                    (value as f64 * early as f64 / (before + after) as f64).round() as Cents
+                } else {
+                    0
                 };
                 // capital paid outside 990 I / 757 B: gains on post-70 premiums (exempt)
                 if source == PremiumsSource::Estimated && age.is_some_and(|a| a >= 70) {
@@ -1265,13 +1294,11 @@ fn estimate_event(
                     warnings.push("Renseigne la date de naissance de l'assuré (cap des 70 ans, valeur de l'usufruit).".into());
                 }
 
-                if let Some(o) = c.opened_on {
-                    if o < NaiveDate::from_ymd_opt(1991, 11, 20).expect("valid date") {
-                        warnings.push(
-                            "Contrat souscrit avant le 20/11/1991 : les primes versées avant le 13/10/1998 sont exonérées et celles versées ensuite relèvent du 990 I quel que soit l'âge. Ce régime n'est pas calculé ici."
-                                .into(),
-                        );
-                    }
+                if old_contract && ct.premiums_before_1998_cents.is_none() {
+                    warnings.push(
+                        "Contrat souscrit avant le 20/11/1991 : les primes versées avant le 13/10/1998 ne sont pas taxées. Indique leur montant dans la fiche du contrat ; en attendant, tout est compté au 990 I."
+                            .into(),
+                    );
                 }
                 let ranks = ct.ranks();
                 let rank_used = ranks.iter().copied().find(|r| {
@@ -1498,6 +1525,7 @@ fn estimate_event(
                     premiums_after_70_cents: after,
                     premiums_source: source,
                     base_990i_cents: base990,
+                    exempt_1998_cents: exempt_1998,
                     base_757b_cents: base757,
                     social_levies_cents: social,
                     rank_used,
@@ -1851,6 +1879,7 @@ mod tests {
             clause_text: String::new(),
             premiums_before_70_cents: None,
             premiums_after_70_cents: None,
+            premiums_before_1998_cents: None,
             reviewed_on: None,
             beneficiaries,
             co_insured_id: None,
@@ -2510,5 +2539,37 @@ mod tests {
         let s = succession_duties(&p[0], &estate(vec![b(3, 20_000_00)]), &p, &[], None, date);
         assert_eq!(get(&s, 2).share_cents, 140_000_00);
         assert_eq!(get(&s, 3).share_cents, 160_000_00);
+    }
+
+    #[test]
+    fn premiums_before_1998_are_not_taxed() {
+        let mut persons = family();
+        persons[0].birth_date = Some(d("1940-01-01"));
+        let mut c = contract(vec![ben(1, 3, Kinship::DirectLine, FULL, Right::FullOwnership)]);
+        c.premiums_before_70_cents = Some(300_000_00);
+        c.premiums_after_70_cents = Some(100_000_00);
+        c.premiums_before_1998_cents = Some(200_000_00);
+        let run = |opened: &str| {
+            let mut i = input(&c, 800_000_00, &[]);
+            i.opened_on = Some(d(opened));
+            estimate(&[i], &persons, &[], d("2026-12-04"), &[], &Context::default())
+                .remove(0)
+        };
+        // opened before 20/11/1991: half the premiums before 1998 → half the capital
+        // exempt, the rest under 990 I whatever the age
+        let old = run("1990-06-01");
+        let ce = &old.contracts[0];
+        assert_eq!(ce.exempt_1998_cents, 400_000_00);
+        assert_eq!(ce.base_990i_cents, 400_000_00);
+        assert_eq!(ce.base_757b_cents, 0);
+        assert_eq!(old.duties_cents, duties_990i(400_000_00 - ALLOWANCE_990I));
+        assert!(old.contracts[0].warnings.iter().all(|w| !w.contains("1991")));
+        // opened later: the pre-1998 premiums (paid before 70) are exempt, the
+        // post-70 premiums stay under 757 B
+        let later = run("1995-06-01");
+        let ce = &later.contracts[0];
+        assert_eq!(ce.exempt_1998_cents, 400_000_00);
+        assert_eq!(ce.base_990i_cents, 200_000_00);
+        assert_eq!(ce.base_757b_cents, 100_000_00);
     }
 }

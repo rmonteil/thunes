@@ -46,6 +46,11 @@ export const SOURCES = {
   pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
   investment_income: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
   // Life insurance and retirement
+  av_before_1998: {
+    label: "Assurance vie au décès : primes versées avant le 13/10/1998, contrats souscrits avant ou après le 20/11/1991",
+    site: IMPOTS,
+    url: "https://www.impots.gouv.fr/international-particulier/questions/je-suis-beneficiaire-dune-assurance-vie-comment-sont-imposees",
+  },
   assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414") },
   per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982") },
   retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },

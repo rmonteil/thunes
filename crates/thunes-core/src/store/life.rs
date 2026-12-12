@@ -44,7 +44,7 @@ impl Store {
             .conn
             .query_row(
                 "SELECT insured_id, clause_text, premiums_before_70_cents, premiums_after_70_cents, reviewed_on,
-                    co_insured_id, unwind, uc_share_bp
+                    co_insured_id, unwind, uc_share_bp, premiums_before_1998_cents
                  FROM life_contracts WHERE account_id = ?1",
                 [account_id],
                 |r| {
@@ -59,6 +59,7 @@ impl Store {
                         clause_text: r.get(1)?,
                         premiums_before_70_cents: r.get(2)?,
                         premiums_after_70_cents: r.get(3)?,
+                        premiums_before_1998_cents: r.get(8)?,
                         reviewed_on: reviewed.map(|d| parse_date(4, &d)).transpose()?,
                         beneficiaries: vec![],
                     })
@@ -78,6 +79,7 @@ impl Store {
                 clause_text: String::new(),
                 premiums_before_70_cents: None,
                 premiums_after_70_cents: None,
+                premiums_before_1998_cents: None,
                 reviewed_on: None,
                 beneficiaries: vec![],
                 co_insured_id: None,
@@ -139,11 +141,11 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO life_contracts (account_id, insured_id, clause_text, premiums_before_70_cents,
-                premiums_after_70_cents, reviewed_on, co_insured_id, unwind, uc_share_bp)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                premiums_after_70_cents, reviewed_on, co_insured_id, unwind, uc_share_bp, premiums_before_1998_cents)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(account_id) DO UPDATE SET insured_id = ?2, clause_text = ?3,
                 premiums_before_70_cents = ?4, premiums_after_70_cents = ?5, reviewed_on = ?6,
-                co_insured_id = ?7, unwind = ?8, uc_share_bp = ?9",
+                co_insured_id = ?7, unwind = ?8, uc_share_bp = ?9, premiums_before_1998_cents = ?10",
             params![
                 c.account_id,
                 c.insured_id,
@@ -153,7 +155,8 @@ impl Store {
                 c.reviewed_on.map(|d| d.to_string()),
                 c.co_insured_id,
                 if c.co_insured_id.is_some() { c.unwind.as_str() } else { Unwind::FirstDeath.as_str() },
-                c.uc_share_bp
+                c.uc_share_bp,
+                c.premiums_before_1998_cents
             ],
         )?;
         tx.execute(

@@ -214,6 +214,13 @@ export const STATIC = {
     example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
     where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
   },
+  "life.before1998": {
+    source: "av_before_1998",
+    title: "Versé avant le 13 octobre 1998",
+    text: "Les primes versées avant le 13/10/1998 ne sont pas taxées au décès (sauf, sur un contrat ouvert à partir du 20/11/1991, celles versées après 70 ans). Un contrat ouvert avant le 20/11/1991 ne connaît pas la règle des 70 ans : tout ce qui a été versé depuis le 13/10/1998 relève de l'abattement de 152 500 € par bénéficiaire. Indique la date d'ouverture dans la fiche du compte.",
+    example: "Contrat ouvert en 1988, 60 000 € versés avant 1998 sur 100 000 € : 60 % du capital passe sans aucune taxe.",
+    where: "Relevé de situation ou historique des versements demandé à l'assureur.",
+  },
   "life.after70": {
     source: "assurance_vie",
     title: "Versé après 70 ans",

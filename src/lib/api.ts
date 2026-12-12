@@ -1847,6 +1847,8 @@ export interface LifeContract {
   clause_text: string;
   premiums_before_70_cents: number | null;
   premiums_after_70_cents: number | null;
+  /** Premiums paid before 13 October 1998 (part of the above). */
+  premiums_before_1998_cents: number | null;
   reviewed_on: string | null;
   beneficiaries: Beneficiary[];
   /** Joint subscription: the other insured person. */
@@ -1876,6 +1878,8 @@ export interface ContractEstimate {
   value_cents: number;
   premiums_before_70_cents: number;
   premiums_after_70_cents: number;
+  /** Capital arising from premiums paid before 13 October 1998: no duties. */
+  exempt_1998_cents: number;
   premiums_source: "manuel" | "versements" | "estime";
   base_990i_cents: number;
   base_757b_cents: number;

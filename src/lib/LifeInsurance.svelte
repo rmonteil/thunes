@@ -54,7 +54,7 @@
 
   interface Row { b: Beneficiary; pct: string; other: boolean }
   let edit = $state<{
-    c: LifeContract; rows: Row[]; before: string; after: string; uc: string; error: string;
+    c: LifeContract; rows: Row[]; before: string; after: string; early: string; uc: string; error: string;
     /** Template awaiting confirmation (it would replace the entered clause). */
     pending: "standard" | "dismembered" | null;
     initial: string; confirmClose: boolean;
@@ -163,6 +163,7 @@
       rows: c.beneficiaries.map(toRow),
       before: euros(c.premiums_before_70_cents),
       after: euros(c.premiums_after_70_cents),
+      early: euros(c.premiums_before_1998_cents),
       uc: c.uc_share_bp === null ? "" : fmtPct(c.uc_share_bp / 100),
       error: "",
       pending: null,
@@ -323,6 +324,8 @@
     if (uc !== null && !(uc >= 0 && uc <= 100)) return void (edit.error = "La part en unités de compte doit être comprise entre 0 et 100 %.");
     const before = edit.before.trim() ? parseEuros(edit.before) : null;
     const after = edit.after.trim() ? parseEuros(edit.after) : null;
+    const early = edit.early.trim() ? parseEuros(edit.early) : null;
+    if (early !== null && early < 0) return void (edit.error = "Le montant versé avant le 13/10/1998 doit être positif.");
     // only one of the two entered: the other counts as 0
     const manual = before !== null || after !== null;
     try {
@@ -331,6 +334,7 @@
         reviewed_on: edit.c.reviewed_on || null,
         premiums_before_70_cents: manual ? (before ?? 0) : null,
         premiums_after_70_cents: manual ? (after ?? 0) : null,
+        premiums_before_1998_cents: early || null,
         uc_share_bp: uc === null ? null : Math.round(uc * 100),
         co_insured_id: edit.c.co_insured_id === edit.c.insured_id ? null : edit.c.co_insured_id,
         beneficiaries,
@@ -565,7 +569,7 @@
                     {#if ce.social_levies_cents}<span class="tag">Prélèvements sociaux {money0(ce.social_levies_cents)}</span>{/if}
                   </span>
                   <span class="muted small">
-                    {kindLabel(ce.kind, ce.name)}{money0(ce.value_cents)} · versé {money0(ce.premiums_before_70_cents)} avant 70 ans{ce.premiums_after_70_cents ? `, ${money0(ce.premiums_after_70_cents)} après` : ""} ({SOURCE[ce.premiums_source]})
+                    {kindLabel(ce.kind, ce.name)}{money0(ce.value_cents)} · versé {money0(ce.premiums_before_70_cents)} avant 70 ans{ce.premiums_after_70_cents ? `, ${money0(ce.premiums_after_70_cents)} après` : ""} ({SOURCE[ce.premiums_source]}){#if ce.exempt_1998_cents} · {money0(ce.exempt_1998_cents)} sans taxe (versés avant le 13/10/1998){/if}
                   </span>
                 </div>
                 <button class="btn small" class:primary={empty} class:ghost={!empty} onclick={() => open(ce.account_id)}>
@@ -770,6 +774,11 @@
               placeholder={editEstimate ? money0(editEstimate.premiums_after_70_cents) : "auto"} />
           </label>
         </div>
+        {#if accounts.find((a) => a.id === e.c.account_id)?.kind !== "per"}
+          <label class="field narrow"><span>Dont versé avant le 13/10/1998 <Help topic="life.before1998" /></span>
+            <input class="input num" bind:value={e.early} inputmode="decimal" placeholder="0 €" />
+          </label>
+        {/if}
         <p class="muted small">
           Laisse vide pour les déduire des montants versés saisis sur le compte{insuredAge !== null && insuredAge < 70 ? " (tout est avant 70 ans pour l'instant)" : ""}.
         </p>
