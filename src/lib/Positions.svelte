@@ -461,7 +461,7 @@
             {/if}
             <span class="muted small-note">
               {#if isPea}dans le PEA, rien à déclarer
-              {:else if y.gain !== null}à déclarer en {y.year + 1} : {y.gain >= 0 ? "3VG" : "3VH"}{/if}
+              {:else if y.gain !== null}case {y.gain >= 0 ? "3VG" : "3VH"} en {y.year + 1} (préremplie si ta banque est française){/if}
             </span>
           </li>
         {/each}

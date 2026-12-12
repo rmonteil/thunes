@@ -149,8 +149,9 @@
         <h3 id="ev-title">Ce que chacun recevrait <Help entry={ESTATE_HELP.recipients} /></h3>
         {#if scenarios.length > 1}<div class="scenario"><Seg label="Décès simulé" options={scenarios} bind:value={picked} small /></div>{/if}
         <div class="scenario horizon">
-          <Seg label="Quand" small bind:value={years}
-            options={[{ value: 0, label: "Aujourd'hui" }, { value: 10, label: "Dans 10 ans" }, { value: 20, label: "20 ans" }, { value: 30, label: "30 ans" }]} />
+          <span class="muted small">Décès simulé</span>
+          <Seg label="Décès simulé" small bind:value={years}
+            options={[{ value: 0, label: "Aujourd'hui" }, { value: 10, label: "Dans 10 ans" }, { value: 20, label: "Dans 20 ans" }, { value: 30, label: "Dans 30 ans" }]} />
           <Help entry={ESTATE_HELP.horizon} />
         </div>
       </div>
@@ -299,8 +300,11 @@
               </p>
             {/if}
             {#if succ.civil_recall.length}
+              <p class="muted small">
+                Ce que chacun a déjà reçu en donation est compté dans sa part, pour que les héritiers soient traités à égalité. <Help entry={SUCCESSION_HELP.civil_recall} />
+              </p>
               <table>
-                <thead><tr><th>Donations rapportées <Help entry={SUCCESSION_HELP.civil_recall} /></th><th class="num">Déjà reçu</th><th class="num">Part sans les dons</th><th class="num">Reçoit</th></tr></thead>
+                <thead><tr><th>Donations rapportées</th><th class="num">Déjà reçu de son vivant</th><th class="num">Part s'il n'y avait pas eu de dons</th><th class="num">Reçoit à la succession</th></tr></thead>
                 <tbody>
                   {#each succ.civil_recall as r (r.person_id)}
                     <tr>
@@ -313,8 +317,9 @@
                 </tbody>
               </table>
               {#if succ.civil_recall.some((r) => r.exceeds)}
+                {@const over = succ.civil_recall.filter((r) => r.exceeds)}
                 <p class="muted small">
-                  {succ.civil_recall.filter((r) => r.exceeds).map((r) => personById(r.person_id)?.name ?? "?").join(", ")} a déjà
+                  {over.map((r) => personById(r.person_id)?.name ?? "?").join(" et ")} {over.length > 1 ? "ont" : "a"} déjà
                   reçu plus que sa part : rien de plus dans la succession, et le notaire règle la différence avec les autres
                   héritiers.
                 </p>
@@ -451,7 +456,7 @@
   {/if}
 
   <p class="muted small">
-    Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, {values}{years ? ` (le ${date(data.as_of)}, sans nouveaux versements ni donations)` : ""}, selon les règles du Code civil et le barème 2026. Le notaire fait foi.
+    Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, {values}{years ? ` (le ${date(data.as_of)}, sans nouveaux versements ni donations)` : ""}, selon les règles du Code civil et le barème des droits actuel. Le notaire fait foi.
     <Help entry={ESTATE_HELP.limits} />
   </p>
 {/if}

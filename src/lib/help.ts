@@ -131,7 +131,7 @@ export const STATIC = {
     title: "Plus-values des titres vendus",
     text: "Pour chaque vente : ce que tu as reçu, frais déduits, moins le prix d'achat moyen des parts vendues, frais d'achat compris (prix moyen pondéré). Une vente partielle ne change pas le prix moyen des parts qui restent. Sur un compte-titres, ces gains se déclarent l'année suivante (case 3VG, ou 3VH pour une perte) ; une perte s'impute sur les gains de la même année puis des 10 années suivantes. Dans un PEA, rien à déclarer tant que tu ne retires pas d'argent.",
     example: "100 parts achetées 95 € et 200 parts à 110 € : prix moyen 105 €. 150 parts vendues 18 000 € nets : gain de 18 000 − 15 750 = 2 250 €.",
-    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074.",
+    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074. Thunes calcule compte par compte : si tu détiens le même titre dans deux comptes-titres, le prix moyen se calcule sur l'ensemble.",
     source: "securities_gains",
   },
   "position.pru": {
