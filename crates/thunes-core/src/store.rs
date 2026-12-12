@@ -509,6 +509,14 @@ const MIGRATIONS: &[&str] = &[
     -- réversion), instead of ending.
     ALTER TABLE donations ADD COLUMN outside_share INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE account_owners ADD COLUMN reversion INTEGER NOT NULL DEFAULT 0;
+    -- Earlier holders of an account, until a date (exclusive): history by person.
+    CREATE TABLE account_owner_periods (
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        until      TEXT    NOT NULL,
+        person_id  INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        share_bp   INTEGER NOT NULL,
+        right      TEXT    NOT NULL DEFAULT 'pleine_propriete'
+    );
     -- Self-employed, real regime: yearly Madelin prévoyance/health and
     -- loss-of-business contributions.
     ALTER TABLE freelance_activities ADD COLUMN madelin_health_cents INTEGER;

@@ -343,6 +343,11 @@ export const STATIC = {
     text: "À qui appartient le compte, et dans quelle proportion. Un compte joint se partage souvent 50/50. Pour un bien donné avec réserve d'usufruit, choisis « usufruit » pour le donateur et « nue-propriété » pour les enfants.",
     example: "Compte joint d'un couple : toi 50 %, ton conjoint 50 %.",
   },
+  "owners_since": {
+    title: "Depuis quand",
+    text: "Si les titulaires ont changé à une date (compte devenu joint, donation, séparation), indique-la : avant cette date, l'historique de ton patrimoine garde les anciens titulaires. Laisse vide si les titulaires saisis valent depuis toujours (une erreur de saisie corrigée, par exemple).",
+    example: "Livret ouvert seul en 2015, devenu joint au mariage le 12/06/2021 : indique le 12/06/2021.",
+  },
   "usufruct_reversion": {
     title: "Réversion d'usufruit",
     text: "Clause de l'acte de donation : quand les deux parents donnent la nue-propriété en gardant l'usufruit, celui qui survit garde l'usufruit de tout le bien. Sans elle, la part d'usufruit du premier qui décède revient aux nus-propriétaires. Entre époux, cette réversion ne coûte pas de droits.",

@@ -1703,6 +1703,12 @@ export type Kinship =
   | "ligne_directe" | "petit_enfant" | "arriere_petit_enfant"
   | "epoux" | "frere_soeur" | "neveu_niece" | "petit_neveu" | "parent_4e_degre" | "autre";
 
+/** Earlier holders of an account, until a date (exclusive). */
+export interface OwnerPeriod {
+  until: string;
+  owners: Owner[];
+}
+
 export interface Donation {
   id: number;
   date: string;
@@ -2380,8 +2386,10 @@ export const api = {
   setPersonPhoto: (personId: number, image: string) => invoke<PersonPhoto>("set_person_photo", { personId, image }),
   deletePersonPhoto: (personId: number) => invoke<void>("delete_person_photo", { personId }),
   accountOwners: (accountId: number) => invoke<Owner[]>("get_account_owners", { accountId }),
-  setAccountOwners: (accountId: number, owners: Owner[], reversion?: boolean) =>
-    invoke<Owner[]>("set_account_owners", { accountId, owners, reversion: reversion ?? null }),
+  setAccountOwners: (accountId: number, owners: Owner[], reversion?: boolean, since?: string | null) =>
+    invoke<Owner[]>("set_account_owners", { accountId, owners, reversion: reversion ?? null, since: since || null }),
+  ownerPeriods: (accountId: number) => invoke<OwnerPeriod[]>("get_owner_periods", { accountId }),
+  deleteOwnerPeriod: (accountId: number, until: string) => invoke<void>("delete_owner_period", { accountId, until }),
   usufructReversion: (accountId: number) => invoke<boolean>("get_usufruct_reversion", { accountId }),
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),

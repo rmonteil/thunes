@@ -796,6 +796,7 @@ mod tests {
         let o = Owner::full;
         let ownership = Ownership {
             reversion: Default::default(),
+            periods: Default::default(),
             default_person: 1,
             owners: HashMap::from([
                 (1, vec![o(1, 5_000), o(2, 5_000)]),

@@ -960,6 +960,8 @@ pub fn run() {
             people::get_account_owners,
             people::set_account_owners,
             people::get_usufruct_reversion,
+            people::get_owner_periods,
+            people::delete_owner_period,
             people::list_bequests,
             people::save_bequest,
             people::delete_bequest,
