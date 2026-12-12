@@ -76,4 +76,6 @@
   .muted { color: var(--text-secondary); }
   .row-link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
   p { margin: 0; }
+  /* Phone: the "value − loan" detail may wrap, so the property name keeps its room. */
+  @media (max-width: 640px) { .num .small { white-space: normal; } }
 </style>

@@ -488,7 +488,7 @@
           <Chart option={forecastOption} height="200px" />
         </div>
         {#if fc.accounts.length > 1}
-          <table class="compact">
+          <table class="compact stack-phone">
             <tbody>
               {#each fc.accounts as a (a.account_id)}
                 <tr>
@@ -683,7 +683,7 @@
       </div>
       <div class="card">
         <h3>Où va l'argent</h3>
-        <table class="compact">
+        <table class="compact stack-phone">
           <tbody>
             {#each ov.top_counterparties as c}
               <tr>

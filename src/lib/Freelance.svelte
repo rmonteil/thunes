@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import Autocomplete from "./Autocomplete.svelte";
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
@@ -606,7 +607,7 @@
         </div>
         {#if shownInvoices.length}
           <div class="scroll">
-            <table>
+            <table class="invoices">
               <thead><tr><th>N°</th><th>Client</th><th>Date</th><th class="num">HT</th><th class="num">TTC</th><th>État</th></tr></thead>
               <tbody>
                 {#each shownInvoices.slice(0, showAll ? 500 : 12) as i (i.id)}
@@ -641,7 +642,7 @@
         <h3>Année par année</h3>
         {#if r.years.length}
           <div class="scroll">
-            <table>
+            <table use:cardsPhone>
               <thead><tr><th>Année</th><th class="num">Encaissé</th><th class="num">URSSAF</th><th class="num">Net</th><th class="num">Imposable</th></tr></thead>
               <tbody>
                 {#each [...r.years].reverse() as y (y.year)}
@@ -901,6 +902,17 @@
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  /* Phone: one block per invoice (client and amount, then number, date and state). */
+  @media (max-width: 640px) {
+    .invoices thead, .invoices td:nth-child(4) { display: none; }
+    .invoices, .invoices tbody { display: block; }
+    .invoices tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .invoices td { display: block; border: none; padding: 1px 0; }
+    .invoices td:nth-child(2) { order: 1; flex: 1 1 60%; min-width: 0; font-weight: 550; }
+    .invoices td:nth-child(5) { order: 2; }
+    .invoices td:nth-child(1), .invoices td:nth-child(3) { order: 3; color: var(--text-secondary); font-size: 12px; }
+    .invoices td:nth-child(6) { order: 4; margin-left: auto; font-size: 12px; }
+  }
   .chart { min-height: 240px; }
   .scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }

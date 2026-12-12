@@ -18,7 +18,7 @@ export function loadEcharts(): Promise<typeof Core> {
     echarts.use([
       charts.BarChart, charts.LineChart, charts.PieChart, charts.SankeyChart,
       components.AriaComponent, components.GridComponent, components.TooltipComponent,
-      components.LegendComponent, components.MarkLineComponent, renderers.CanvasRenderer,
+      components.LegendComponent, components.LegendScrollComponent, components.MarkLineComponent, renderers.CanvasRenderer,
     ]);
     echarts.registerLocale("FR", lang.default);
     return echarts;

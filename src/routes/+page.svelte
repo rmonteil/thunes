@@ -508,9 +508,6 @@
 
     <main>
       <header class="top">
-        <button class="btn ghost menu-btn" onclick={() => (menuOpen = true)} aria-expanded={menuOpen} aria-label="Ouvrir le menu" title="Menu">
-          <Icon name="menu" size={20} />
-        </button>
         <div class="titles">
           {#if history.stack.length || info.crumbs.length}
             <div class="crumbs">
@@ -527,6 +524,12 @@
           <h1 tabindex="-1" bind:this={pageTitle}>{info.title}</h1>
           {#if info.question}<p class="question">{info.question}</p>{/if}
         </div>
+        <!-- Menu button and actions: a bar that stays at the top of the screen
+             while scrolling, as soon as the menu is a drawer (≤ 1100 px). -->
+        <div class="bar">
+        <button class="btn ghost menu-btn" onclick={() => (menuOpen = true)} aria-expanded={menuOpen} aria-label="Ouvrir le menu" title="Menu">
+          <Icon name="menu" size={20} />
+        </button>
         <div class="top-actions">
           {#if syncNote}
             <button class="note warn" onclick={() => go("reglages", "sources")}>⚠ {syncNote}</button>
@@ -543,6 +546,7 @@
             </button>
           {/if}
           <button class="btn primary" onclick={() => (addMenu = true)} title="Ajouter un compte, un bulletin, un relevé, une donation… (Ctrl+N)" aria-label="Ajouter"><Icon name="plus" size={16} /><span class="wide-only">Ajouter</span></button>
+        </div>
         </div>
       </header>
 
@@ -711,24 +715,42 @@
 <style>
   /* minmax(0, 1fr): a wide table scrolls inside its card instead of widening the whole page. */
   .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-  .menu-btn { display: none; padding: 6px; flex: none; margin: -2px 0 0 -6px; }
+  /* Base rules first: the screen-size rules below must come after them to win. */
+  main { padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; box-sizing: border-box; min-width: 0; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .bar { display: flex; align-items: center; gap: 8px; flex: none; }
+  .top-actions { display: flex; gap: 8px; align-items: center; flex: none; }
+  .titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  h1 { font-size: 24px; margin: 0; }
+  .question { margin: 0; color: var(--text-secondary); font-size: 14px; }
+  .crumbs { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+  .menu-btn { display: none; padding: 6px; flex: none; }
   .menu-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 34; }
   /* Large screens: the content stays at a readable width, centred. */
   @media (min-width: 1800px) {
     main { max-width: 1600px; margin-inline: auto; }
   }
-  /* Tablet and small windows: the menu becomes a drawer opened by the ☰ button. */
+  /* Tablet, small windows and phones: the menu becomes a drawer opened by the ☰
+     button, and the bar (menu, À faire, +) stays at the top of the screen,
+     under the sheets and windows (z-index 10 and more). */
   @media (max-width: 1100px) {
     .app { grid-template-columns: minmax(0, 1fr); }
     .menu-btn { display: inline-flex; }
-    main { padding: 20px 20px 40px; }
+    main { padding: 0 20px 40px; }
+    .top { display: contents; }
+    .bar {
+      position: sticky; top: 0; z-index: 8; order: -1; justify-content: space-between;
+      margin: 0 -20px; padding: 10px 20px; background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+    .top-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+    .titles { margin-top: -6px; }
   }
-  /* Phone: actions on the first line, title below, icon-only buttons. */
+  /* Phone: almost no margin around the app, titles under the bar, icon-only buttons. */
   @media (max-width: 640px) {
-    main { padding: 12px 12px 32px; gap: 14px; }
-    .top { flex-wrap: wrap; gap: 8px; }
-    .titles { order: 2; flex-basis: 100%; }
-    .top-actions { margin-left: auto; gap: 4px; }
+    main { padding: 0 8px 24px; gap: 12px; }
+    .bar { margin: 0 -8px; padding: 6px 8px; }
+    .top-actions { gap: 4px; }
     .top-actions .wide-only { display: none; }
     .top-actions .btn.primary { padding: 8px 10px; }
     h1 { font-size: 21px; }
@@ -738,7 +760,6 @@
   .assistant-btn { display: inline-flex; align-items: center; gap: 6px; position: relative; }
   .assistant-btn.on { color: var(--accent); background: var(--accent-soft); }
   .assistant-btn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); position: absolute; top: 3px; right: 3px; }
-  .top-actions { display: flex; gap: 8px; align-items: center; flex: none; }
   .eye { display: inline-flex; align-items: center; padding: 6px 8px; }
   .eye.on { color: var(--accent); background: var(--accent-soft); }
   .note { border: none; background: none; cursor: pointer; font-size: 13px; }
@@ -747,10 +768,6 @@
   .drawer header { display: flex; justify-content: space-between; align-items: center; }
   .drawer h2 { font-size: 18px; margin: 0; }
   h1:focus { outline: none; }
-  main { padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; box-sizing: border-box; min-width: 0; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-  .titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .crumbs { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
   .back {
     display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 13px; cursor: pointer; color: var(--text-primary);
     border: 1px solid var(--border); background: var(--surface-1); border-radius: var(--radius-sm); padding: 3px 10px 3px 6px;
@@ -759,8 +776,6 @@
   .trail { display: flex; align-items: center; gap: 6px; }
   .crumb { border: none; background: none; padding: 0; font: inherit; color: var(--text-secondary); cursor: pointer; }
   .crumb:hover { color: var(--text-primary); text-decoration: underline; }
-  h1 { font-size: 24px; margin: 0; }
-  .question { margin: 0; color: var(--text-secondary); font-size: 14px; }
   .empty { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 32px; }
   .empty p { margin: 0; max-width: 560px; line-height: 1.6; }
 </style>

@@ -732,4 +732,8 @@
   .bank img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; background: #fff; }
   .bank.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); }
   p { margin: 0; }
+  @media (max-width: 640px) {
+    .head { flex-direction: column; gap: 12px; }
+    .actions { flex-shrink: 1; }
+  }
 </style>

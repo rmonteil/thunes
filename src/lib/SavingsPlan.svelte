@@ -113,4 +113,12 @@
   .why p { margin-top: 4px; line-height: 1.5; max-width: 860px; }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
+  /* Phone: the number stays beside a long title instead of sitting alone on its line. */
+  @media (max-width: 640px) {
+    .step-head { display: grid; grid-template-columns: 22px minmax(0, 1fr); row-gap: 2px; }
+    .step-head .gain { grid-column: 2; }
+    .step-head .dot { width: 22px; align-self: start; }
+    .actions, .target, .steps .field-warn, .per-box { margin-left: 0; }
+    .steps li > :not(.step-head) { margin-left: 32px; }
+  }
 </style>

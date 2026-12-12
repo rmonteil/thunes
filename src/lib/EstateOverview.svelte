@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   // Famille › Transmission › Vue d'ensemble: on each death, what every person receives
   // through the estate, the marriage contract and life insurance, what they already
   // received as gifts, and the duties. The engines stay single sources: the clauses
@@ -192,7 +193,7 @@
         {/if}
 
         <div class="table-wrap">
-          <table class="who">
+          <table class="who" use:cardsPhone>
             <thead>
               <tr>
                 <th>Personne</th>
@@ -415,7 +416,7 @@
       <fieldset>
         <legend class="sr-only">{married ? "Option du conjoint" : "Testament"}</legend>
         <div class="table-wrap">
-          <table class="options">
+          <table class="options" use:cardsPhone>
             <thead>
               <tr>
                 <th>{married ? "Option" : "Situation"}</th>

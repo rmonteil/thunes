@@ -582,7 +582,7 @@
         </div>
       {/if}
     </td>
-    <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0}>
+    <td class="right num" class:up={(s.change_30d?.delta_cents ?? 0) > 0} class:down={(s.change_30d?.delta_cents ?? 0) < 0} class:no-change={!s.change_30d || s.change_30d.delta_cents === 0}>
       {s.change_30d && s.change_30d.delta_cents !== 0 ? signedMoney(s.change_30d.delta_cents) : "—"}
     </td>
     <td class="right num" class:up={(s.gain?.gain_cents ?? 0) > 0} class:down={(s.gain?.gain_cents ?? 0) < 0}>
@@ -796,9 +796,20 @@
     tbody tr > :nth-child(3), tr.group > :nth-child(2) { grid-column: 2; grid-row: 1; padding-bottom: 0; }
     tbody tr > :nth-child(4), tr.group > :nth-child(3) { grid-column: 2; grid-row: 2; padding-top: 0; }
     tbody.grp td:first-child { padding-left: 16px; }
-    tbody tr:not(.group) > td:nth-child(4):empty { display: none; }
+    tbody tr:not(.group) > td:nth-child(4):empty, td.no-change { display: none; }
+    /* Category header: one tinted band (not one per cell, which left gaps). */
+    tr.group { background: color-mix(in srgb, var(--cat, var(--text-muted)) 9%, var(--surface-2)); box-shadow: inset 4px 0 0 var(--cat, var(--border)); }
+    tr.group:hover { background: color-mix(in srgb, var(--cat, var(--text-muted)) 15%, var(--surface-2)); }
+    tr.group th, tr.group:hover th, tr.group th:first-child { background: none; box-shadow: none; border: none !important; padding: 6px 8px; }
+    tr.group th:first-child { padding-left: 10px; }
+    tbody.grp + tbody tr.group, tbody.grp + tbody.grp tr.group { margin-top: 14px; }
+    tbody.grp tr.group th, tbody.grp + tbody.grp tr.group th { border-top: none; }
+    .group-title { flex-wrap: wrap; row-gap: 2px; column-gap: 6px; }
+    .count, .cat-share { white-space: nowrap; }
     .hero .side { flex-wrap: wrap; width: 100%; }
     .hero .stat { min-width: 0; flex: 1 1 140px; }
+    .hero .stat { padding: 10px 12px; }
+    .stat-value { white-space: normal; font-size: 17px; }
     .total { font-size: 32px; }
     td { padding: 10px 4px; }
     .card-head { flex-wrap: wrap; gap: 8px; }

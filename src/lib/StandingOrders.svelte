@@ -211,5 +211,28 @@
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
     .kpis { grid-template-columns: 1fr; }
+    .card-head, .toolbar { flex-wrap: wrap; }
+    /* Suggestions: the label takes the whole width, amount and buttons below. */
+    .suggest-card table, .suggest-card tbody { display: block; }
+    .suggest-card tr { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 8px 0; }
+    .suggest-card tbody tr + tr td { border-top: none; }
+    .suggest-card tbody tr + tr { border-top: 1px solid var(--border); }
+    .suggest-card td { display: block; padding: 2px 0; }
+    .suggest-card td.label { grid-column: 1 / -1; }
+    .suggest-card td.num { text-align: left; padding-right: 12px; }
+    .suggest-card .acts { white-space: normal; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+    .suggest-card .acts .btn { margin-left: 0; }
+    /* Kept operations: one block per operation instead of five squeezed columns. */
+    .list thead { display: none; }
+    .list, .list tbody { display: block; }
+    .list tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; padding: 8px 0; }
+    .list tbody tr + tr td { border-top: none; }
+    .list tbody tr + tr { border-top: 1px solid var(--border); }
+    .list td { display: block; padding: 2px 0; }
+    .list td.label { flex: 1 1 60%; min-width: 0; }
+    .list td.num { order: 2; }
+    .list td:nth-child(2), .list td:nth-child(3) { order: 3; color: var(--text-secondary); }
+    .list td.acts { order: 4; margin-left: auto; }
+    .list td.label { order: 1; }
   }
 </style>
