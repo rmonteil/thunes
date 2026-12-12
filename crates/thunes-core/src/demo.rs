@@ -152,6 +152,9 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         in_household: true,
         archived: false,
         death_date: None,
+        parentage: Default::default(),
+        disabled: false,
+        sibling_exempt: false,
     };
     let me = s.me()?;
     s.update_person(me, &person("Robin", Relation::Me, "1988-09-21"))?;

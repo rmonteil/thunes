@@ -92,6 +92,60 @@ pub struct Person {
     /// Date of death: any usufruct they held ends on that day.
     #[serde(default)]
     pub death_date: Option<NaiveDate>,
+    /// A child's parents: the couple's, or only one of them (another union).
+    #[serde(default)]
+    pub parentage: Parentage,
+    /// Disabled person (art. 779 II of the CGI: extra €159,325 allowance).
+    #[serde(default)]
+    pub disabled: bool,
+    /// Brother or sister meeting the art. 796-0 ter conditions (exempt on "Moi"'s death).
+    #[serde(default)]
+    pub sibling_exempt: bool,
+}
+
+/// Whose child a person with the "enfant" relation is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Parentage {
+    /// The couple's child (or the only parent's, without a spouse).
+    #[default]
+    #[serde(rename = "commun")]
+    Both,
+    /// "Moi"'s child from another union.
+    #[serde(rename = "moi")]
+    Me,
+    /// The spouse's child from another union.
+    #[serde(rename = "conjoint")]
+    Spouse,
+}
+
+impl Parentage {
+    pub fn as_str(self) -> Option<&'static str> {
+        match self {
+            Self::Both => None,
+            Self::Me => Some("moi"),
+            Self::Spouse => Some("conjoint"),
+        }
+    }
+
+    pub fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("moi") => Self::Me,
+            Some("conjoint") => Self::Spouse,
+            _ => Self::Both,
+        }
+    }
+}
+
+impl Person {
+    /// Is this person a child of `parent` ("Moi" or the spouse)? Step-children are not.
+    pub fn is_child_of(&self, parent: &Person) -> bool {
+        self.relation == Relation::Child
+            && match (parent.relation, self.parentage) {
+                (Relation::Me, Parentage::Both | Parentage::Me) => true,
+                (Relation::Spouse, Parentage::Both | Parentage::Spouse) => true,
+                _ => false,
+            }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,6 +162,12 @@ pub struct NewPerson {
     pub archived: bool,
     #[serde(default)]
     pub death_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub parentage: Parentage,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub sibling_exempt: bool,
 }
 
 fn yes() -> bool {
@@ -661,6 +721,9 @@ mod tests {
             in_household,
             archived: false,
             death_date: None,
+            parentage: Default::default(),
+            disabled: false,
+            sibling_exempt: false,
         }
     }
 

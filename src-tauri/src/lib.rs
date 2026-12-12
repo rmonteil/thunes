@@ -959,6 +959,8 @@ pub fn run() {
             people::simulate_gift,
             people::life_insurance_report,
             people::succession_report,
+            people::transmission_overview,
+            people::set_couple_setup,
             people::save_life_contract,
             people::standard_clause,
             people::couple_union,

@@ -22,6 +22,9 @@ fn person(name: &str, relation: Relation, born: &str) -> NewPerson {
         in_household: true,
         archived: false,
         death_date: None,
+        parentage: Default::default(),
+        disabled: false,
+        sibling_exempt: false,
     }
 }
 

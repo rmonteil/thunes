@@ -35,7 +35,7 @@ const READS = new Set([
   "operations_overview", "operations_review", "passive_income", "payslip_queue", "pending_work", "person_photos", "per_verdict",
   "portfolio_allocation", "projection_context", "projects_overview", "reconcile_overview", "retirement_overview",
   "run_projections", "salary_overview", "simulate_gift", "standing_overview", "succession_report",
-  "transmission_report", "usages", "vault_status",
+  "transmission_overview", "transmission_report", "usages", "vault_status",
 ]);
 const inFlight = new Map<string, Promise<unknown>>();
 

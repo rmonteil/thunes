@@ -16,7 +16,8 @@
   import SavedBadge from "./SavedBadge.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
   import UnionNotice from "./UnionNotice.svelte";
-  import { nav, openPerson } from "./nav.svelte";
+  import { isCommunity } from "./union";
+  import { nav, openPerson, openTransmission } from "./nav.svelte";
   import { RIGHT_LABELS, ageOf, people, personById, personColor } from "./scope.svelte";
 
   let { accounts, refreshKey = 0 }: { accounts: Account[]; refreshKey?: number } = $props();
@@ -36,12 +37,6 @@
     estime: "versements inconnus",
   };
   const NUM = ["①", "②", "③", "④", "⑤"];
-  const UNION: Record<Union, string> = {
-    marie_communaute: "mariés (communauté)",
-    marie_separation: "mariés (séparation de biens)",
-    pacse: "pacsés",
-    concubin: "en concubinage",
-  };
   const UNWIND: Record<Unwind, string> = {
     premier_deces: "Au premier des deux décès",
     second_deces: "Au second décès (le survivant garde le contrat)",
@@ -380,8 +375,8 @@
     <h3 id="life-title">Assurance vie et PER : au décès</h3>
     <p class="muted small">
       Qui reçoit chaque contrat et ce qui serait prélevé si le décès survenait aujourd'hui.
-      {#if union && spouse}Couple : {UNION[union]} · <button class="link" onclick={editCouple}>Modifier</button>{/if}
     </p>
+    <button class="bridge" onclick={() => openTransmission("ensemble")}>Ce que chacun reçoit au total, héritage compris : Vue d'ensemble</button>
   </div>
 
   {#if error}<p class="error">{error}</p>{/if}
@@ -438,7 +433,6 @@
               <div class="muted small">
                 {est.age !== null ? `${est.age} ans` : "âge inconnu"}{est.seventy_on ? ` · 70 ans le ${date(est.seventy_on)}` : ""}
                 {#if est.contracts.length}· {est.contracts.length} contrat{est.contracts.length > 1 ? "s" : ""} versé{est.contracts.length > 1 ? "s" : ""}{/if}
-                {#if est.estate}· héritage hors assurance vie {money0(est.estate.value_cents)} <Help topic="life.estate" />{/if}
               </div>
             {/if}
           </div>
@@ -452,7 +446,7 @@
               {#each est.deferred as dc (dc.account_id)}
                 <li>
                   <b>{dc.name}</b> ({money0(dc.value_cents)}) continue pour {personById(dc.survivor_id)?.name ?? "le survivant"} :
-                  rien n'est versé ni taxé maintenant{union === "marie_communaute" ? " (la moitié compte dans le partage entre héritiers, sans droits)" : ""}.{#if target}{" "}Voir <a class="link" href="#{anchor(target)}">« Après les deux décès »</a>.{/if}
+                  rien n'est versé ni taxé maintenant{isCommunity(union) ? " (la moitié compte dans le partage entre héritiers, sans droits)" : ""}.{#if target}{" "}Voir <a class="link" href="#{anchor(target)}">« Après les deux décès »</a>.{/if}
                 </li>
               {/each}
             </ul>
@@ -616,10 +610,10 @@
       <summary>Comment c'est calculé</summary>
       <ul>
         <li><b>Avant 70 ans.</b> Capital issu des versements faits avant 70 ans, gains compris (art. 990 I du CGI) : 152&nbsp;500&nbsp;€ d'abattement par bénéficiaire, tous contrats de l'assuré confondus, puis 20 % jusqu'à 700&nbsp;000&nbsp;€ taxables et 31,25 % au-delà.</li>
-        <li><b>Après 70 ans et héritage.</b> Versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. L'héritage hors assurance vie (comptes et biens de l'assuré, usufruit exclu) passe d'abord : il consomme l'abattement de succession et place ces primes dans les tranches suivantes. Héritiers retenus : les enfants à parts égales et le conjoint marié pour un quart ; en communauté, les biens du couple comptent pour moitié. Non déduits : dettes, forfait obsèques de 1&nbsp;500&nbsp;€, abattement de 20 % sur la résidence principale.</li>
+        <li><b>Après 70 ans et héritage.</b> Versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. L'héritage hors assurance vie (comptes et biens de l'assuré, usufruit exclu) passe d'abord : il consomme l'abattement de succession et place ces primes dans les tranches suivantes. Héritiers retenus : ceux de la Vue d'ensemble, avec l'option du conjoint qui y est choisie (usufruit de tout par défaut) ; en communauté, les biens du couple comptent pour moitié.</li>
         <li><b>Qui est exonéré.</b> L'époux et le partenaire de PACS (art. 796-0 bis), mais pas le concubin ; le frère ou la sœur qui remplit les conditions de l'art. 796-0 ter ; les organismes listés à l'art. 795 (État, collectivités, associations et fondations reconnues d'utilité publique, fonds de dotation…), pas une simple association d'intérêt général. Bénéficiaire handicapé : 159&nbsp;325&nbsp;€ d'abattement en plus sur le 757 B. Clause démembrée : usufruit et nue-propriété taxés selon le barème de l'art. 669.</li>
         <li><b>Couples et contrats à deux.</b> Dénouement au premier décès, le capital est versé au décès de chacun ; au second décès, le contrat continue pour le survivant et n'est taxé qu'à son décès (le plus jeune est supposé survivre). Contrats non dénoués en communauté (ceux du conjoint, ou co-souscrits au second décès) : la moitié entre dans le partage civil (Praslicka) sans être taxée (réponse Ciot, 2016).</li>
-        <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Non pris en compte : représentation, enfants du conjoint, parents et frères et sœurs héritiers sans enfant. L'assureur et le notaire font foi.</li>
+        <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Petits-enfants venant à la place d'un enfant décédé, enfants d'une autre union, parents et frères et sœurs sans enfant : d'après les fiches de Mon foyer. L'assureur et le notaire font foi.</li>
       </ul>
       <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="inheritance_tax" /></p>
     </details>
@@ -671,7 +665,7 @@
             {#each Object.entries(UNWIND) as [k, l]}<option value={k}>{l}</option>{/each}
           </select>
         </label>
-        {#if union !== null && union !== "marie_communaute"}
+        {#if union !== null && !isCommunity(union)}
           <p class="warning small" role="alert">
             La co-souscription est en pratique réservée aux époux mariés sous le régime de la communauté. Vérifie ton contrat
             ou <button type="button" class="link" onclick={editCouple}>ta situation de couple</button>.

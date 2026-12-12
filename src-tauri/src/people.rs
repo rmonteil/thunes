@@ -58,8 +58,12 @@ pub struct TransmissionReport {
 pub fn transmission_report(state: State<'_, AppState>) -> Result<TransmissionReport> {
     state.with_reader(|s| {
         let donations = s.list_donations()?;
-        let allowances =
-            transmission::allowances(&donations, &s.list_persons()?, Local::now().date_naive());
+        let allowances = transmission::household_pairs(
+            &donations,
+            &s.list_persons()?,
+            s.couple_union()?,
+            Local::now().date_naive(),
+        );
         Ok(TransmissionReport {
             donations,
             allowances,
@@ -149,6 +153,28 @@ pub fn succession_report(
     state: State<'_, AppState>,
 ) -> Result<Vec<thunes_core::life_insurance::SuccessionEstimate>> {
     state.with_store(|s| s.succession_estimates(Local::now().date_naive(), &[]))
+}
+
+/// Each death of the couple, then both: estate, marriage contract, life insurance,
+/// lifetime gifts and duties for every person, with the spouse's options compared.
+#[tauri::command(async)]
+pub fn transmission_overview(
+    state: State<'_, AppState>,
+) -> Result<thunes_core::store::TransmissionOverview> {
+    state.with_reader(|s| s.transmission_overview(Local::now().date_naive()))
+}
+
+/// Gift to the last survivor or will, and the spouse's option to simulate.
+#[tauri::command(async)]
+pub fn set_couple_setup(
+    state: State<'_, AppState>,
+    provision: bool,
+    option: Option<thunes_core::succession::SpouseOption>,
+) -> Result<()> {
+    state.with_store(|s| {
+        s.set_couple_provision(provision)?;
+        s.set_spouse_option(option)
+    })
 }
 
 #[tauri::command(async)]

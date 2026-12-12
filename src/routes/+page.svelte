@@ -404,9 +404,9 @@
   // arriving via the menu (screen reader, keyboard). A link targeting a
   // field keeps control: it sets focus after this render.
   const TRANSMISSION_TABS: { tab: TransmissionTab; label: string }[] = [
-    { tab: "succession", label: "Succession" },
+    { tab: "ensemble", label: "Vue d'ensemble" },
     { tab: "donations", label: "Donations" },
-    { tab: "assurances", label: "Assurances vie" },
+    { tab: "assurances", label: "Assurances vie et PER" },
   ];
   let pageTitle: HTMLHeadingElement | undefined = $state();
   let lastPage = "";
@@ -550,7 +550,7 @@
           {:else if nav.transmissionTab === "donations"}
             <Lazy screen="people" accounts={allAccounts} onChanged={refresh} mode="donations" />
           {:else}
-            <Lazy screen="succession" refreshKey={dataVersion} />
+            <Lazy screen="estateOverview" refreshKey={dataVersion} />
           {/if}
         {:else if nav.familyTab === "dossier"}
           <Lazy screen="dossier" accounts={allAccounts} refreshKey={dataVersion} />

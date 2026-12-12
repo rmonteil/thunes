@@ -13,6 +13,7 @@
   import SavedBadge from "./SavedBadge.svelte";
   import UsagePicker from "./UsagePicker.svelte";
   import { USAGE_HELP } from "./help";
+  import { UNION_LABELS } from "./union";
   import { saveUsages, usages, uses, type Usage } from "./usages.svelte";
 
   let {
@@ -33,12 +34,6 @@
   let error = $state("");
   type Member = { name: string; relation: Relation; birth: string; couple: Union | null };
   let members = $state<Member[]>([]);
-  const UNIONS: Record<Union, string> = {
-    marie_communaute: "Mariés (sans contrat)",
-    marie_separation: "Mariés (séparation de biens)",
-    pacse: "Pacsés",
-    concubin: "En concubinage",
-  };
   let busy = $state(false);
   let picked = $state<Usage[]>([]);
   const STEPS = ["Toi", "Ce qui te concerne", "Ton foyer", "Ton patrimoine"];
@@ -191,7 +186,7 @@
           {#if m.relation === "conjoint"}
             <select class="input" bind:value={m.couple} aria-label="Situation du couple" title="Compte pour les donations et la succession">
               <option value={null}>Mariés, pacsés… ?</option>
-              {#each Object.entries(UNIONS) as [k, l]}<option value={k}>{l}</option>{/each}
+              {#each Object.entries(UNION_LABELS) as [k, l]}<option value={k}>{l}</option>{/each}
             </select>
           {/if}
           <button class="btn ghost tiny" aria-label="Retirer" onclick={() => members.splice(i, 1)}>✕</button>

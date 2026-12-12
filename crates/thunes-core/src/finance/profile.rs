@@ -230,6 +230,11 @@ pub struct AccountMeta {
     /// (0.03 = 3 %/year), when it is not regulated or set at opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interest_rate: Option<f64>,
+    /// Married without contract: the account or asset belongs to its owner alone
+    /// (held before the marriage, received by gift or inheritance), not to the
+    /// community. Used by the estate.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_property: bool,
 }
 
 /// Where monthly savings come from when computing the financial independence date.
