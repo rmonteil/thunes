@@ -301,7 +301,8 @@
   .tag.warn { background: color-mix(in srgb, var(--warn, #d97706) 15%, transparent); color: var(--warn, #b45309); }
   .tag.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
   .ops { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .ops li { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; column-gap: 8px; }
+  .ops li { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 8px; }
+  @media (max-width: 640px) { .ops li > :last-child { grid-column: 1 / -1; } }
   .linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   .linklike:hover { color: var(--link); text-decoration: underline; }
   .linklike.exc { color: var(--link); font-size: 12px; }

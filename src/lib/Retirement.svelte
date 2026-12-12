@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import DateField from "./DateField.svelte";
   // Objectifs › Ma retraite: the mandatory pension of each adult in the household.
   // What is already accrued (relevé de carrière / career statement, payslips), what will be, and the
@@ -424,7 +425,7 @@
           {#if d.record.incomes.length}
             <details>
               <summary class="small">Voir les années</summary>
-              <table class="years">
+              <table class="years" use:cardsPhone>
                 <thead><tr><th>Année</th><th class="right">Revenu</th><th class="right">Trimestres</th><th>Ligne lue</th></tr></thead>
                 <tbody>
                   {#each d.record.incomes as y}
@@ -659,4 +660,20 @@
   .ask { border: 1px solid var(--accent); }
   .pension-entry { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pension-entry .input { max-width: 140px; font-size: 20px; }
+  /* Phone: age, then pension on the first line; date, quarters and rate under it. */
+  @media (max-width: 640px) {
+    .claims thead { display: none; }
+    .claims, .claims tbody { display: block; }
+    .claims tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+    .claims tr.chosen { background: var(--surface-2); }
+    .claims tr.chosen td { background: none; }
+    .claims td { display: block; padding: 0; border: none; }
+    .claims td:nth-child(1) { order: 1; align-self: center; }
+    .claims td:nth-child(2) { order: 2; flex: 1 1 calc(100% - 140px); font-weight: 550; }
+    .claims td:nth-child(6) { order: 3; }
+    .claims td:nth-child(3), .claims td:nth-child(4), .claims td:nth-child(5) { order: 4; font-size: 12px; }
+    .claims td:nth-child(4) { color: var(--text-secondary); }
+    .claims td:nth-child(3) { margin-left: 26px; }
+    .claims td:nth-child(4)::after { content: " trimestres"; }
+  }
 </style>

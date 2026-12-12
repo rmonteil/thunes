@@ -3,6 +3,7 @@
   // savings on the right (engine `thunes_core::cash_flow`, same figures as the recap).
   // Clicking a flow opens the matching transactions; amounts go through money0
   // (masked in discreet mode), the "sur 100 €" sentence holds proportions only.
+  import { viewport } from "./viewport.svelte";
   import { api, errorMessage, type CashFlow, type CashFlowNode, type Scope } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
@@ -143,19 +144,21 @@
       series: [
         {
           type: "sankey",
-          left: 220,
-          right: 260,
+          // Phone: narrower margins, name and amount on two lines, long names cut.
+          left: viewport.phone ? 112 : 220,
+          right: viewport.phone ? 118 : 260,
           top: 34,
           bottom: 8,
           nodeWidth: 12,
-          nodeGap: 16,
+          nodeGap: viewport.phone ? 22 : 16,
           layoutIterations: 0,
           draggable: false,
           emphasis: { focus: "adjacency" },
           label: {
             color: text,
             fontSize: 12,
-            formatter: (p: { name: string }) => `{n|${nameOf(p.name)}}  {a|${money0(amountOf(p.name))}${share(amountOf(p.name))}}`,
+            formatter: (p: { name: string }) => `{n|${nameOf(p.name)}}${viewport.phone ? "\n" : "  "}{a|${money0(amountOf(p.name))}${share(amountOf(p.name))}}`,
+            ...(viewport.phone ? { width: 106, overflow: "truncate" } : {}),
             rich: { n: { color: text, fontSize: 12, lineHeight: 14 }, a: { color: muted, fontSize: 11, lineHeight: 14 } },
           },
           lineStyle: { color: "gradient", opacity: 0.35, curveness: 0.5 },
@@ -182,7 +185,8 @@
     else open(p.name);
   }
 
-  const height = $derived(`${Math.max(260, Math.min(460, 80 + (cf?.nodes.filter((n) => n.side === "out").length ?? 0) * 40))}px`);
+  // Phone: labels on two lines need more room between the nodes.
+  const height = $derived(`${Math.max(260, Math.min(viewport.phone ? 620 : 460, 80 + (cf?.nodes.filter((n) => n.side === "out").length ?? 0) * (viewport.phone ? 46 : 40)))}px`);
 </script>
 
 <section class="card">

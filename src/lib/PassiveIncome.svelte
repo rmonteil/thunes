@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   // Revenus et impôt › Revenus du patrimoine: livret interest (by fortnight), rents and
   // dividends. A single engine (thunes_core::passive); expenses and the
   // "possible" come from the indicators, as everywhere else.
@@ -219,7 +220,7 @@
           <h3>Intérêts des livrets <Help entry={PASSIVE_HELP.quinzaine} /></h3>
           <span class="muted small">ajoutés au livret le 31 décembre · prochaine quinzaine le {date(r.next_quinzaine)}</span>
         </div>
-        <table>
+        <table use:cardsPhone>
           <thead>
             <tr>
               <th>Livret</th>
@@ -296,7 +297,7 @@
         {:else}
           <div class="big"><b>{money0(r.rents.monthly_cents)}</b> <span class="muted">par mois</span></div>
           {#if r.rents.lines.length}
-            <table class="compact">
+            <table class="compact stack-phone">
               <tbody>
                 {#each r.rents.lines as l (l.label)}
                   <tr>
@@ -327,7 +328,7 @@
             <p class="muted small">Brut {money0(r.dividends.last_12m_gross_cents)}, dont {money0(r.dividends.last_12m_tax_cents)} de retenues et prélèvements.</p>
           {/if}
           {#if r.dividends.lines.length}
-            <table class="compact">
+            <table class="compact stack-phone">
               <tbody>
                 {#each r.dividends.lines.slice(0, 8) as l (l.label)}
                   <tr>

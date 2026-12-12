@@ -544,7 +544,7 @@
       </div>
     {:else}
       <div class="card">
-        <table>
+        <table class="holdings">
           <thead>
             <tr><th>Actif</th><th class="right">Quantité</th><th class="right">Cours</th><th class="right">Valeur</th><th>Où</th></tr>
           </thead>
@@ -967,5 +967,6 @@
   @media (max-width: 640px) {
     .filters { grid-template-columns: 1fr 1fr; }
     .row, .info-form { grid-template-columns: 1fr; }
+    .holdings th, .holdings td { padding-left: 3px; padding-right: 3px; font-size: 13px; }
   }
 </style>

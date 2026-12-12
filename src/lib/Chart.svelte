@@ -5,6 +5,7 @@
   import type { ECharts, EChartsCoreOption } from "echarts/core";
   import { loadEcharts } from "./echarts";
   import { discreet, discreetChartOption } from "./discreet.svelte";
+  import { viewport } from "./viewport.svelte";
 
   let {
     option,
@@ -25,7 +26,12 @@
   const withAria = (o: EChartsCoreOption): EChartsCoreOption => {
     const t = (o as { tooltip?: unknown }).tooltip;
     const tooltip = t && typeof t === "object" && !Array.isArray(t) ? { confine: true, ...t } : t;
-    return { aria: { enabled: true }, ...o, ...(tooltip !== undefined ? { tooltip } : {}) };
+    // Phone: a horizontal legend stays on one line (arrows to scroll it)
+    // instead of wrapping onto the plot below it.
+    const l = (o as { legend?: Record<string, unknown> }).legend;
+    const legend = viewport.phone && l && typeof l === "object" && !Array.isArray(l) && l.orient !== "vertical" && l.type === undefined
+      ? { ...l, type: "scroll" } : l;
+    return { aria: { enabled: true }, ...o, ...(tooltip !== undefined ? { tooltip } : {}), ...(legend !== undefined ? { legend } : {}) };
   };
 
   const prepared = (o: EChartsCoreOption) => (discreet.on ? (discreetChartOption(withAria(o)) as EChartsCoreOption) : withAria(o));

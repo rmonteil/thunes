@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import { withAmounts } from "./discreet.svelte";
   import { parseAmount } from "./format";
   import Seg from "./Seg.svelte";
@@ -306,7 +307,7 @@
         <Seg label="Répartition" options={MODES.map((m) => ({ value: m.key, label: m.label, title: m.help }))} value={draft.mode} onchange={setMode} />
         <p class="muted small help">{MODES.find((m) => m.key === draft!.mode)?.help}</p>
 
-        <table class="tbl">
+        <table class="tbl" use:cardsPhone>
           <thead>
             <tr>
               <th>Personne</th>
@@ -633,4 +634,8 @@
   .history tr.current { background: color-mix(in srgb, var(--accent) 8%, transparent); }
   .contribs { display: inline-flex; gap: 12px; flex-wrap: wrap; }
   .contrib { display: inline-flex; align-items: center; gap: 6px; }
+  @media (max-width: 640px) {
+    .sync-state { flex: 1 1 100%; order: 3; font-size: 12px; }
+    .history th, .history td { padding-left: 3px; padding-right: 3px; }
+  }
 </style>

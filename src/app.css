@@ -306,7 +306,7 @@ html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: di
 .backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer { max-width: calc(100vw - 16px) !important; max-height: 100dvh; overflow-y: auto; }
 
 @media (max-width: 640px) {
-  .card { padding: 14px; }
+  .card { padding: 12px; }
   /* Phone: windows open full screen, like native apps. */
   .backdrop, .veil, .drawer-veil { padding: 0 !important; align-items: stretch !important; }
   .backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer {
@@ -314,6 +314,24 @@ html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: di
   }
   .toast { left: 12px; right: 12px; bottom: 12px; }
   .tabs { overflow-x: auto; scrollbar-width: none; }
+  /* Headers and button rows: on a phone, what does not fit goes to the next line
+     instead of squeezing the text into a column one word wide. */
+  :is(.card-head, .head, .toolbar, .actions, .row-actions, .acts, .tools, .buttons) { flex-wrap: wrap; }
+  /* Small tables "label + figures": the label on its line, the figures under it. */
+  table.stack-phone, table.stack-phone > tbody { display: block; }
+  table.stack-phone tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  table.stack-phone tr:last-child { border-bottom: none; }
+  table.stack-phone td { display: block; padding: 0; border: none; }
+  table.stack-phone td:first-child { flex: 1 0 100%; }
+  /* Wide tables marked use:cardsPhone (cardsPhone.ts): one small card per row,
+     each figure under its column title. */
+  table.cards-phone > thead { display: none; }
+  table.cards-phone, table.cards-phone > tbody, table.cards-phone > tfoot { display: block; }
+  table.cards-phone tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  table.cards-phone tr:last-child { border-bottom: none; }
+  table.cards-phone td, table.cards-phone th { display: block; padding: 0 !important; border: none !important; text-align: left !important; white-space: normal !important; min-width: 0; }
+  table.cards-phone td:first-child, table.cards-phone th:first-child { grid-column: 1 / -1; font-weight: 600; }
+  table.cards-phone td[data-label]:not(:first-child):not([data-label=""])::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); }
   .tab { white-space: nowrap; }
 }
 

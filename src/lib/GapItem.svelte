@@ -64,5 +64,11 @@
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
   .dismissed b { color: var(--text-secondary); font-weight: 500; }
+  /* Phone: the buttons go under the text, which keeps the full width. */
+  @media (max-width: 640px) {
+    li { grid-template-columns: 12px minmax(0, 1fr); align-items: start; row-gap: 6px; }
+    .dot { margin-top: 5px; }
+    .acts { grid-column: 2; justify-content: flex-start; }
+  }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

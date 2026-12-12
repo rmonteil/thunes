@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import Help from "./Help.svelte";
   import SourceLink from "./SourceLink.svelte";
   // What complements the "Mes comptes" table without repeating it: the comparison and
@@ -97,7 +98,7 @@
   {#if ind.debt.loans.length}
     <div class="card">
       <h3>Crédits en cours</h3>
-      <table>
+      <table use:cardsPhone>
         <thead><tr><th>Bien</th><th class="right">Mensualité</th><th class="right">Restant dû</th><th class="right">Fin</th></tr></thead>
         <tbody>
           {#each ind.debt.loans as l}

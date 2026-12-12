@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import Autocomplete from "./Autocomplete.svelte";
   import DateField from "./DateField.svelte";
   import { backdrop } from "./backdrop";
@@ -733,7 +734,7 @@
     <section class="card">
       <h3>Année par année</h3>
       <div class="scroll">
-        <table>
+        <table use:cardsPhone>
           <thead>
             <tr>
               <th>Année</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Impôt prélevé</th><th class="num">Net versé</th>
