@@ -43,6 +43,8 @@ fn person(id: i64, relation: Relation, birth: Option<&str>) -> Person {
         parentage: Default::default(),
         disabled: false,
         sibling_exempt: false,
+        family_side: None,
+        parent_id: None,
     }
 }
 

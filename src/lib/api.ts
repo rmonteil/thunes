@@ -1614,7 +1614,13 @@ export interface Indicators {
 
 // ------------------------------------------------------------------ persons
 
-export type Relation = "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "petit_enfant" | "neveu_niece" | "autre";
+/** Relationship to "Moi" (every relationship is stated from "Moi"'s point of view). */
+export type Relation =
+  | "moi" | "conjoint" | "enfant" | "parent" | "frere_soeur" | "petit_enfant" | "neveu_niece"
+  | "grand_parent" | "arriere_petit_enfant" | "oncle_tante" | "cousin" | "petit_neveu" | "grand_oncle"
+  | "parent_eloigne" | "autre";
+/** Father's or mother's side of "Moi"'s family. */
+export type FamilySide = "paternel" | "maternel";
 export type Right = "pleine_propriete" | "usufruit" | "nue_propriete";
 
 /** A person's photo (avatar), as a `data:` URL. */
@@ -1639,6 +1645,10 @@ export interface Person {
   disabled: boolean;
   /** Sibling exempt from inheritance tax (single, widowed or divorced, over 50 or disabled, lived with the deceased 5 years). */
   sibling_exempt: boolean;
+  /** Father's or mother's side (parents, grandparents, uncles, cousins…). */
+  family_side: FamilySide | null;
+  /** "Child of": the tracked parent of a grandchild, nephew, cousin… (representation). */
+  parent_id: number | null;
 }
 export type Parentage = "commun" | "moi" | "conjoint";
 
@@ -1654,6 +1664,9 @@ export interface NewPerson {
   parentage?: Parentage;
   disabled?: boolean;
   sibling_exempt?: boolean;
+  /** Default: null. Always send them when updating, or they are reset. */
+  family_side?: FamilySide | null;
+  parent_id?: number | null;
 }
 
 export interface Owner {
@@ -1674,7 +1687,7 @@ export type DonationKind =
   | "don_familial_argent" | "don_logement" | "present_usage";
 export type Kinship =
   | "ligne_directe" | "petit_enfant" | "arriere_petit_enfant"
-  | "epoux" | "frere_soeur" | "neveu_niece" | "autre";
+  | "epoux" | "frere_soeur" | "neveu_niece" | "petit_neveu" | "parent_4e_degre" | "autre";
 
 export interface Donation {
   id: number;
@@ -2293,6 +2306,8 @@ export const api = {
   changePassword: (old: string, next: string) => invoke<void>("change_password", { old, new: next }),
   dashboard: (scope?: Scope) => invoke<Dashboard>("get_dashboard", { scope: scope ?? null }),
   listPersons: () => invoke<Person[]>("list_persons"),
+  /** Kinship of every pair of people, computed by the engine: [from, to, kinship]. */
+  personKinships: () => invoke<[number, number, Kinship][]>("person_kinships"),
   createPerson: (input: NewPerson) => invoke<Person>("create_person", { input }),
   updatePerson: (id: number, input: NewPerson) => invoke<Person>("update_person", { id, input }),
   deletePerson: (id: number) => invoke<void>("delete_person", { id }),

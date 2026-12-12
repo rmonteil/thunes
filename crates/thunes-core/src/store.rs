@@ -493,6 +493,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE freelance_activities ADD COLUMN siret TEXT NOT NULL DEFAULT '';
     ALTER TABLE freelance_activities ADD COLUMN acre INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+    -- 22: extended family. family_side: paternel | maternel (NULL = not said);
+    -- parent_id: the tracked parent of a grandchild, nephew, cousin… (representation).
+    ALTER TABLE persons ADD COLUMN family_side TEXT;
+    ALTER TABLE persons ADD COLUMN parent_id INTEGER REFERENCES persons(id) ON DELETE SET NULL;
+"#,
 ];
 
 pub struct Store {

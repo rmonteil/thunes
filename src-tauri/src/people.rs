@@ -19,6 +19,12 @@ pub fn list_persons(state: State<'_, AppState>) -> Result<Vec<Person>> {
     state.with_reader(|s| s.list_persons())
 }
 
+/// Kinship of every pair of people: `(from, to, kinship)`.
+#[tauri::command(async)]
+pub fn person_kinships(state: State<'_, AppState>) -> Result<Vec<(i64, i64, Kinship)>> {
+    state.with_reader(|s| Ok(transmission::kinship_matrix(&s.list_persons()?)))
+}
+
 #[tauri::command(async)]
 pub fn create_person(state: State<'_, AppState>, input: NewPerson) -> Result<Person> {
     state.with_store(|s| s.create_person(&input))

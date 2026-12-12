@@ -26,6 +26,10 @@ use crate::model::{Account, Category};
 /// 100 % en points de base.
 pub const FULL_SHARE: u32 = 10_000;
 
+/// A person's relationship to "Moi" (me). Every relationship is stated from "Moi"'s
+/// point of view; the kinship between any two people (donor and donee, deceased and
+/// heir) is deduced from it (see [`Relation::position`] and
+/// [`crate::transmission::kinship_of`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Relation {
@@ -45,11 +49,52 @@ pub enum Relation {
     /// Nephew or niece.
     #[serde(rename = "neveu_niece")]
     NephewNiece,
+    /// Grandparent.
+    #[serde(rename = "grand_parent")]
+    Grandparent,
+    /// Great-grandchild (€5,310 gift allowance).
+    #[serde(rename = "arriere_petit_enfant")]
+    GreatGrandchild,
+    /// Uncle or aunt (a parent's brother or sister).
+    #[serde(rename = "oncle_tante")]
+    UncleAunt,
+    /// First cousin (an uncle's or aunt's child): 4th degree.
+    #[serde(rename = "cousin")]
+    Cousin,
+    /// Grand-nephew or grand-niece (a nephew's or niece's child): 4th degree.
+    #[serde(rename = "petit_neveu")]
+    GrandNephew,
+    /// Great-uncle or great-aunt (a grandparent's brother or sister): 4th degree.
+    #[serde(rename = "grand_oncle")]
+    GreatUncle,
+    /// More distant relative (a cousin's child, second cousin…): 5th or 6th degree,
+    /// still an heir without a will, taxed like a stranger.
+    #[serde(rename = "parent_eloigne")]
+    DistantRelative,
+    /// No family tie (friend, godchild, partner's relative…).
     #[serde(rename = "autre")]
     Other,
 }
 
 impl Relation {
+    pub const ALL: [Self; 15] = [
+        Self::Me,
+        Self::Spouse,
+        Self::Child,
+        Self::Parent,
+        Self::Sibling,
+        Self::Grandchild,
+        Self::NephewNiece,
+        Self::Grandparent,
+        Self::GreatGrandchild,
+        Self::UncleAunt,
+        Self::Cousin,
+        Self::GrandNephew,
+        Self::GreatUncle,
+        Self::DistantRelative,
+        Self::Other,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Me => "moi",
@@ -59,20 +104,116 @@ impl Relation {
             Self::Sibling => "frere_soeur",
             Self::Grandchild => "petit_enfant",
             Self::NephewNiece => "neveu_niece",
+            Self::Grandparent => "grand_parent",
+            Self::GreatGrandchild => "arriere_petit_enfant",
+            Self::UncleAunt => "oncle_tante",
+            Self::Cousin => "cousin",
+            Self::GrandNephew => "petit_neveu",
+            Self::GreatUncle => "grand_oncle",
+            Self::DistantRelative => "parent_eloigne",
             Self::Other => "autre",
         }
     }
 
     pub fn parse(s: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|r| r.as_str() == s)
+            .unwrap_or(Self::Other)
+    }
+
+    /// Place in "Moi"'s family tree: `(up, down)` = go up `up` generations from
+    /// "Moi" to a common ancestor, then down `down` generations. A parent is (1, 0),
+    /// a nephew (1, 2), a cousin (2, 2). `None` for the spouse and strangers.
+    pub fn position(self) -> Option<(u8, u8)> {
+        Some(match self {
+            Self::Me => (0, 0),
+            Self::Child => (0, 1),
+            Self::Grandchild => (0, 2),
+            Self::GreatGrandchild => (0, 3),
+            Self::Parent => (1, 0),
+            Self::Sibling => (1, 1),
+            Self::NephewNiece => (1, 2),
+            Self::GrandNephew => (1, 3),
+            Self::Grandparent => (2, 0),
+            Self::UncleAunt => (2, 1),
+            Self::Cousin => (2, 2),
+            Self::DistantRelative => (2, 3),
+            Self::GreatUncle => (3, 1),
+            Self::Spouse | Self::Other => return None,
+        })
+    }
+
+    /// Relation of this person's parent, for the "child of" link (representation).
+    pub fn parent_relation(self) -> Option<Self> {
+        Some(match self {
+            Self::Grandchild => Self::Child,
+            Self::GreatGrandchild => Self::Grandchild,
+            Self::NephewNiece => Self::Sibling,
+            Self::GrandNephew => Self::NephewNiece,
+            Self::Cousin => Self::UncleAunt,
+            _ => return None,
+        })
+    }
+
+    /// Relatives on one side of the family (father's or mother's): the side matters
+    /// when the estate is split between both sides (art. 746 of the Civil Code).
+    pub fn has_side(self) -> bool {
+        matches!(
+            self,
+            Self::Parent
+                | Self::Grandparent
+                | Self::UncleAunt
+                | Self::Cousin
+                | Self::GreatUncle
+                | Self::DistantRelative
+        )
+    }
+}
+
+/// French label of a relation (dossier, error messages).
+pub fn relation_label(r: Relation) -> &'static str {
+    match r {
+        Relation::Me => "Moi",
+        Relation::Spouse => "Conjoint(e)",
+        Relation::Child => "Enfant",
+        Relation::Parent => "Parent",
+        Relation::Sibling => "Frère ou sœur",
+        Relation::Grandchild => "Petit-enfant",
+        Relation::NephewNiece => "Neveu ou nièce",
+        Relation::Grandparent => "Grand-parent",
+        Relation::GreatGrandchild => "Arrière-petit-enfant",
+        Relation::UncleAunt => "Oncle ou tante",
+        Relation::Cousin => "Cousin(e) germain(e)",
+        Relation::GrandNephew => "Petit-neveu ou petite-nièce",
+        Relation::GreatUncle => "Grand-oncle ou grand-tante",
+        Relation::DistantRelative => "Parent éloigné",
+        Relation::Other => "Autre",
+    }
+}
+
+/// The father's or the mother's side of "Moi"'s family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FamilySide {
+    #[serde(rename = "paternel")]
+    Paternal,
+    #[serde(rename = "maternel")]
+    Maternal,
+}
+
+impl FamilySide {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Paternal => "paternel",
+            Self::Maternal => "maternel",
+        }
+    }
+
+    pub fn parse(s: Option<&str>) -> Option<Self> {
         match s {
-            "moi" => Self::Me,
-            "conjoint" => Self::Spouse,
-            "enfant" => Self::Child,
-            "parent" => Self::Parent,
-            "frere_soeur" => Self::Sibling,
-            "petit_enfant" => Self::Grandchild,
-            "neveu_niece" => Self::NephewNiece,
-            _ => Self::Other,
+            Some("paternel") => Some(Self::Paternal),
+            Some("maternel") => Some(Self::Maternal),
+            _ => None,
         }
     }
 }
@@ -101,6 +242,13 @@ pub struct Person {
     /// Brother or sister meeting the art. 796-0 ter conditions (exempt on "Moi"'s death).
     #[serde(default)]
     pub sibling_exempt: bool,
+    /// Father's or mother's side, for parents, grandparents, uncles, cousins…
+    #[serde(default)]
+    pub family_side: Option<FamilySide>,
+    /// "Child of": the tracked parent of a grandchild, nephew, cousin… (whom they
+    /// represent if that parent died first).
+    #[serde(default)]
+    pub parent_id: Option<i64>,
 }
 
 /// Whose child a person with the "enfant" relation is.
@@ -168,6 +316,10 @@ pub struct NewPerson {
     pub disabled: bool,
     #[serde(default)]
     pub sibling_exempt: bool,
+    #[serde(default)]
+    pub family_side: Option<FamilySide>,
+    #[serde(default)]
+    pub parent_id: Option<i64>,
 }
 
 fn yes() -> bool {
@@ -724,6 +876,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         }
     }
 

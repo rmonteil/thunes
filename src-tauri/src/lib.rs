@@ -945,6 +945,7 @@ pub fn run() {
             gaps::data_gaps,
             gaps::dismiss_data_gap,
             people::list_persons,
+            people::person_kinships,
             people::create_person,
             people::update_person,
             people::delete_person,

@@ -12,7 +12,14 @@ use crate::people::{
 use crate::transmission::{self, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
 
 const PERSON_SELECT: &str =
-    "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt FROM persons";
+    "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, family_side, parent_id FROM persons";
+
+/// The family side is only kept for relatives who have one.
+fn family_side(new: &NewPerson) -> Option<&'static str> {
+    new.family_side
+        .filter(|_| new.relation.has_side())
+        .map(crate::people::FamilySide::as_str)
+}
 
 fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
     let relation: String = r.get(2)?;
@@ -32,6 +39,8 @@ fn person_from_row(r: &Row<'_>) -> rusqlite::Result<Person> {
         parentage: crate::people::Parentage::parse(r.get::<_, Option<String>>(8)?.as_deref()),
         disabled: r.get(9)?,
         sibling_exempt: r.get(10)?,
+        family_side: crate::people::FamilySide::parse(r.get::<_, Option<String>>(11)?.as_deref()),
+        parent_id: r.get(12)?,
     })
 }
 
@@ -143,8 +152,8 @@ impl Store {
             return Err(Error::Invalid("il ne peut y avoir qu'un « Moi »".into()));
         }
         self.conn.execute(
-            "INSERT INTO persons (name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, sort_order)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM persons))",
+            "INSERT INTO persons (name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, family_side, parent_id, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM persons))",
             params![
                 name,
                 new.relation.as_str(),
@@ -155,7 +164,9 @@ impl Store {
                 new.death_date.map(|d| d.to_string()),
                 new.parentage.as_str(),
                 new.disabled,
-                new.sibling_exempt
+                new.sibling_exempt,
+                family_side(new),
+                self.checked_parent(None, new)?
             ],
         )?;
         self.get_person(self.conn.last_insert_rowid())
@@ -172,7 +183,7 @@ impl Store {
         self.conn.execute(
             "UPDATE persons SET name = ?2, relation = ?3, birth_date = ?4, color = ?5,
                 in_household = ?6, archived = ?7, death_date = ?8, parentage = ?9, disabled = ?10,
-                sibling_exempt = ?11 WHERE id = ?1",
+                sibling_exempt = ?11, family_side = ?12, parent_id = ?13 WHERE id = ?1",
             params![
                 id,
                 name,
@@ -188,10 +199,32 @@ impl Store {
                 },
                 new.parentage.as_str(),
                 new.disabled,
-                new.sibling_exempt
+                new.sibling_exempt,
+                if is_me { None } else { family_side(new) },
+                if is_me { None } else { self.checked_parent(Some(id), new)? }
             ],
         )?;
         self.get_person(id)
+    }
+
+    /// The "child of" link, kept only when it points to a person whose relation can
+    /// be this person's parent (a nephew's parent is a brother or sister…).
+    fn checked_parent(&self, id: Option<i64>, new: &NewPerson) -> Result<Option<i64>> {
+        let (Some(pid), Some(expected)) = (new.parent_id, new.relation.parent_relation()) else {
+            return Ok(None);
+        };
+        if Some(pid) == id {
+            return Ok(None);
+        }
+        let parent = self.get_person(pid)?;
+        if parent.relation != expected {
+            return Err(Error::Invalid(format!(
+                "« {} » ne peut pas être le parent de cette personne : choisis un(e) {}",
+                parent.name,
+                crate::people::relation_label(expected).to_lowercase()
+            )));
+        }
+        Ok(Some(pid))
     }
 
     /// Deletes a person who no longer holds anything.
@@ -548,7 +581,45 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         }
+    }
+
+    #[test]
+    fn extended_family_side_and_parent_link() {
+        let s = Store::in_memory().unwrap();
+        let sister = s.create_person(&np("Lise", Relation::Sibling)).unwrap();
+        let nephew = s
+            .create_person(&NewPerson {
+                parent_id: Some(sister.id),
+                family_side: Some(crate::people::FamilySide::Maternal), // meaningless here
+                ..np("Tom", Relation::NephewNiece)
+            })
+            .unwrap();
+        assert_eq!(nephew.parent_id, Some(sister.id));
+        assert_eq!(nephew.family_side, None);
+        let gran = s
+            .create_person(&NewPerson {
+                family_side: Some(crate::people::FamilySide::Paternal),
+                ..np("Mamie", Relation::Grandparent)
+            })
+            .unwrap();
+        assert_eq!(gran.family_side, Some(crate::people::FamilySide::Paternal));
+        // a cousin's parent must be an uncle or aunt
+        let err = s
+            .create_person(&NewPerson {
+                parent_id: Some(sister.id),
+                ..np("Léo", Relation::Cousin)
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("oncle ou tante"));
+        // the link goes away with the parent
+        s.delete_person(sister.id).unwrap();
+        assert_eq!(s.get_person(nephew.id).unwrap().parent_id, None);
+        let kin = transmission::kinship_matrix(&s.list_persons().unwrap());
+        let me = s.me().unwrap();
+        assert!(kin.contains(&(gran.id, me, Kinship::Grandchild)));
     }
 
     #[test]

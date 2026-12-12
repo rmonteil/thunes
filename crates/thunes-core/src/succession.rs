@@ -12,15 +12,27 @@
 //!   in full ownership + 3/4 in usufruct, or the usufruct of everything; without
 //!   children, the whole estate.
 //!
-//! Simplifications, said in the interface: children are assumed common to the couple,
-//! no representation (grandchildren of a predeceased child), no right of return of
-//! the parents, the PACS or cohabiting partner's will gives them the disposable quota.
+//! - F2529 (16/06/2026): four orders of heirs, each excluding the next: descendants;
+//!   parents with brothers and sisters and their descendants; other ascendants;
+//!   ordinary collaterals (uncles, aunts, cousins). Without parents, siblings or their
+//!   descendants, the estate is split in two halves, the father's side and the
+//!   mother's side, and in each side the closest generation inherits (ascendants
+//!   before collaterals). Collaterals beyond the 6th degree do not inherit (art. 745
+//!   of the Civil Code).
+//! - Representation (art. 751 to 755): the descendants of a child, or of a brother or
+//!   sister, who died first take their part, shared per branch.
+//!
+//! Simplifications, said in the interface: no right of return of the parents, the
+//! PACS or cohabiting partner's will gives them the disposable quota, a relative
+//! whose side is not said is put on the side that has nobody else; when Thunes cannot
+//! tell who takes a part (the other side of the family is not tracked), the estate
+//! is marked incomplete.
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::life_insurance::Union;
-use crate::people::{Parentage, Person, Relation, usufruct_rate};
+use crate::people::{FamilySide, Parentage, Person, Relation, usufruct_rate};
 
 /// What the surviving spouse takes in the estate of the first to die.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -91,9 +103,12 @@ pub struct HeirShare {
     /// Taxable value as a fraction of the estate: usufruct and bare ownership valued
     /// with the art. 669 scale at the spouse's age.
     pub value: f64,
-    /// Grandchild inheriting in place of a predeceased child (representation): that
-    /// child's id and the number of grandchildren sharing their part (and allowance).
+    /// Grandchild (or nephew…) inheriting in place of a predeceased child (or brother
+    /// or sister): that person's id and the number of people sharing their part.
     pub represents: Option<(i64, u32)>,
+    /// Fraction of the represented person's part (and allowance) this heir takes.
+    #[serde(default)]
+    pub represents_share: f64,
 }
 
 /// The legal devolution of one person's estate.
@@ -163,37 +178,18 @@ pub fn devolution(
         .into_iter()
         .filter(|k| k.is_child_of(deceased))
         .collect();
-    // Representation: the deceased's predeceased children are represented by the
-    // grandchildren (shared equally between those children when there are several:
-    // Thunes does not know whose children they are).
-    let dead_kids: Vec<&Person> = persons
-        .iter()
-        .filter(|p| {
-            p.relation == Relation::Child
-                && !p.archived
-                && !p.alive_at(date)
-                && p.is_child_of(deceased)
-        })
-        .collect();
-    let grandkids = with(Relation::Grandchild);
-    let strands: Vec<(i64, Vec<&Person>)> = if grandkids.is_empty() {
-        vec![]
-    } else {
-        dead_kids
+    // Representation: the deceased's predeceased children are represented by their
+    // descendants ("child of" links; grandchildren without a link are shared out
+    // between the predeceased children that have none).
+    let dead = |r: Relation, keep: &dyn Fn(&Person) -> bool| -> Vec<&Person> {
+        persons
             .iter()
-            .enumerate()
-            .map(|(i, d)| {
-                let mine = grandkids
-                    .iter()
-                    .enumerate()
-                    .filter(|(j, _)| j % dead_kids.len() == i)
-                    .map(|(_, g)| *g)
-                    .collect();
-                (d.id, mine)
-            })
-            .filter(|(_, g): &(i64, Vec<&Person>)| !g.is_empty())
+            .filter(|p| p.relation == r && !p.archived && !p.alive_at(date) && p.id != deceased.id)
+            .filter(|p| keep(p))
             .collect()
     };
+    let dead_kids = dead(Relation::Child, &|p| p.is_child_of(deceased));
+    let strands = represented(&dead_kids, &with(Relation::Grandchild), persons, date);
     let partner_relation = if deceased.relation == Relation::Me {
         Relation::Spouse
     } else {
@@ -221,6 +217,7 @@ pub fn devolution(
         bare: 0.0,
         value: full,
         represents: None,
+        represents_share: 0.0,
     };
 
     let branches = kids.len() + strands.len();
@@ -237,16 +234,17 @@ pub fn devolution(
                 bare,
                 value: full + bare * (1.0 - u),
                 represents: None,
+                represents_share: 0.0,
             }));
-            for (child, gks) in &strands {
-                let m = gks.len() as f64;
-                out.heirs.extend(gks.iter().map(|g| HeirShare {
+            for (child, reps) in &strands {
+                out.heirs.extend(reps.iter().map(|(g, f)| HeirShare {
                     person_id: g.id,
-                    full: full / m,
+                    full: full * f,
                     usufruct: 0.0,
-                    bare: bare / m,
-                    value: (full + bare * (1.0 - u)) / m,
-                    represents: Some((*child, gks.len() as u32)),
+                    bare: bare * f,
+                    value: (full + bare * (1.0 - u)) * f,
+                    represents: Some((*child, reps.len() as u32)),
+                    represents_share: *f,
                 }));
             }
         };
@@ -288,6 +286,7 @@ pub fn devolution(
                 bare: 0.0,
                 value: full + usufruct * u,
                 represents: None,
+                represents_share: 0.0,
             });
             children(&mut out, (1.0 - full - usufruct).max(0.0) / n, usufruct / n, u);
         } else {
@@ -319,7 +318,8 @@ pub fn devolution(
                 .extend(parents.iter().take(2).map(|q| share(q.id, each)));
         }
         // Parents untracked: they may still be alive (the spouse's share is then lower).
-        out.complete = deceased.relation == Relation::Me && p == 2 || setup.provision;
+        let known = p + dead(Relation::Parent, &|_| true).len();
+        out.complete = deceased.relation == Relation::Me && known >= 2 || setup.provision;
         return out;
     }
     if let Some(pt) = partner.filter(|_| setup.provision) {
@@ -328,24 +328,192 @@ pub fn devolution(
         out.complete = true;
         return out;
     }
-    match (p, siblings.len()) {
-        (0, 0) => {}
-        (_, 0) => {
-            let each = 1.0 / p as f64;
-            out.heirs
-                .extend(parents.iter().take(2).map(|q| share(q.id, each)));
-            out.complete = p == 2;
+    // Second order: parents, brothers and sisters, and the descendants of a brother
+    // or sister who died first (nephews, grand-nephews…).
+    let dead_siblings = if deceased.relation == Relation::Me {
+        dead(Relation::Sibling, &|_| true)
+    } else {
+        vec![]
+    };
+    let nephews = if deceased.relation == Relation::Me {
+        with(Relation::NephewNiece)
+    } else {
+        vec![]
+    };
+    let sibling_strands = represented(&dead_siblings, &nephews, persons, date);
+    let branches = siblings.len() + sibling_strands.len();
+    let push_strands = |out: &mut Devolution, each: f64| {
+        for (sib, reps) in &sibling_strands {
+            out.heirs.extend(reps.iter().map(|(n, f)| HeirShare {
+                represents: Some((*sib, reps.len() as u32)),
+                represents_share: *f,
+                ..share(n.id, each * f)
+            }));
         }
-        (_, s) => {
-            let parents_part = 0.25 * p as f64;
-            out.heirs
-                .extend(parents.iter().take(2).map(|q| share(q.id, 0.25)));
-            let each = (1.0 - parents_part) / s as f64;
-            out.heirs.extend(siblings.iter().map(|q| share(q.id, each)));
-            out.complete = true;
+    };
+    if branches > 0 {
+        let parents_part = 0.25 * p as f64;
+        out.heirs
+            .extend(parents.iter().take(2).map(|q| share(q.id, 0.25)));
+        let each = (1.0 - parents_part) / branches as f64;
+        out.heirs.extend(siblings.iter().map(|q| share(q.id, each)));
+        push_strands(&mut out, each);
+        out.complete = true;
+        return out;
+    }
+    if p == 2 {
+        out.heirs
+            .extend(parents.iter().take(2).map(|q| share(q.id, 0.5)));
+        out.complete = true;
+        return out;
+    }
+    if deceased.relation != Relation::Me {
+        return out;
+    }
+    // Third and fourth orders, split between the father's and the mother's sides.
+    let far: Vec<&Person> = persons
+        .iter()
+        .filter(alive)
+        .filter(|q| far_rank(q.relation).is_some())
+        .collect();
+    if let Some(parent) = parents.first() {
+        // One parent: half for them, half for the other side (art. 738-1 and 746).
+        out.heirs.push(share(parent.id, 0.5));
+        let other: Vec<&Person> = far
+            .iter()
+            .copied()
+            .filter(|q| parent.family_side.is_none() || q.family_side != parent.family_side)
+            .collect();
+        let found = closest(&other);
+        for q in &found {
+            out.heirs.push(share(q.id, 0.5 / found.len() as f64));
+        }
+        out.complete = !found.is_empty();
+        return out;
+    }
+    let side = |s: Option<FamilySide>| -> Vec<&Person> {
+        far.iter().copied().filter(|q| q.family_side == s).collect()
+    };
+    let (mut pat, mut mat, unknown) = (
+        side(Some(FamilySide::Paternal)),
+        side(Some(FamilySide::Maternal)),
+        side(None),
+    );
+    match (pat.is_empty(), mat.is_empty()) {
+        (true, true) => {
+            // sides not said: the closest relatives take everything (unsure)
+            let found = closest(&unknown);
+            for q in &found {
+                out.heirs.push(share(q.id, 1.0 / found.len() as f64));
+            }
+            out.complete = false;
+            return out;
+        }
+        (true, false) => pat = unknown,
+        (false, true) => mat = unknown,
+        (false, false) => {}
+    }
+    let mut complete = true;
+    for group in [pat, mat] {
+        let found = closest(&group);
+        complete &= !found.is_empty();
+        for q in &found {
+            out.heirs.push(share(q.id, 0.5 / found.len() as f64));
         }
     }
+    out.complete = complete;
     out
+}
+
+/// Rank of a third- or fourth-order heir in one side of the family: ascendants
+/// first, then collaterals by degree (up to the 6th). `None`: not such an heir.
+fn far_rank(r: Relation) -> Option<u8> {
+    match r {
+        Relation::Grandparent => Some(0),
+        Relation::UncleAunt => Some(3),
+        Relation::Cousin | Relation::GreatUncle => Some(4),
+        Relation::DistantRelative => Some(5),
+        _ => None,
+    }
+}
+
+/// The closest relatives of a group (same rank), who share its part equally.
+fn closest<'a>(group: &[&'a Person]) -> Vec<&'a Person> {
+    let Some(best) = group.iter().filter_map(|q| far_rank(q.relation)).min() else {
+        return vec![];
+    };
+    group
+        .iter()
+        .copied()
+        .filter(|q| far_rank(q.relation) == Some(best))
+        .collect()
+}
+
+/// Representation: for each predeceased `head` (child, brother or sister), the living
+/// descendants who take their part, with the fraction of it each one takes (equal
+/// per branch, a predeceased descendant being represented in turn). Descendants are
+/// found through the "child of" links; `unlinked` people (grandchildren or nephews
+/// without one) are shared out between the heads that have no linked descendant.
+/// Heads with nobody to represent them are left out (their part goes to the others).
+fn represented<'a>(
+    heads: &[&'a Person],
+    unlinked: &[&'a Person],
+    persons: &'a [Person],
+    date: NaiveDate,
+) -> Vec<(i64, Vec<(&'a Person, f64)>)> {
+    let mut out: Vec<(i64, Vec<(&Person, f64)>)> = heads
+        .iter()
+        .map(|h| (h.id, descendants_of(h, persons, date, 0)))
+        .collect();
+    let pool: Vec<&Person> = unlinked
+        .iter()
+        .copied()
+        .filter(|p| p.parent_id.is_none())
+        .collect();
+    let empty: Vec<usize> = (0..out.len()).filter(|&i| out[i].1.is_empty()).collect();
+    if !pool.is_empty() && !empty.is_empty() {
+        for (j, g) in pool.iter().enumerate() {
+            out[empty[j % empty.len()]].1.push((g, 0.0));
+        }
+        for &i in &empty {
+            let n = out[i].1.len() as f64;
+            for r in &mut out[i].1 {
+                r.1 = 1.0 / n;
+            }
+        }
+    }
+    out.retain(|(_, reps)| !reps.is_empty());
+    out
+}
+
+/// Living descendants of `head` through the "child of" links, with their fraction of
+/// `head`'s part.
+fn descendants_of<'a>(
+    head: &Person,
+    persons: &'a [Person],
+    date: NaiveDate,
+    depth: u8,
+) -> Vec<(&'a Person, f64)> {
+    if depth > 4 {
+        return vec![];
+    }
+    let branches: Vec<Vec<(&Person, f64)>> = persons
+        .iter()
+        .filter(|c| c.parent_id == Some(head.id) && !c.archived && c.id != head.id)
+        .map(|c| {
+            if c.alive_at(date) {
+                vec![(c, 1.0)]
+            } else {
+                descendants_of(c, persons, date, depth + 1)
+            }
+        })
+        .filter(|b| !b.is_empty())
+        .collect();
+    let n = branches.len() as f64;
+    branches
+        .into_iter()
+        .flat_map(|b| b.into_iter().map(move |(p, f)| (p, f / n)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -365,6 +533,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         }
     }
 
@@ -523,5 +693,84 @@ mod tests {
         let theirs = devolution(&p[1], &p, &setup(Union::MarriedCommunity, false, None), d());
         assert_eq!(theirs.heirs[0].full, 1.0);
         assert!(!theirs.complete);
+    }
+
+    #[test]
+    fn nephews_represent_a_predeceased_sibling() {
+        let mut p = vec![
+            person(1, Relation::Me, "1960-01-01"),
+            person(5, Relation::Parent, "1935-01-01"),
+            person(7, Relation::Sibling, "1962-01-01"),
+            person(8, Relation::Sibling, "1964-01-01"),
+            person(9, Relation::NephewNiece, "1990-01-01"),
+            person(10, Relation::NephewNiece, "1992-01-01"),
+            person(11, Relation::NephewNiece, "1994-01-01"),
+        ];
+        p[3].death_date = Some(NaiveDate::from_ymd_opt(2022, 1, 1).unwrap());
+        p[4].parent_id = Some(8);
+        p[5].parent_id = Some(8);
+        p[6].parent_id = Some(7); // the living sibling's child: does not inherit
+        let dv = devolution(&p[0], &p, &CoupleSetup::default(), d());
+        let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
+        assert_eq!(full(5), Some(0.25));
+        assert_eq!(full(7), Some(0.375));
+        assert_eq!(full(9), Some(0.1875));
+        assert_eq!(full(11), None);
+        let n = dv.heirs.iter().find(|h| h.person_id == 9).unwrap();
+        assert_eq!(n.represents, Some((8, 2)));
+        assert!((n.represents_share - 0.5).abs() < 1e-9);
+        assert!(dv.complete);
+    }
+
+    #[test]
+    fn far_relatives_split_between_both_sides() {
+        let mut p = vec![
+            person(1, Relation::Me, "1960-01-01"),
+            person(20, Relation::Grandparent, "1930-01-01"),
+            person(21, Relation::UncleAunt, "1955-01-01"),
+            person(22, Relation::Cousin, "1985-01-01"),
+            person(23, Relation::Cousin, "1987-01-01"),
+        ];
+        p[1].family_side = Some(FamilySide::Paternal);
+        p[2].family_side = Some(FamilySide::Paternal); // excluded by the grandparent
+        p[3].family_side = Some(FamilySide::Maternal);
+        p[4].family_side = Some(FamilySide::Maternal);
+        let dv = devolution(&p[0], &p, &CoupleSetup::default(), d());
+        let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
+        assert_eq!(full(20), Some(0.5));
+        assert_eq!(full(21), None);
+        assert_eq!(full(22), Some(0.25));
+        assert!(dv.complete);
+        // one parent alive: half for them, half for the other side
+        let mut q = p.clone();
+        let mut dad = person(5, Relation::Parent, "1932-01-01");
+        dad.family_side = Some(FamilySide::Paternal);
+        q.push(dad);
+        let dv = devolution(&q[0], &q, &CoupleSetup::default(), d());
+        let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
+        assert_eq!(full(5), Some(0.5));
+        assert_eq!(full(20), None);
+        assert_eq!(full(22), Some(0.25));
+        // sides not said: the closest take all, flagged as unsure
+        for x in &mut p {
+            x.family_side = None;
+        }
+        let dv = devolution(&p[0], &p, &CoupleSetup::default(), d());
+        assert_eq!(dv.heirs.len(), 1);
+        assert_eq!(dv.heirs[0].full, 1.0);
+        assert!(!dv.complete);
+    }
+
+    #[test]
+    fn married_without_children_excludes_far_relatives() {
+        let p = vec![
+            person(1, Relation::Me, "1960-01-01"),
+            person(2, Relation::Spouse, "1961-01-01"),
+            person(20, Relation::Grandparent, "1930-01-01"),
+            person(7, Relation::Sibling, "1962-01-01"),
+        ];
+        let dv = devolution(&p[0], &p, &setup(Union::MarriedCommunity, false, None), d());
+        assert_eq!(dv.heirs.len(), 1);
+        assert_eq!(dv.heirs[0].full, 1.0);
     }
 }

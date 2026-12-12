@@ -155,6 +155,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         parentage: Default::default(),
         disabled: false,
         sibling_exempt: false,
+        family_side: None,
+        parent_id: None,
     };
     let me = s.me()?;
     s.update_person(me, &person("Robin", Relation::Me, "1988-09-21"))?;
@@ -419,9 +421,17 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     let father = s
         .create_person(&NewPerson {
             in_household: false,
+            family_side: Some(crate::people::FamilySide::Paternal),
             ..person("Papa", Relation::Parent, "1958-03-10")
         })?
         .id;
+    // A grandmother on the mother's side: her gifts to Robin have the grandchild's
+    // €31,865 allowance.
+    s.create_person(&NewPerson {
+        in_household: false,
+        family_side: Some(crate::people::FamilySide::Maternal),
+        ..person("Mamie Jeanne", Relation::Grandparent, "1936-05-02")
+    })?;
     let hugo = s
         .create_person(&NewPerson {
             in_household: false,

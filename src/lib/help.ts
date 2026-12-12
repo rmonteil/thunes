@@ -727,7 +727,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
     text: "Toutes les donations enregistrées de la personne décédée vers ce proche. Celles de moins de 15 ans ont entamé son abattement : il paie donc plus de droits à la succession.",
   },
   inheritance: {
-    source: ["heirs_with_children", "heirs_without_children"],
+    source: ["heirs_with_children", "heirs_without_children", "heirs_orders"],
     title: "Héritage",
     text: "Sa part des comptes et biens hors assurance vie, à leur valeur pour les droits : un usufruit ou une nue-propriété est compté selon l'âge du conjoint (barème fiscal).",
   },
@@ -762,7 +762,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   limits: {
     title: "Ce que Thunes ne calcule pas",
-    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, le rappel fiscal des donations dans le partage civil, les legs particuliers d'un testament et les dettes autres que les crédits. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, le rappel fiscal des donations dans le partage civil, les legs particuliers d'un testament, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",
@@ -1253,6 +1253,26 @@ export const PEOPLE_HELP = {
     source: "inheritance_tax",
     title: "Frère ou sœur exonéré",
     text: "Pas de droits sur l'héritage de son frère ou de sa sœur s'il réunit les trois conditions au décès : célibataire, veuf, divorcé ou séparé ; plus de 50 ans ou une infirmité qui l'empêche de travailler ; domicilié avec le défunt pendant les 5 ans avant le décès.",
+  },
+  relation: {
+    source: ["gift_tax", "inheritance_allowances", "heirs_orders"],
+    title: "Le lien de parenté",
+    text: "Toujours vu de toi : la mère de ton père est ta grand-mère, le fils de ta sœur ton neveu. Thunes en déduit le lien entre deux proches (ta grand-mère et ton frère : grand-parent et petit-enfant) et donc les abattements et le barème : 100 000 € en ligne directe, 31 865 € pour un petit-enfant (donation), 15 932 € entre frères et sœurs, 7 967 € pour un neveu, rien jusqu'au 4e degré (55 %) et au-delà ou sans lien (60 %). Sur un héritage, faute d'autre abattement, 1 594 €.",
+    example: "Ta grand-mère qui te donne 40 000 € : 31 865 € sans droits, 8 135 € taxés à 5 % et 10 %. Ton oncle qui te lègue 40 000 € : 1 594 € d'abattement, le reste à 55 %.",
+    where: "La famille de ton conjoint n'a pas de lien de parenté avec toi : choisis « Sans lien de parenté ».",
+  },
+  family_side: {
+    source: "heirs_orders",
+    title: "Côté de ton père ou de ta mère",
+    text: "Sans enfant, sans parents ni frères et sœurs (ni neveux), ton héritage est coupé en deux : une moitié pour la famille de ton père, une moitié pour celle de ta mère. Dans chaque moitié, les grands-parents passent avant les oncles et tantes, qui passent avant les cousins. Avec un seul parent en vie et sans frère ni sœur, il reçoit la moitié, l'autre va à la famille de l'autre côté.",
+    example: "Ta grand-mère maternelle et deux cousins côté paternel : elle reçoit 1/2, chaque cousin 1/4.",
+  },
+  parent_of: {
+    source: ["heirs_orders", "inheritance_allowances"],
+    title: "Enfant de qui",
+    text: "Quand un enfant, un frère ou une sœur meurt avant toi, ses propres enfants héritent à sa place et se partagent sa part (la représentation). Ils prennent aussi son abattement et son barème : un neveu qui remplace ta sœur décédée a sa part des 15 932 € et paie 35 à 45 %, pas 55 %. Pour le don d'argent de 31 865 € à un petit-neveu, son parent doit être décédé.",
+    example: "Ta sœur décédée avait deux enfants : chacun reçoit la moitié de sa part et 7 966 € d'abattement.",
+    where: "Ajoute aussi la personne décédée, avec sa date de décès, pour que Thunes sache qui remplacer.",
   },
   household: {
     title: "Ton foyer",

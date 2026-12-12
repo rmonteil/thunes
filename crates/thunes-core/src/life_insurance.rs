@@ -450,16 +450,19 @@ pub fn succession_duties(
                 .as_ref()
                 .and_then(|d| d.heirs.iter().find(|h| h.person_id == *id));
             let represents = rights.and_then(|r| r.represents);
-            // a grandchild representing their parent: direct line, the parent's
-            // allowance shared among the grandchildren (art. 779 I)
-            let kinship = if represents.is_some() {
-                Kinship::DirectLine
-            } else {
-                effective_kinship(kinship_between(deceased, p), union)
+            // an heir representing a parent who died first (grandchild, nephew…) is
+            // taxed with that parent's kinship, and shares that parent's allowance
+            // with the others representing them (art. 779; service-public F14198)
+            let head = represents.and_then(|(h, _)| persons.iter().find(|q| q.id == h));
+            let kinship = match head {
+                Some(h) => kinship_between(deceased, h),
+                None if represents.is_some() => Kinship::DirectLine,
+                None => effective_kinship(kinship_between(deceased, p), union),
             };
             // spouse or PACS partner; brother or sister meeting art. 796-0 ter
             let exempt = kinship == Kinship::Spouse
-                || (kinship == Kinship::Sibling
+                || (represents.is_none()
+                    && kinship == Kinship::Sibling
                     && p.sibling_exempt
                     && deceased.relation == Relation::Me);
             let pair: Vec<&Donation> = donations
@@ -467,9 +470,12 @@ pub fn succession_duties(
                 .filter(|d| d.donor_id == deceased.id && d.donee_id == *id)
                 .collect();
             let recalled = recall(&pair, persons, date).taxable;
-            let allowance = represents.map_or(succession_allowance(kinship), |(_, n)| {
-                succession_allowance(kinship) / Cents::from(n.max(1))
-            }) + if p.disabled { DISABLED_ALLOWANCE } else { 0 };
+            let base = match (represents, rights.map_or(0.0, |r| r.represents_share)) {
+                (None, _) => succession_allowance(kinship),
+                (Some(_), f) if f > 0.0 => (succession_allowance(kinship) as f64 * f).round() as Cents,
+                (Some((_, n)), _) => succession_allowance(kinship) / Cents::from(n.max(1)),
+            };
+            let allowance = heir_allowance(base, p.disabled);
             let duties = if exempt {
                 0
             } else {
@@ -548,9 +554,23 @@ pub fn succession_allowance(k: Kinship) -> Cents {
         Kinship::Sibling => 15_932_00,
         Kinship::NephewNiece => 7_967_00,
         Kinship::Spouse => 0,
-        Kinship::Grandchild | Kinship::GreatGrandchild | Kinship::Other => {
-            DEFAULT_SUCCESSION_ALLOWANCE
-        }
+        Kinship::Grandchild
+        | Kinship::GreatGrandchild
+        | Kinship::GrandNephew
+        | Kinship::FourthDegree
+        | Kinship::Other => DEFAULT_SUCCESSION_ALLOWANCE,
+    }
+}
+
+/// Inheritance allowance of an heir, with the disabled person's €159,325 (art. 779 II)
+/// on top of the kinship allowance; the €1,594 of art. 788 IV only applies when no
+/// other allowance does, so a disabled heir has the €159,325 alone (service-public
+/// F14198).
+pub fn heir_allowance(kinship_allowance: Cents, disabled: bool) -> Cents {
+    match (disabled, kinship_allowance == DEFAULT_SUCCESSION_ALLOWANCE) {
+        (false, _) => kinship_allowance,
+        (true, true) => DISABLED_ALLOWANCE,
+        (true, false) => kinship_allowance + DISABLED_ALLOWANCE,
     }
 }
 
@@ -1251,8 +1271,8 @@ fn estimate_event(
                                 recall(&pair, persons, date).taxable
                             })
                             .unwrap_or(0);
-                        let allowance = succession_allowance(a.kinship)
-                            + if a.disabled { DISABLED_ALLOWANCE } else { 0 };
+                        let allowance =
+                            heir_allowance(succession_allowance(a.kinship), a.disabled);
                         // the estate outside life insurance comes first: it uses up the allowance
                         // and pushes 757 B into the next brackets of the scale
                         let before_757 = recalled + estate_share;
@@ -1511,6 +1531,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         }
     }
 
@@ -2062,5 +2084,45 @@ mod tests {
         let base = 500_000_00 - 17_200_00;
         assert_eq!(est.duties_cents, duties_990i(base - 152_500_00));
         assert_eq!(est.net_cents, base - est.duties_cents);
+    }
+
+    #[test]
+    fn nephew_representing_a_sibling_is_taxed_as_a_sibling() {
+        let mut p = vec![
+            person(1, Relation::Me, "1960-01-01"),
+            person(7, Relation::Sibling, "1962-01-01"),
+            person(9, Relation::NephewNiece, "1990-01-01"),
+            person(10, Relation::NephewNiece, "1992-01-01"),
+            person(20, Relation::Cousin, "1980-01-01"),
+        ];
+        p[1].death_date = Some(d("2020-01-01"));
+        p[2].parent_id = Some(7);
+        p[3].parent_id = Some(7);
+        let date = d("2026-12-12");
+        let dv = crate::succession::devolution(&p[0], &p, &Default::default(), date);
+        let estate = Estate {
+            value_cents: 200_000_00,
+            heirs: dv.heirs.iter().map(|h| (h.person_id, h.full)).collect(),
+            complete: dv.complete,
+            devolution: Some(dv),
+            ..Default::default()
+        };
+        let s = succession_duties(&p[0], &estate, &p, &[], None, date);
+        let n = s.heirs.iter().find(|h| h.person_id == 9).unwrap();
+        // 100 000 € each, half of the sibling's 15 932 € allowance, sibling scale
+        assert_eq!(n.allowance_cents, 7_966_00);
+        assert_eq!(n.duties_cents, Kinship::Sibling.duties_cents(100_000_00 - 7_966_00));
+        // a cousin who would inherit is taxed at 55 % after 1 594 €
+        let estate = Estate {
+            value_cents: 10_000_00,
+            heirs: vec![(20, 1.0)],
+            ..Default::default()
+        };
+        let s = succession_duties(&p[0], &estate, &p, &[], None, date);
+        assert_eq!(s.heirs[0].duties_cents, (10_000_00 - 1_594_00) * 55 / 100);
+        // disabled: 159 325 € instead of 1 594 € (not both)
+        p[4].disabled = true;
+        let s = succession_duties(&p[0], &estate, &p, &[], None, date);
+        assert_eq!(s.heirs[0].allowance_cents, DISABLED_ALLOWANCE);
     }
 }

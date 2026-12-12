@@ -18,7 +18,7 @@
   import UnionNotice from "./UnionNotice.svelte";
   import { isCommunity } from "./union";
   import { nav, openPerson, openTransmission } from "./nav.svelte";
-  import { RIGHT_LABELS, ageOf, people, personById, personColor } from "./scope.svelte";
+  import { RIGHT_LABELS, ageOf, kinshipOf, people, personById, personColor } from "./scope.svelte";
 
   let { accounts, refreshKey = 0 }: { accounts: Account[]; refreshKey?: number } = $props();
 
@@ -29,6 +29,8 @@
     arriere_petit_enfant: "Arrière-petit-enfant",
     frere_soeur: "Frère / sœur",
     neveu_niece: "Neveu / nièce",
+    petit_neveu: "Petit-neveu / petite-nièce",
+    parent_4e_degre: "Oncle, cousin… (jusqu'au 4e degré)",
     autre: "Autre (concubin, ami…)",
   };
   const SOURCE: Record<string, string> = {
@@ -126,19 +128,7 @@
 
   /** Tax relationship between the insured and a beneficiary (relationships defined relative to "Moi"). */
   function kinshipBetween(insured?: Person, b?: Person): Kinship {
-    if (!insured || !b) return "autre";
-    const [i, r] = [insured.relation, b.relation];
-    const pair = (x: string, y: string) => (i === x && r === y) || (i === y && r === x);
-    if (pair("moi", "conjoint")) return "epoux";
-    if ((i === "moi" || i === "conjoint") && r === "enfant") return "ligne_directe";
-    if (i === "enfant" && (r === "moi" || r === "conjoint")) return "ligne_directe";
-    if (pair("moi", "parent")) return "ligne_directe";
-    if (i === "parent" && r === "enfant") return "petit_enfant";
-    if ((i === "moi" || i === "conjoint") && r === "petit_enfant") return "petit_enfant";
-    if (i === "enfant" && r === "enfant") return "frere_soeur";
-    if (pair("moi", "frere_soeur")) return "frere_soeur";
-    if ((i === "moi" || i === "conjoint") && r === "neveu_niece") return "neveu_niece";
-    return "autre";
+    return kinshipOf(insured?.id, b?.id);
   }
 
   const fmtPct = (x: number) => String(Math.round(x * 100) / 100).replace(".", ",");

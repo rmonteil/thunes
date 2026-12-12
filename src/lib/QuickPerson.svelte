@@ -4,7 +4,11 @@
   // The minimum (first name, relation, birth); the rest is completed in their record.
   import { api, errorMessage, type NewPerson, type Relation } from "./api";
   import { openPerson } from "./nav.svelte";
-  import { ageOf, loadPersons, people, RELATION_LABELS } from "./scope.svelte";
+  import { ageOf, loadPersons, people, RELATION_GROUPS, RELATION_HINTS, RELATION_LABELS } from "./scope.svelte";
+
+  /** The usual relationships as chips; the extended family in a list next to them. */
+  const MAIN: Relation[] = ["conjoint", "enfant", "parent", "frere_soeur", "petit_enfant", "autre"];
+  const MORE = RELATION_GROUPS.flatMap((g) => g.relations).filter((r) => !MAIN.includes(r));
 
   let { onAdded }: { onAdded: () => void } = $props();
 
@@ -119,13 +123,17 @@
         <input class="input" bind:this={nameInput} bind:value={name} placeholder="Son prénom" maxlength="40" />
       </label>
       <div class="rels" role="radiogroup" aria-label="Lien avec toi">
-        {#each Object.entries(RELATION_LABELS) as [k, l]}
-          {#if k !== "moi"}
-            <button type="button" class="chip" class:on={relation === k} role="radio" aria-checked={relation === k}
-              onclick={() => (relation = k as Relation)}>{l}</button>
-          {/if}
+        {#each MAIN as k}
+          <button type="button" class="chip" class:on={relation === k} role="radio" aria-checked={relation === k}
+            onclick={() => (relation = k)}>{RELATION_LABELS[k]}</button>
         {/each}
+        <select class="input more" aria-label="Autre lien de famille" class:on={MORE.includes(relation)}
+          value={MORE.includes(relation) ? relation : ""} onchange={(e) => { const v = e.currentTarget.value; if (v) relation = v as Relation; }}>
+          <option value="">Grand-parent, oncle, cousin…</option>
+          {#each MORE as k}<option value={k}>{RELATION_LABELS[k]}</option>{/each}
+        </select>
       </div>
+      {#if RELATION_HINTS[relation]}<p class="muted small">{RELATION_HINTS[relation]}</p>{/if}
       <label class="field"><span>Date de naissance <em class="muted">facultatif</em></span>
         <DateField bind:value={birth} max={today()} />
       </label>
@@ -183,6 +191,8 @@
     cursor: pointer;
   }
   .chip.on { border-color: var(--accent); color: var(--text-primary); background: var(--surface-3); }
+  .more { width: auto; padding: 2px 8px; font-size: 12px; border-radius: 999px; }
+  .more.on { border-color: var(--accent); }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); font-size: 13px; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   .ok { color: var(--good); margin: 0; }

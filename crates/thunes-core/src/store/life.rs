@@ -560,6 +560,8 @@ mod tests {
                 parentage: Default::default(),
                 disabled: false,
                 sibling_exempt: false,
+                family_side: None,
+                parent_id: None,
             })
             .unwrap();
         let av = s
@@ -632,6 +634,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         })
         .unwrap();
         s.set_couple_union(Some(Union::MarriedCommunity)).unwrap();
@@ -668,6 +672,8 @@ mod tests {
             parentage: Default::default(),
             disabled: false,
             sibling_exempt: false,
+            family_side: None,
+            parent_id: None,
         };
         let spouse = s.create_person(&person("Léa", Relation::Spouse)).unwrap();
         let k1 = s.create_person(&person("Emma", Relation::Child)).unwrap();

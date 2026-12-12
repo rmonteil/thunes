@@ -721,6 +721,8 @@ mod tests {
                 parentage: Default::default(),
                 disabled: false,
                 sibling_exempt: false,
+                family_side: None,
+                parent_id: None,
             })
             .unwrap();
         let p = |person_id: i64, month: &str| Payslip {
@@ -766,6 +768,8 @@ mod tests {
                 parentage: Default::default(),
                 disabled: false,
                 sibling_exempt: false,
+                family_side: None,
+                parent_id: None,
             })
             .unwrap();
         let e = PayExtra {
