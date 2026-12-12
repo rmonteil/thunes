@@ -186,7 +186,7 @@
   const metaSummary = $derived(
     [
       showFee ? (meta.annual_fee != null ? `frais ${pctText(meta.annual_fee)} %/an` : "frais à préciser") : "",
-      feeCost ? `${money0(costAt(feeCost, 20))} en 20 ans` : "",
+      feeCost ? `${money0(costAt(feeCost, 20))} de frais en 20 ans` : "",
       showOpened ? (meta.opened_on ? `ouvert le ${frDate(meta.opened_on)}` : "date d'ouverture à préciser") : "",
       showRate && meta.interest_rate != null ? `taux ${pctText(meta.interest_rate)} %` : "",
       showOwn && meta.own_property ? "bien propre" : "",

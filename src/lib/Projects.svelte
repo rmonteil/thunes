@@ -105,8 +105,9 @@
   function chartOption(s: ProjectStatus) {
     const t = s.trajectory!;
     const late = s.state === "en_retard" || s.state === "depasse";
-    const accent = cssVar("var(--accent)");
-    const planColor = cssVar(late ? "var(--warn)" : "var(--accent)");
+    // Same colours as the progress bar above: the warning colour when the project is late.
+    const accent = cssVar(late ? "var(--warn)" : "var(--accent)");
+    const planColor = accent;
     const muted = cssVar("var(--text-muted)");
     const val = (x: number | null) => (x === null ? null : x / 100);
     return {

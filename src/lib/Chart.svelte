@@ -20,7 +20,13 @@
   } = $props();
 
   // Generated text description for screen readers.
-  const withAria = (o: EChartsCoreOption): EChartsCoreOption => ({ aria: { enabled: true }, ...o });
+  // Tooltips stay inside the chart: in a narrow side sheet or on a phone they
+  // would otherwise spill out of the window and be cut.
+  const withAria = (o: EChartsCoreOption): EChartsCoreOption => {
+    const t = (o as { tooltip?: unknown }).tooltip;
+    const tooltip = t && typeof t === "object" && !Array.isArray(t) ? { confine: true, ...t } : t;
+    return { aria: { enabled: true }, ...o, ...(tooltip !== undefined ? { tooltip } : {}) };
+  };
 
   const prepared = (o: EChartsCoreOption) => (discreet.on ? (discreetChartOption(withAria(o)) as EChartsCoreOption) : withAria(o));
 

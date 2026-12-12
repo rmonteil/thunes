@@ -89,6 +89,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Gradle downloads through a Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle.kts ~/.gradle/init.d/
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
