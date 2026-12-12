@@ -127,6 +127,13 @@ export const STATIC = {
     text: "Valeur des titres que tu détiens aujourd'hui moins ce qu'ils t'ont coûté (quantité × PRU). Il ne compte ni les espèces du compte, ni les titres déjà vendus. La plus-value du compte, plus haut sur la fiche, compare la valeur totale du compte à tout ce que tu y as versé : les deux chiffres diffèrent dès que tu as vendu des titres, reçu des dividendes ou laissé des espèces.",
     example: "Titres achetés 30 000 €, valant 36 000 € : gain de 6 000 €. Avec 1 500 € de gains déjà encaissés sur des titres vendus, la plus-value du compte est de 7 500 €.",
   },
+  "position.realized": {
+    title: "Plus-values des titres vendus",
+    text: "Pour chaque vente : ce que tu as reçu, frais déduits, moins le prix d'achat moyen des parts vendues, frais d'achat compris (prix moyen pondéré). Une vente partielle ne change pas le prix moyen des parts qui restent. Sur un compte-titres, ces gains se déclarent l'année suivante (case 3VG, ou 3VH pour une perte) ; une perte s'impute sur les gains de la même année puis des 10 années suivantes. Dans un PEA, rien à déclarer tant que tu ne retires pas d'argent.",
+    example: "100 parts achetées 95 € et 200 parts à 110 € : prix moyen 105 €. 150 parts vendues 18 000 € nets : gain de 18 000 − 15 750 = 2 250 €.",
+    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074.",
+    source: "securities_gains",
+  },
   "position.pru": {
     title: "Prix d'achat moyen (PRU)",
     text: "Ce que t'a coûté une part en moyenne, frais d'achat compris. Il sert à calculer ta plus-value. Facultatif.",
@@ -1105,9 +1112,9 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
     where: "Relevé fiscal annuel de l'établissement. Case 2TR ; 2CK seulement pour l'acompte que tu as payé (formulaire 2778).",
   },
   plus_values_etranger: {
-    source: "income_tax_brochure",
+    source: ["income_tax_brochure", "securities_gains"],
     title: "Plus-values d'un compte-titres étranger",
-    text: "Un courtier étranger ne calcule pas ta plus-value pour les impôts : fais-le au prix moyen d'achat de chaque titre, après frais.",
+    text: "Un courtier étranger ne calcule pas ta plus-value pour les impôts. Thunes la calcule d'après les avis d'opéré importés : prix de vente net des frais moins le prix moyen pondéré d'achat des parts vendues, frais d'achat compris. Il te faut tous les achats depuis l'ouverture du compte.",
     where: "Formulaire 2074 si besoin, puis cases 3VG (gain) ou 3VH (perte) de la 2042.",
   },
   syndicat: {

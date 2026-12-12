@@ -639,6 +639,11 @@ export interface PositionLine {
 export interface PositionsView {
   account_id: number; lines: PositionLine[]; cash_cents: number; total_cents: number; cost_cents: number | null;
   gain_cents: number | null; oldest_price: string | null; missing_prices: string[]; txs: number; dividends_cents: number;
+  realized: RealizedGain[];
+}
+export interface RealizedGain {
+  tx_id: number; isin: string; name: string; date: string; quantity: number;
+  proceeds_cents: number; cost_cents: number | null; gain_cents: number | null;
 }
 export interface SecurityHit { isin: string; name: string; symbol: string | null; kind: SecKind; pea: boolean | null; ter: number | null; known: boolean }
 export type SecTxKind = "achat" | "vente" | "dividende";

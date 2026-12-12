@@ -343,6 +343,9 @@ pub struct Inputs {
     pub foreign_interest_cents: Cents,
     /// Securities sales on a foreign securities account (3VG to compute oneself).
     pub foreign_sales: u32,
+    /// Net capital gain (or loss) of those sales at the weighted average cost;
+    /// `None` when a purchase is unknown.
+    pub foreign_gain_cents: Option<Cents>,
     /// Transactions corrected by the user (shown at the bottom of the guide, undoable).
     pub corrections: Vec<Correction>,
     /// Investments held with nothing to declare.
@@ -1379,17 +1382,32 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Capital gains on a foreign securities account.
     if inp.foreign_sales > 0 {
+        let (text, cases) = match inp.foreign_gain_cents {
+            Some(g) => (
+                format!(
+                    "{} vente(s) de titres en {year} sur un compte-titres étranger : la plus ou moins-value n'est pas préremplie. Thunes la calcule au prix moyen pondéré d'achat, frais compris : {}. Reporte-la sur le formulaire 2074, puis en {}.",
+                    inp.foreign_sales,
+                    if g >= 0 { "gain" } else { "perte" },
+                    if g >= 0 { "3VG" } else { "3VH" }
+                ),
+                vec![case(if g >= 0 { "3VG" } else { "3VH" }, "", Some(g.abs()))],
+            ),
+            None => (
+                format!(
+                    "{} vente(s) de titres en {year} sur un compte-titres étranger : la plus ou moins-value n'est pas préremplie. Thunes ne connaît pas tous les achats : importe les avis d'opéré pour qu'il la calcule, ou calcule-la au prix moyen pondéré d'achat (formulaire 2074) et reporte-la en 3VG (gain) ou 3VH (perte).",
+                    inp.foreign_sales
+                ),
+                vec![case("3VG / 3VH", "", None)],
+            ),
+        };
         b.push(
             "plus_values_etranger",
             "plus_values_etranger",
             Group::DontForget,
             "2042",
             "Ventes sur un compte-titres étranger",
-            format!(
-                "{} vente(s) de titres en {year} sur un compte-titres étranger : la plus ou moins-value n'est pas préremplie. Calcule-la au prix moyen d'achat (formulaire 2074 si besoin) et reporte-la en 3VG (gain) ou 3VH (perte).",
-                inp.foreign_sales
-            ),
-            vec![case("3VG / 3VH", "", None)],
+            text,
+            cases,
             None,
             Some(Link::Accounts),
         );
@@ -1744,6 +1762,20 @@ mod tests {
         );
         assert!((per.gain_cents.unwrap() - 900_00).abs() < 5_00);
         assert!(g.partial_year);
+    }
+
+    #[test]
+    fn foreign_sales_get_their_gain() {
+        let mut inp = base();
+        inp.foreign_sales = 2;
+        inp.foreign_gain_cents = Some(-750_00);
+        let g = guide(&inp);
+        let it = item(&g, "plus_values_etranger").unwrap();
+        assert_eq!(it.cases[0].code, "3VH");
+        assert_eq!(it.cases[0].amount_cents, Some(750_00));
+        inp.foreign_gain_cents = None;
+        let g = guide(&inp);
+        assert_eq!(item(&g, "plus_values_etranger").unwrap().cases[0].amount_cents, None);
     }
 
     #[test]
