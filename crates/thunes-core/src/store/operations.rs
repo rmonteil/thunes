@@ -66,6 +66,8 @@ pub struct OperationRow {
     /// Foreign-currency account: original amount (`amount_cents` is then in euros,
     /// at the ECB rate of the date).
     pub native: Option<NativeAmount>,
+    /// Marked « exceptionnelle » by the user (see [`crate::exceptional`]).
+    pub exceptional: bool,
 }
 
 /// Amount in the account's currency.
@@ -359,6 +361,7 @@ impl Store {
              FROM operations ORDER BY date DESC, id DESC",
         )?;
         let conv = self.op_converter()?;
+        let marked = self.exceptional_ids()?;
         let rows = stmt.query_map([], |r| {
             let (account_id, date, amount): (i64, NaiveDate, Cents) = (
                 r.get(1)?,
@@ -371,8 +374,10 @@ impl Store {
             if let Some((eur, _)) = &native {
                 super::fx::scale_parts(&mut splits, amount, *eur);
             }
+            let id: i64 = r.get(0)?;
             Ok(OperationRow {
-                id: r.get(0)?,
+                id,
+                exceptional: marked.contains(&id),
                 account_id,
                 date,
                 value_date: r

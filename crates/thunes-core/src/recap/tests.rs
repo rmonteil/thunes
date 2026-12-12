@@ -21,6 +21,7 @@ fn row(id: i64, date: &str, label: &str, amount: Cents, cat: Option<OpCategory>)
         splits: vec![],
         tags: vec![],
         native: None,
+        exceptional: false,
     }
 }
 

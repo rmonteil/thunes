@@ -202,6 +202,8 @@ pub struct UnusualOp {
     pub amount_cents: Cents,
     /// Usual amount for this label (median), absent if never seen before.
     pub usual_cents: Option<Cents>,
+    /// Already marked exceptional (see [`crate::exceptional`]).
+    pub exceptional: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -259,7 +261,7 @@ fn has_ops(m: &MonthStat) -> bool {
     m.income_cents != 0 || m.expense_cents != 0 || m.savings_cents != 0
 }
 
-fn median(v: &mut [Cents]) -> Option<Cents> {
+pub(crate) fn median(v: &mut [Cents]) -> Option<Cents> {
     if v.is_empty() {
         return None;
     }
@@ -320,7 +322,7 @@ fn pct_str(x: f64) -> String {
 }
 
 /// Operation name used to group its repetitions: the counterparty, otherwise the label.
-fn op_name(r: &OperationRow) -> String {
+pub(crate) fn op_name(r: &OperationRow) -> String {
     r.counterparty
         .as_deref()
         .map(normalize)
@@ -568,6 +570,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                     category_key: category_key(c),
                     amount_cents: amount,
                     usual_cents: usual,
+                    exceptional: r.exceptional,
                 });
             }
         }

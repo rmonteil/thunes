@@ -157,6 +157,29 @@ pub fn rename_tag(state: State<'_, AppState>, from: String, to: String) -> Resul
     state.with_store(|s| s.rename_tag(&from, &to))
 }
 
+/// Marks operations as exceptional expenses (or not: `exceptional` false also
+/// answers « non, c'est normal » to the suggestion).
+#[tauri::command(async)]
+pub fn set_operations_exceptional(
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    exceptional: bool,
+) -> Result<()> {
+    state.with_store(|s| s.set_operations_exceptional(&ids, exceptional))
+}
+
+/// Recent expenses that look exceptional (`account_id`: of one account only).
+#[tauri::command(async)]
+pub fn exceptional_suggestions(
+    state: State<'_, AppState>,
+    scope: Option<Scope>,
+    account_id: Option<i64>,
+) -> Result<Vec<thunes_core::exceptional::Suggestion>> {
+    let scope = scope.unwrap_or_default();
+    let today = chrono::Local::now().date_naive();
+    state.with_reader(|s| s.exceptional_suggestions(&scope, account_id, today))
+}
+
 #[tauri::command(async)]
 pub fn set_operation_note(state: State<'_, AppState>, id: i64, note: String) -> Result<()> {
     state.with_store(|s| s.set_operation_note(id, &note))

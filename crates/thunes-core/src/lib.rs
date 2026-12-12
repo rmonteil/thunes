@@ -16,6 +16,7 @@ pub mod demo;
 pub mod deposits;
 pub mod dossier;
 pub mod dvf;
+pub mod exceptional;
 pub mod error;
 pub mod finance;
 pub mod freelance;

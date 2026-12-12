@@ -22,6 +22,7 @@ mod documents;
 mod dossier;
 mod drafts;
 mod estate_plan;
+mod exceptional;
 mod finance;
 mod freelance;
 mod fx;

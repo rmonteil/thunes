@@ -769,6 +769,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         });
         f.operations.push(categorize::Operation {
             account_id: 2,
@@ -779,6 +780,7 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         });
     }
     let i = f.run();
@@ -931,4 +933,31 @@ fn livrets_show_their_rate_not_an_irr() {
         crate::passive::rates::livret_rate(AccountKind::LivretA, d("2026-12-03"), None).0
     );
     assert_eq!(l.source, crate::passive::rates::RateSource::Regulated);
+}
+
+#[test]
+fn exceptional_expenses_stay_out_of_usual_spending() {
+    let op = |date: &str, label: &str, cents: Cents, exceptional: bool| categorize::Operation {
+        account_id: 1,
+        date: d(date),
+        label: label.into(),
+        counterparty: None,
+        amount_cents: cents,
+        category: Some(categorize::OpCategory::Expense(ExpenseKind::Groceries)),
+        splits: vec![],
+        split: None,
+        exceptional,
+    };
+    let mut ops: Vec<_> = ["2026-08-10", "2026-09-10", "2026-10-10", "2026-11-10"]
+        .iter()
+        .map(|d| op(d, "CARREFOUR", -500_00, false))
+        .collect();
+    ops.push(op("2026-11-20", "DARTY", -3_000_00, true));
+    let w: std::collections::HashMap<i64, f64> = [(1, 1.0)].into();
+    let s = categorize::spending(&ops, &w, &[], d("2026-12-05"), 6);
+    assert_eq!(s.avg_expense_cents, 500_00);
+    assert_eq!(s.avg_exceptional_cents, 750_00);
+    let nov = s.months.iter().find(|m| m.month == "2026-11").unwrap();
+    assert_eq!(nov.expense_cents, 500_00);
+    assert_eq!(nov.exceptional_cents, 3_000_00);
 }

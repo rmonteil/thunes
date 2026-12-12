@@ -11,6 +11,10 @@
     type Account, type JointOverview, type JointPlan, type JointSettings, type Person, type PlanInput, type SplitMode,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import ExceptionalBox from "./ExceptionalBox.svelte";
+  import Help from "./Help.svelte";
+  import { EXCEPTIONAL_HELP } from "./help";
+  import { openOperations } from "./nav.svelte";
   import { date, decimalField, money, money0, parseDecimal, shareOf, signedMoney } from "./format";
 
   let {
@@ -26,6 +30,11 @@
     { key: "parts", label: "Parts fixes", help: "Vous fixez vous-mêmes la part de chacun (par exemple 70 / 30)." },
     { key: "reste_a_vivre", label: "Reste à vivre égal", help: "Après les virements, il reste à chacun la même somme pour lui. Le plus redistributif." },
   ];
+  const monthLabel = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  const lastDay = (m: string) => {
+    const [y, mo] = m.split("-").map(Number);
+    return `${m}-${String(new Date(y, mo, 0).getDate()).padStart(2, "0")}`;
+  };
   const ROUNDINGS: [number, string][] = [[1, "au centime"], [100, "à l'euro"], [1000, "à 10 €"], [5000, "à 50 €"]];
 
   let ov = $state<JointOverview | null>(null);
@@ -445,6 +454,15 @@
             <ul class="tips">
               {#each rec.advice as a}<li>💡 {a}</li>{/each}
             </ul>
+          {/if}
+          {#if rec.adjusted?.length}
+            <p class="small muted adjusted">
+              Comptés à leur niveau habituel <Help entry={rec.adjusted.some((a) => a.capped) ? EXCEPTIONAL_HELP.capped : EXCEPTIONAL_HELP.what} /> :
+              {#each rec.adjusted.slice(0, 4) as a, i (a.month)}{i ? " · " : ""}{monthLabel(a.month)} {money0(a.counted_cents)} au lieu de {money0(a.spent_cents)}{#if a.exceptional_cents > 0} (<button class="bridge small" onclick={() => openOperations({ exceptional: true, accountIds: ov?.account ? [ov.account.id] : [], from: `${a.month}-01`, to: lastDay(a.month) })}>{money0(a.exceptional_cents)} exceptionnels</button>){/if}{/each}
+            </p>
+          {/if}
+          {#if ov.exceptional?.length}
+            <ExceptionalBox items={ov.exceptional} compact onChanged={() => load()} />
           {/if}
           {#if draft && delta !== 0}
             <div class="row">

@@ -246,6 +246,7 @@ mod tests {
             category: None,
             splits: vec![],
             split: None,
+            exceptional: false,
         }
     }
 
