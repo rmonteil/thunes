@@ -397,6 +397,7 @@ const FOREIGN_CRYPTO: &[&str] = &[
     "NEXO",
     "YOUNG PLATFORM",
     "BITFINEX",
+    "REVOLUT",
 ];
 
 fn has_word(label: &str, words: &[&str]) -> bool {
@@ -2040,6 +2041,7 @@ mod tests {
         assert!(!is_foreign_currency(""));
         assert!(is_foreign_crypto("coinbase"));
         assert!(!is_foreign_crypto("Ledger"));
+        assert!(is_foreign_crypto("Revolut"));
         let mut inp = base();
         inp.foreign_accounts = vec![ForeignAccount {
             account_id: Some(3),

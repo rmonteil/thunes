@@ -39,6 +39,8 @@ pub struct PlatformView {
     /// Transactions that came from a file: (first, last).
     csv_range: Option<(NaiveDate, NaiveDate)>,
     api_range: Option<(NaiveDate, NaiveDate)>,
+    /// Transactions entered by hand: (first, last).
+    manual_range: Option<(NaiveDate, NaiveDate)>,
     info: PlatformInfo,
     /// Value of the positions rebuilt on this platform.
     value_cents: Cents,
@@ -298,6 +300,17 @@ fn view(s: &Store) -> Result<CryptoView> {
             names.insert(l.platform.clone());
         }
     }
+    // Crypto accounts of a foreign platform without history (Kraken entered by hand…):
+    // listed for the 3916-bis, and to enter their transactions.
+    for a in s.list_accounts()? {
+        if !a.archived
+            && a.kind == AccountKind::Crypto
+            && !a.institution.trim().is_empty()
+            && thunes_core::salary::declaration::is_foreign_crypto(&a.institution)
+        {
+            names.insert(crypto::platform_key(&a.institution));
+        }
+    }
     let now = report
         .history
         .last()
@@ -322,16 +335,18 @@ fn view(s: &Store) -> Result<CryptoView> {
         };
         let csv_range = range("csv")?;
         let api_range = range("api")?;
+        let manual_range = range(crypto::MANUAL)?;
         let info = infos
             .iter()
             .find(|i| i.platform == p)
             .cloned()
-            .unwrap_or_else(|| default_info(&p, csv_range, api_range));
+            .unwrap_or_else(|| default_info(&p, csv_range, api_range.or(manual_range)));
         // Platforms never used: not shown.
         if account.is_none()
             && link_id.is_none()
             && csv_range.is_none()
             && api_range.is_none()
+            && manual_range.is_none()
             && !now.contains_key(&p)
             && !infos.iter().any(|i| i.platform == p)
         {
@@ -358,6 +373,7 @@ fn view(s: &Store) -> Result<CryptoView> {
             link_id,
             csv_range,
             api_range,
+            manual_range,
             info,
             value_cents: now.get(&p).copied().unwrap_or(0),
             synced_cents: synced,
@@ -671,6 +687,33 @@ pub fn crypto_review(state: State<'_, AppState>, review: Review) -> Result<()> {
 #[tauri::command(async)]
 pub fn crypto_set_platform(state: State<'_, AppState>, info: PlatformInfo) -> Result<()> {
     state.with_store(|s| s.set_crypto_platform(&info))
+}
+
+/// Adds a transaction entered by hand (platform without export nor API).
+#[tauri::command(async)]
+pub fn crypto_add_manual(state: State<'_, AppState>, entry: crypto::ManualEntry) -> Result<i64> {
+    state.with_store(|s| {
+        let id = s.add_manual_crypto_tx(&entry)?;
+        let (report, txs) = compute(s)?;
+        apply_to_accounts(s, &report, &txs)?;
+        Ok(id)
+    })
+}
+
+/// Deletes a transaction entered by hand.
+#[tauri::command(async)]
+pub fn crypto_delete_manual(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| {
+        let platform = s.get_crypto_tx(id)?.platform;
+        s.delete_manual_crypto_tx(id)?;
+        let (report, txs) = compute(s)?;
+        if !txs.iter().any(|t| t.platform == platform)
+            && let Some(a) = platform_account(s, &platform, false)?
+        {
+            s.delete_valuations_from_source(a.id, HISTORY_SOURCE)?;
+        }
+        apply_to_accounts(s, &report, &txs)
+    })
 }
 
 /// Erases a platform's history and the values derived from it.

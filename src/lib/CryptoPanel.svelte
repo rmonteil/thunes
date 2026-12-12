@@ -7,18 +7,20 @@
   // account pages link here.
   import { tick, untrack } from "svelte";
   import Seg from "./Seg.svelte";
+  import Autocomplete from "./Autocomplete.svelte";
   import Tabs from "./Tabs.svelte";
   import {
     api,
     errorMessage,
     type CryptoClass,
+    type CryptoManualEntry,
     type CryptoPlatformInfo,
     type CryptoTx,
     type CryptoView,
     type CryptoYear,
     type TaxEstimate,
   } from "./api";
-  import { date, money, money0, parseEuros, percent, signedMoney } from "./format";
+  import { date, money, money0, parseEuros, percent, signedMoney, today } from "./format";
   import Help from "./Help.svelte";
   import { CRYPTO_HELP } from "./help";
   import { go, nav, openAccount, openImport, openTax, openTaxNotice, type CryptoTab } from "./nav.svelte";
@@ -211,6 +213,83 @@
     }
   }
 
+  // ------------------------------------------------- transactions entered by hand
+  /** Platforms without export nor API (Revolut, Kraken…): entered one by one. */
+  const PLATFORM_SUGGESTIONS = ["Revolut", "Kraken", "Bitpanda", "Crypto.com", "Bitstamp", "Bitvavo", "Bybit", "KuCoin", "OKX", "Nexo", "Paymium", "Coinhouse", "Portefeuille personnel"];
+  const MANUAL_KINDS: { value: CryptoManualEntry["kind"]; label: string }[] = [
+    { value: "buy", label: "Achat" },
+    { value: "sell", label: "Vente" },
+    { value: "deposit", label: "Réception" },
+    { value: "withdrawal", label: "Envoi" },
+    { value: "reward", label: "Récompense" },
+  ];
+  let manual = $state<{ platform: string; date: string | null; kind: CryptoManualEntry["kind"]; asset: string; qty: string; eur: string } | null>(null);
+  let manualError = $state("");
+  let manualSaved = $state("");
+  let manualBusy = $state(false);
+  const platformOptions = $derived.by(() => {
+    const known = (view?.platforms ?? []).map((p) => p.label);
+    return [...new Set([...known, ...PLATFORM_SUGGESTIONS])].map((label) => ({ label }));
+  });
+  const assetOptions = $derived.by(() => {
+    const held = (report?.holdings ?? []).map((h) => h.asset);
+    return [...new Set([...held, "BTC", "ETH", "SOL", "USDC", "USDT", "XRP", "ADA", "DOT"])].map((label) => ({ label }));
+  });
+  function startManual(platform = "") {
+    manual = { platform, date: today(), kind: "buy", asset: "", qty: "", eur: "" };
+    manualError = manualSaved = "";
+  }
+  const manualEurLabel = $derived(
+    !manual ? "" :
+    manual.kind === "buy" ? "Prix payé en euros, frais compris" :
+    manual.kind === "sell" ? "Montant reçu en euros, frais déduits" :
+    manual.kind === "deposit" ? "Prix payé ou valeur reçue, en euros" :
+    manual.kind === "reward" ? "Valeur le jour de réception" : "",
+  );
+  async function saveManual() {
+    if (!manual) return;
+    const qtyN = Number(manual.qty.replace(/\s/g, "").replace(",", "."));
+    const eur = manual.eur.trim() ? parseEuros(manual.eur) : null;
+    if (!manual.platform.trim()) { manualError = "Indique la plateforme."; return; }
+    if (!manual.date) { manualError = "Indique la date."; return; }
+    if (!manual.asset.trim()) { manualError = "Indique la crypto (BTC, ETH…)."; return; }
+    if (!Number.isFinite(qtyN) || qtyN <= 0) { manualError = "Quantité invalide : écris par exemple 0,015."; return; }
+    if (manual.eur.trim() && eur === null) { manualError = "Montant invalide : écris par exemple 1 500."; return; }
+    if ((manual.kind === "buy" || manual.kind === "sell") && !eur) { manualError = "Indique le montant en euros."; return; }
+    manualBusy = true;
+    try {
+      await api.cryptoAddManual({
+        platform: manual.platform.trim(),
+        date: manual.date,
+        kind: manual.kind,
+        asset: manual.asset.trim(),
+        qty: qtyN,
+        eur_cents: manual.kind === "withdrawal" ? null : eur,
+      });
+      manualSaved = `${MANUAL_KINDS.find((k) => k.value === manual!.kind)?.label} de ${manual.qty} ${manual.asset.trim().toUpperCase()} enregistré.`;
+      // Next entry on the same platform.
+      manual = { ...manual, asset: "", qty: "", eur: "" };
+      manualError = "";
+      await load();
+      onChanged();
+    } catch (e) {
+      manualError = errorMessage(e);
+    } finally {
+      manualBusy = false;
+    }
+  }
+  async function deleteManual(t: CryptoTx) {
+    try {
+      await api.cryptoDeleteManual(t.id);
+      openTx = null;
+      await load();
+      onChanged();
+    } catch (e) {
+      rError = errorMessage(e);
+    }
+  }
+  const SOURCE_LABEL: Record<string, string> = { csv: "fichier importé", csv_partiel: "fichier importé", api: "API", manuel: "saisie à la main" };
+
   // Manually entered price (asset without a price).
   let priceFor = $state<{ asset: string; date: string } | null>(null);
   let priceValue = $state("");
@@ -359,7 +438,8 @@
             {#if p.csv_range}Historique importé du {date(p.csv_range[0])} au {date(p.csv_range[1])}
               {#if (Date.now() - new Date(p.csv_range[1]).getTime()) / 86400000 > 92 && !p.link_id}· <button class="bridge" onclick={() => { openImport(); }}>à compléter</button>{/if}<br />{/if}
             {#if p.link_id}Clé d'API : soldes à jour{#if p.api_range}, opérations jusqu'au {date(p.api_range[1])}{/if}<br />{/if}
-            {#if !p.csv_range && !p.link_id && p.platform !== "perso"}Aucune source{/if}
+            {#if p.manual_range}Saisi à la main du {date(p.manual_range[0])} au {date(p.manual_range[1])}<br />{/if}
+            {#if !p.csv_range && !p.link_id && !p.manual_range && p.platform !== "perso"}Aucune source{/if}
             {#if p.platform === "perso"}Cryptos envoyées hors des plateformes{/if}
           </div>
           {#if !p.link_id && p.history_complete && p.value_cents > 0 && Math.abs((p.account_value_cents ?? 0) - p.value_cents) > Math.max(1000, p.value_cents * 0.01)}
@@ -395,8 +475,11 @@
           {/if}
           <div class="p-actions">
             {#if p.account_id}<button class="linklike small" onclick={() => { openAccount(p.account_id!); }}>Fiche du compte</button>{/if}
-            {#if p.platform !== "perso" && !p.csv_range}
+            {#if p.platform !== "perso" && !p.csv_range && (p.platform === "coinbase" || p.platform === "binance")}
               <button class="linklike small" onclick={openImport}>Importer l'historique</button>
+            {/if}
+            {#if !p.link_id && !p.csv_range}
+              <button class="linklike small" onclick={() => startManual(p.label)}>Saisir une opération</button>
             {/if}
             {#if p.platform !== "perso" && !p.link_id && (p.platform === "coinbase" || p.platform === "binance")}
               <button class="linklike small" onclick={() => { go("reglages", "sources"); }}>Connecter</button>
@@ -405,6 +488,44 @@
         </div>
       {/each}
     </section>
+
+    {#if manual}
+      <section class="card manual" aria-label="Saisir une opération">
+        <h3>Saisir une opération <Help entry={CRYPTO_HELP.manual} /></h3>
+        <div class="manual-grid">
+          <label class="field"><span>Plateforme</span>
+            <Autocomplete bind:value={manual.platform} options={platformOptions} placeholder="Revolut, Kraken…" />
+          </label>
+          <label class="field"><span>Date</span><DateField bind:value={manual.date} /></label>
+          <label class="field"><span>Crypto</span>
+            <Autocomplete bind:value={manual.asset} options={assetOptions} placeholder="BTC" />
+          </label>
+          <label class="field"><span>Quantité</span><input class="input num" bind:value={manual.qty} inputmode="decimal" placeholder="0,015" /></label>
+        </div>
+        <Seg label="Type d'opération" options={MANUAL_KINDS} bind:value={manual.kind} />
+        {#if manual.kind !== "withdrawal"}
+          <label class="field">
+            <span>{manualEurLabel} {#if manual.kind === "deposit" || manual.kind === "reward"}<em class="opt">facultatif</em>{/if}</span>
+            <span class="money"><input class="input" bind:value={manual.eur} inputmode="decimal" placeholder="1 500" /></span>
+            {#if manual.kind === "deposit"}<small class="muted">Laisse vide si ces cryptos viennent d'un de tes comptes déjà suivis : Thunes reliera le transfert.</small>{/if}
+            {#if manual.kind === "reward"}<small class="muted">Staking, intérêts, parrainage : comptés pour 0 € dans ton prix d'acquisition, sauf s'ils ont été déclarés en revenus.</small>{/if}
+          </label>
+        {:else}
+          <p class="muted small">Un envoi vers un autre de tes comptes est relié automatiquement ; sinon, Thunes te demandera où sont allées ces cryptos.</p>
+        {/if}
+        {#if manualError}<p class="error">{manualError}</p>{/if}
+        {#if manualSaved}<p class="ok small" role="status">✓ {manualSaved}</p>{/if}
+        <div class="actions">
+          <button class="btn ghost" onclick={() => (manual = null)}>Fermer</button>
+          <button class="btn primary" disabled={manualBusy} onclick={saveManual}>Enregistrer</button>
+        </div>
+      </section>
+    {:else}
+      <p class="muted small">
+        Une plateforme sans export ni clé d'API (Revolut, Kraken, Bitpanda…) ?
+        <button class="linklike small" onclick={() => startManual()}>Saisis ses opérations à la main</button>
+      </p>
+    {/if}
 
     {#if !hasData}
       <div class="card empty">
@@ -418,6 +539,7 @@
         <div class="actions">
           <button class="btn primary" onclick={openImport}>Importer un export Coinbase ou Binance</button>
           <button class="btn" onclick={() => { go("reglages", "sources"); }}>Connecter une clé d'API</button>
+          <button class="btn" onclick={() => startManual()}>Saisir à la main (Revolut, Kraken…)</button>
         </div>
       </div>
     {:else}
@@ -529,7 +651,7 @@
           {#if openTx === t.id}
             <div class="review">
               {#each issues ?? [] as m}<p class="field-warn">{m}</p>{/each}
-              <p class="muted small">{t.label} · source : {t.source === "csv" ? "fichier importé" : "API"}</p>
+              <p class="muted small">{t.label} · source : {SOURCE_LABEL[t.source] ?? t.source}</p>
               {#if t.kind === "withdrawal" && r?.role !== "transfert"}
                 <fieldset>
                   <legend>Où sont allées ces cryptos ?</legend>
@@ -579,6 +701,7 @@
               <label class="field"><span>Note</span><input class="input" bind:value={rNote} placeholder="ex. envoi vers mon Ledger" /></label>
               {#if rError}<p class="error">{rError}</p>{/if}
               <div class="actions">
+                {#if t.source === "manuel"}<button class="btn ghost danger" onclick={() => deleteManual(t)}>Supprimer cette saisie</button>{/if}
                 <button class="btn ghost" onclick={() => (openTx = null)}>Fermer</button>
                 <button class="btn primary" onclick={() => saveReview(t)}>Enregistrer</button>
               </div>
@@ -787,6 +910,9 @@
   .small-btn { padding: 4px 10px; font-size: 13px; }
   .platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
   .platform { display: flex; flex-direction: column; gap: 6px; }
+  .manual { display: flex; flex-direction: column; gap: 10px; }
+  .manual-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 10px; }
+  .ok { color: var(--good); }
   .gaps summary { cursor: pointer; }
   .gaps ul { margin: 6px 0; padding-left: 18px; }
   .gaps li { margin: 2px 0; }

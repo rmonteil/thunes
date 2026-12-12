@@ -894,6 +894,8 @@ pub fn run() {
             crypto::crypto_set_platform,
             crypto::crypto_forget_platform,
             crypto::crypto_use_history,
+            crypto::crypto_add_manual,
+            crypto::crypto_delete_manual,
             sync::bank_setup,
             sync::bank_authorize,
             sync::bank_complete,

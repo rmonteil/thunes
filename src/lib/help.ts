@@ -1168,6 +1168,11 @@ export const PER_HELP = {
 
 /** Crypto portfolio and tax return (article 150 VH bis of the CGI). */
 export const CRYPTO_HELP = {
+  manual: {
+    title: "Saisir des opérations à la main",
+    text: "Pour une plateforme sans export lu par Thunes ni clé d'API (Revolut, Kraken, Bitpanda…), saisis chaque achat, vente, envoi et réception depuis l'ouverture du compte. Elles comptent dans ton portefeuille global : plus-values, transferts entre tes comptes reliés, valeur du compte et déclaration 3916-bis.",
+    where: "Les montants figurent dans l'historique ou les relevés de la plateforme. Garde-les comme justificatifs.",
+  },
   binanceKey: {
     title: "Clé d'API Binance",
     text: "Une clé en lecture seule permet à Thunes de lire tes soldes et tes opérations récentes. Elle ne permet ni de vendre ni de retirer quoi que ce soit.",

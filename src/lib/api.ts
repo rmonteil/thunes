@@ -488,10 +488,18 @@ export interface RemoteAccount {
 export type CryptoKind = "buy" | "sell" | "trade" | "deposit" | "withdrawal" | "reward" | "fee" | "spend";
 export type CryptoClass = "auto" | "own" | "external" | "gift" | "payment" | "lost";
 export interface CryptoLeg { asset: string; qty: number; fee?: boolean }
+export interface CryptoManualEntry {
+  platform: string;
+  date: string;
+  kind: "buy" | "sell" | "deposit" | "withdrawal" | "reward";
+  asset: string;
+  qty: number;
+  eur_cents: number | null;
+}
 export interface CryptoTx {
   id: number;
   platform: string;
-  source: "api" | "csv";
+  source: "api" | "csv" | "csv_partiel" | "manuel";
   external_id: string;
   ts: string;
   kind: CryptoKind;
@@ -586,6 +594,7 @@ export interface CryptoPlatform {
   link_id: number | null;
   csv_range: [string, string] | null;
   api_range: [string, string] | null;
+  manual_range: [string, string] | null;
   info: CryptoPlatformInfo;
   value_cents: number;
   synced_cents: number | null;
@@ -2466,6 +2475,8 @@ export const api = {
   cryptoForgetPlatform: (platform: string) => invoke<number>("crypto_forget_platform", { platform }),
   /** The history is authoritative: removes the hand-entered values from the platform's account. */
   cryptoUseHistory: (platform: string) => invoke<void>("crypto_use_history", { platform }),
+  cryptoAddManual: (entry: CryptoManualEntry) => invoke<number>("crypto_add_manual", { entry }),
+  cryptoDeleteManual: (id: number) => invoke<void>("crypto_delete_manual", { id }),
   bankSetup: (appId: string, privateKey: string) => invoke<BankSetup>("bank_setup", { appId, privateKey }),
   bankAuthorize: (input: {
     link_id?: number;

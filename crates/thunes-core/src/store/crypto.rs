@@ -357,6 +357,51 @@ impl Store {
         Ok(())
     }
 
+    /// Saves a transaction entered by hand; returns its id. A deposit from outside
+    /// with a value keeps it as its acquisition price.
+    pub fn add_manual_crypto_tx(&self, entry: &crate::crypto::ManualEntry) -> Result<i64> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(id), 0) + 1 FROM crypto_txs",
+            [],
+            |r| r.get(0),
+        )?;
+        let external_id = format!(
+            "{}-{n}-{}",
+            crate::crypto::MANUAL,
+            Utc::now().timestamp_micros()
+        );
+        let tx = entry.to_new_tx(&external_id).map_err(Error::Invalid)?;
+        let saved = self.save_crypto_txs(&tx.platform, crate::crypto::MANUAL, &[tx.clone()])?;
+        if saved.added == 0 {
+            return Err(Error::Invalid(
+                "Cette opération est déjà dans ton historique (même jour, même quantité).".into(),
+            ));
+        }
+        let id: i64 = self.conn.query_row(
+            "SELECT id FROM crypto_txs WHERE platform = ?1 AND external_id = ?2",
+            params![tx.platform, external_id],
+            |r| r.get(0),
+        )?;
+        if entry.kind == TxKind::Deposit
+            && let Some(c) = entry.eur_cents.filter(|c| *c > 0)
+        {
+            self.set_crypto_tx_review(id, Class::External, Some(c), None, "")?;
+        }
+        Ok(id)
+    }
+
+    /// Deletes a transaction entered by hand (imported ones stay: reimport instead).
+    pub fn delete_manual_crypto_tx(&self, id: i64) -> Result<()> {
+        let n = self.conn.execute(
+            "DELETE FROM crypto_txs WHERE id = ?1 AND source = ?2",
+            params![id, crate::crypto::MANUAL],
+        )?;
+        if n == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
     /// Deletes a platform's history (to reimport it cleanly).
     pub fn delete_crypto_platform(&self, platform: &str) -> Result<usize> {
         Ok(self
@@ -496,6 +541,62 @@ mod tests {
             eur_cents: None,
             ..t(ts, qty, id)
         }
+    }
+
+    #[test]
+    fn manual_entries_build_a_platform_history() {
+        use crate::crypto::{MANUAL, ManualEntry};
+        let s = Store::in_memory().unwrap();
+        let day = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap();
+        let buy = ManualEntry {
+            platform: " Revolut ".into(),
+            date: day("2024-03-05"),
+            kind: TxKind::Buy,
+            asset: "btc".into(),
+            qty: 0.01,
+            eur_cents: Some(600_00),
+        };
+        let id = s.add_manual_crypto_tx(&buy).unwrap();
+        // The same entry twice (double click) is refused.
+        assert!(s.add_manual_crypto_tx(&buy).is_err());
+        // A buy needs its price.
+        assert!(
+            s.add_manual_crypto_tx(&ManualEntry {
+                eur_cents: None,
+                ..buy.clone()
+            })
+            .is_err()
+        );
+        // A deposit from outside keeps its value as acquisition price.
+        let dep = s
+            .add_manual_crypto_tx(&ManualEntry {
+                kind: TxKind::Deposit,
+                asset: "ETH".into(),
+                qty: 0.5,
+                eur_cents: Some(900_00),
+                ..buy.clone()
+            })
+            .unwrap();
+        let txs = s.list_crypto_txs().unwrap();
+        assert_eq!(txs.len(), 2);
+        let b = txs.iter().find(|t| t.id == id).unwrap();
+        assert_eq!((b.platform.as_str(), b.source.as_str()), ("revolut", MANUAL));
+        assert_eq!(b.date(), day("2024-03-05"));
+        assert_eq!(b.legs, vec![Leg::new("BTC", 0.01), Leg::new("EUR", -600.0)]);
+        let d = s.get_crypto_tx(dep).unwrap();
+        assert_eq!((d.class, d.acq_cents), (Class::External, Some(900_00)));
+        // Only manual entries can be deleted one by one.
+        s.save_crypto_txs("binance", "csv", &[t("2021-06-01T10:00:00Z", 0.1, "st-2")])
+            .unwrap();
+        let imported = s
+            .list_crypto_txs()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.platform == "binance")
+            .unwrap();
+        assert!(s.delete_manual_crypto_tx(imported.id).is_err());
+        s.delete_manual_crypto_tx(id).unwrap();
+        assert_eq!(s.list_crypto_txs().unwrap().len(), 2);
     }
 
     #[test]
