@@ -2726,6 +2726,13 @@ export interface QueuedPayslip {
 // ------------------------------------------------ self-employed income
 
 export type Regime = "micro_vente" | "micro_services" | "micro_bnc" | "micro_cipav" | "reel";
+export interface MadelinDeductions {
+  health_cents: number;
+  health_ceiling_cents: number;
+  job_loss_cents: number;
+  job_loss_ceiling_cents: number;
+}
+
 export interface Activity {
   id: number;
   person_id: number;
@@ -2746,6 +2753,10 @@ export interface Activity {
   rate_override: number | null;
   /** Actual-expenses regime (au réel): expenses as a share of revenue. */
   expense_rate: number | null;
+  /** Real regime: yearly Madelin prévoyance / health contributions. */
+  madelin_health_cents: number | null;
+  /** Real regime: yearly Madelin loss-of-business contributions. */
+  madelin_job_loss_cents: number | null;
   archived: boolean;
 }
 export interface Invoice {
@@ -2816,6 +2827,7 @@ export interface ActivityStat {
   /** Last day of the ACRE, if granted. */
   acre_until: string | null;
   madelin_ceiling_cents: number | null;
+  madelin: MadelinDeductions | null;
   declarations: Declaration[];
 }
 export interface FreelanceAlert {

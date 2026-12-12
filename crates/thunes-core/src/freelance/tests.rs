@@ -95,6 +95,25 @@ fn taxable_income_and_per() {
     // Madelin: 10 % + 15 % between 1 and 8 PASS; floor of 10 % of the PASS
     assert_eq!(madelin_ceiling(0, 2026), 4_806_00);
     assert_eq!(madelin_ceiling(100_000_00, 2026), 10_000_00 + 7_791_00);
+    // prévoyance / health: 3.75 % of the profit + 7 % of the PASS (48 060 € in 2026),
+    // at most 3 % of 8 PASS (BOI-BIC-CHG-40-50-40-20 § 90)
+    assert_eq!(madelin_health_ceiling(56_000_00, 2026), 2_100_00 + 3_364_20);
+    assert_eq!(madelin_health_ceiling(-4_500_00, 2026), 3_364_20);
+    assert_eq!(madelin_health_ceiling(400_000_00, 2026), 11_534_40);
+    // loss of business: 1.875 % of the profit, at least 2.5 % of the PASS
+    assert_eq!(madelin_job_loss_ceiling(56_000_00, 2026), 1_201_50);
+    assert_eq!(madelin_job_loss_ceiling(100_000_00, 2026), 1_875_00);
+    // contributions come off the profit, within their ceilings
+    let insured = Activity {
+        madelin_health_cents: Some(9_000_00),
+        madelin_job_loss_cents: Some(500_00),
+        ..real_regime.clone()
+    };
+    let before = 80_000_00 - 24_800_00;
+    let health = madelin_health_ceiling(before, 2026);
+    assert_eq!(taxable(&insured, 100_000_00, 2026).0, before - health - 500_00);
+    let d = madelin_deductions(&insured, before, 2026);
+    assert_eq!(d.excess_cents(), 9_000_00 - health);
 }
 
 #[test]

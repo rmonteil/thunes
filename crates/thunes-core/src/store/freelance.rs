@@ -51,7 +51,7 @@ pub struct InvoiceQueueAdd {
     pub saved: Vec<super::AutoSaved>,
 }
 
-const ACTIVITY_COLS: &str = "id, person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived, ended_on, siret, acre";
+const ACTIVITY_COLS: &str = "id, person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived, ended_on, siret, acre, madelin_health_cents, madelin_job_loss_cents";
 const INVOICE_COLS: &str = "id, activity_id, number, client, issued_on, due_on, amount_ht_cents, vat_cents, paid_on, note, source";
 
 fn opt_date(idx: usize, v: Option<String>) -> rusqlite::Result<Option<NaiveDate>> {
@@ -76,6 +76,8 @@ fn activity_from_row(r: &Row<'_>) -> rusqlite::Result<Activity> {
         ended_on: opt_date(12, r.get(12)?)?,
         siret: r.get(13)?,
         acre: r.get(14)?,
+        madelin_health_cents: r.get(15)?,
+        madelin_job_loss_cents: r.get(16)?,
     })
 }
 
@@ -140,12 +142,14 @@ impl Store {
             ymd(a.ended_on),
             siret,
             a.acre,
+            a.madelin_health_cents,
+            a.madelin_job_loss_cents,
         ];
         let id = if a.id > 0 {
             let n = self.conn.execute(
                 "UPDATE freelance_activities SET person_id = ?1, name = ?2, regime = ?3, artisan = ?4, liberatoire = ?5, vat_liable = ?6,
                     quarterly = ?7, started_on = ?8, rate_override = ?9, expense_rate = ?10, archived = ?11,
-                    ended_on = ?12, siret = ?13, acre = ?14 WHERE id = ?15",
+                    ended_on = ?12, siret = ?13, acre = ?14, madelin_health_cents = ?15, madelin_job_loss_cents = ?16 WHERE id = ?17",
                 rusqlite::params_from_iter(values.iter().copied().chain(std::iter::once(&a.id as &dyn rusqlite::ToSql))),
             )?;
             if n == 0 {
@@ -154,8 +158,9 @@ impl Store {
             a.id
         } else {
             self.conn.execute(
-                "INSERT INTO freelance_activities (person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived, ended_on, siret, acre)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                "INSERT INTO freelance_activities (person_id, name, regime, artisan, liberatoire, vat_liable, quarterly, started_on, rate_override, expense_rate, archived, ended_on, siret, acre,
+                    madelin_health_cents, madelin_job_loss_cents)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 values,
             )?;
             let id = self.conn.last_insert_rowid();

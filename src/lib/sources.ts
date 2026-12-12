@@ -46,6 +46,11 @@ export const SOURCES = {
   pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
   investment_income: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
   // Life insurance and retirement
+  madelin_insurance: {
+    label: "Contrats Madelin de prévoyance, santé et perte d'emploi : limites de déduction (BOI-BIC-CHG-40-50-40-20)",
+    site: BOFIP,
+    url: "https://bofip.impots.gouv.fr/bofip/6566-PGP.html",
+  },
   av_before_1998: {
     label: "Assurance vie au décès : primes versées avant le 13/10/1998, contrats souscrits avant ou après le 20/11/1991",
     site: IMPOTS,

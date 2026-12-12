@@ -1535,6 +1535,19 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     text: "À remplir seulement si ton taux n'est ni le taux normal ni celui de l'ACRE (que Thunes calcule seul : coche « ACRE »). Ce taux s'applique alors à tous tes encaissements. Laisse vide sinon : Thunes applique le barème de l'année d'encaissement (2026 : 12,3 % vente, 21,2 % prestations, 25,6 % libéral, 23,2 % Cipav).",
     where: "Sur ta dernière déclaration URSSAF, le taux appliqué à ton chiffre d'affaires.",
   },
+  madelin_health: {
+    title: "Madelin prévoyance et santé",
+    source: "madelin_insurance",
+    text: "Au réel : tes cotisations annuelles de contrats Madelin de prévoyance (arrêt de travail, invalidité, décès) et de mutuelle santé. Elles se déduisent de ton bénéfice jusqu'à 3,75 % du bénéfice plus 7 % du plafond de la Sécurité sociale, sans dépasser 3 % de 8 fois ce plafond. Au-delà, la part en trop n'est pas déductible.",
+    example: "Bénéfice de 56 000 € en 2026 : jusqu'à 2 100 + 3 364 = 5 464 € déductibles.",
+    where: "Attestation annuelle de ton assureur (« cotisations déductibles loi Madelin »).",
+  },
+  madelin_job_loss: {
+    title: "Madelin perte d'emploi",
+    source: "madelin_insurance",
+    text: "Au réel : tes cotisations annuelles d'assurance perte d'emploi subie (chômage du chef d'entreprise). Déductibles jusqu'à 1,875 % du bénéfice (dans la limite de 8 fois le plafond de la Sécurité sociale), avec un minimum de 2,5 % de ce plafond.",
+    example: "Bénéfice de 100 000 € : jusqu'à 1 875 € déductibles.",
+  },
   expense_rate: {
     title: "Charges de l'activité",
     text: "Au réel seulement : tes frais (matériel, loyer, déplacements…) en part de ton chiffre d'affaires. Sert à estimer ton bénéfice et tes cotisations, en attendant les chiffres de ton comptable.",
