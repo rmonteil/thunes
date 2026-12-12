@@ -115,8 +115,8 @@ the system picker lists Google Drive and other storage apps), type the password.
 - Who changed what is told by fingerprints (SHA-256 of the copy and of the local vault at the last
   exchange, in `synchro.json` next to the vault). If both sides changed, nothing is overwritten:
   the user picks the version that continues and the other one is kept as a separate vault.
-- Linux has no official Google Drive app: use GNOME Online Accounts, Insync, rclone, or another
-  service (Dropbox, Nextcloud and Syncthing have Linux apps).
+- Linux has no official Google Drive app, and GNOME removed Google Drive from Files (GNOME 50):
+  use `rclone mount`, or a service with Linux and Android apps (Dropbox, Nextcloud, Syncthing).
 
 ## Automatic sync
 

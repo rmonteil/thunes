@@ -18,9 +18,13 @@ pub enum Os {
     Linux,
     MacOs,
     Windows,
+    /// Phone: no programs installed alongside Thunes.
+    Android,
 }
 
-pub const OS: Os = if cfg!(target_os = "macos") {
+pub const OS: Os = if cfg!(target_os = "android") {
+    Os::Android
+} else if cfg!(target_os = "macos") {
     Os::MacOs
 } else if cfg!(windows) {
     Os::Windows
@@ -121,6 +125,7 @@ pub fn common_dirs() -> Vec<PathBuf> {
                 dirs.extend(poppler_dirs(&root));
             }
         }
+        Os::Android => {}
         Os::Linux => {
             for d in ["/usr/local/bin", "/usr/bin", "/snap/bin"] {
                 dirs.push(PathBuf::from(d));

@@ -6,7 +6,7 @@
   import { deviceSync, keepThis, startDeviceSync, syncedAt, takeOther } from "./deviceSync.svelte";
   import Help from "./Help.svelte";
   import { DEVICE_SYNC_HELP } from "./help";
-  import { mobile } from "./platform";
+  import { mobile, os } from "./platform";
 
   let msg = $state("");
   let error = $state("");
@@ -59,7 +59,7 @@
   };
 </script>
 
-<h4 id="synchro">Synchroniser entre appareils <Help entry={DEVICE_SYNC_HELP} /></h4>
+<h4 id="synchro" class="anchor">Synchroniser entre appareils <Help entry={DEVICE_SYNC_HELP} /></h4>
 {#if !linked}
   <p class="muted small">
     Pour retrouver ce coffre sur {mobile ? "ton ordinateur" : "ton téléphone ou un autre ordinateur"}, Thunes peut en garder une copie chiffrée
@@ -75,16 +75,22 @@
     <li>Sur l'autre appareil, à l'ouverture de Thunes : « Ouvrir mon coffre depuis un autre appareil », choisis ce fichier, tape ton mot de passe.</li>
     <li>Ensuite, chaque appareil reprend la dernière version tout seul.</li>
   </ol>
+  {#if os === "linux"}
+    <p class="small muted">Sous Ubuntu, Google Drive n'a pas d'application officielle (et GNOME a retiré son accès dans Fichiers en 2026) :
+      l'outil gratuit rclone peut l'afficher comme un dossier. Plus simple : Dropbox, Nextcloud ou Syncthing, qui ont une application pour Ubuntu et pour Android.</p>
+  {/if}
+  <p class="small muted">Ton fichier sera stocké chez ce service, chiffré : un mot de passe long (une phrase de 4 mots ou plus) le protège même
+    si ce compte était piraté. Et garde aussi des sauvegardes : une erreur faite sur un appareil part sur l'autre.</p>
   <div class="row-actions">
     <button class="btn primary" disabled={busy} onclick={link}>{busy ? "Enregistrement…" : "Choisir où garder la copie…"}</button>
   </div>
 {:else if view}
   <p class="small">
-    <b>{STATE[view.phase] ?? ""}</b>{#if view.last_sync} · dernier échange le {syncedAt(view.last_sync)}{/if}
+    <b>{STATE[view.phase] ?? ""}</b>{#if view.last_sync}{" "}· dernier échange le {syncedAt(view.last_sync)}{/if}
   </p>
   <p class="muted small">
-    Copie : <code>{view.location ?? view.label}</code>. Elle est réécrite quelques secondes après chaque modification, et relue à
-    l'ouverture du coffre puis toutes les 20 secondes.
+    Copie : <code>{view.location ?? view.label}</code>. Thunes y écrit tes modifications moins d'une minute après les avoir faites
+    (tout de suite quand tu quittes {mobile ? "l'app" : "Thunes"} ou verrouilles le coffre), et la relit à l'ouverture puis toutes les 20 secondes.
     {#if view.phase === "offline" && view.message}<br /><span class="warn">{view.message}</span>{/if}
   </p>
   {#if view.phase === "remote_newer"}
@@ -111,6 +117,7 @@
 {#if error}<p class="error small">{error}</p>{/if}
 
 <style>
+  .anchor { scroll-margin-top: 16px; }
   h4 { font-size: 13px; margin: 10px 0 0; display: flex; align-items: center; gap: 6px; }
   p { margin: 0; }
   .small { font-size: 12px; }

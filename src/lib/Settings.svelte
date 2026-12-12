@@ -62,7 +62,7 @@
   import ResumeBanner from "./ResumeBanner.svelte";
   // Arriving via an old address ("rappels", "apparence"): show the right card.
   $effect(() => {
-    if (nav.settingsTab !== "preferences" || !nav.anchor) return;
+    if ((nav.settingsTab !== "preferences" && nav.settingsTab !== "securite") || !nav.anchor) return;
     const id = nav.anchor;
     nav.anchor = null;
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
@@ -360,7 +360,7 @@
         <h4>Ce coffre <Help entry={VAULTS_HELP} /></h4>
         <p class="muted small">
           {vaultCount > 1 ? `Un des ${vaultCount} coffres de ${here}.` : `Le seul coffre de ${here}.`}
-          Chaque coffre a son mot de passe, ses comptes et ses réglages ; la synchronisation en arrière-plan ne touche que le coffre ouvert.
+          Chaque coffre a son mot de passe, ses comptes et ses réglages ; la synchronisation des banques en arrière-plan ne touche que le coffre ouvert.
           {#if vault.demo}C'est un coffre de démonstration (foyer fictif).{/if}
         </p>
         <form class="vault-form" onsubmit={renameVault}>

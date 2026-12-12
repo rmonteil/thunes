@@ -10,6 +10,15 @@
   import { work } from "./drafts.svelte";
   import { assistantReady } from "./assistant-state.svelte";
   import { mobile, shortcut } from "./platform";
+  import { deviceSync, syncedAt } from "./deviceSync.svelte";
+
+  const SYNC_STATE: Record<string, string> = {
+    up_to_date: "À jour",
+    pending: "Envoi en attente",
+    offline: "Copie inaccessible",
+    remote_newer: "Nouvelle version à prendre",
+    conflict: "À toi de choisir",
+  };
 
   let {
     household,
@@ -90,6 +99,13 @@
     <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
       <span class="row"><span class="ico" class:spin={syncing}><Icon name="sync" /></span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>
       {#if lastSync && !syncing}<small>{ago(lastSync)}</small>{/if}
+    </button>
+  {/if}
+  {#if deviceSync.view && deviceSync.view.phase !== "off"}
+    <button class="item sync" onclick={() => { go("reglages", "securite"); nav.anchor = "synchro"; }}
+      title="Le même coffre sur tes autres appareils, par ta copie synchronisée">
+      <span class="row"><span class="ico"><Icon name={mobile ? "computer" : "phone"} /></span>Autres appareils</span>
+      <small class:warn={deviceSync.view.phase === "offline" || deviceSync.view.phase === "conflict"}>{SYNC_STATE[deviceSync.view.phase]}{#if deviceSync.view.phase === "up_to_date" && deviceSync.view.last_sync}{" "}· {syncedAt(deviceSync.view.last_sync)}{/if}</small>
     </button>
   {/if}
   <button class="item" class:active={nav.view === "reglages"} class:open={nav.view === "reglages"} onclick={() => go("reglages")}>

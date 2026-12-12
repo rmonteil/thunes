@@ -72,6 +72,10 @@ pub fn install_hint(os: crate::system::Os, tesseract: bool, poppler: bool) -> St
             }
             format!("installe {}", p.join(", puis "))
         }
+        Os::Android => {
+            let _ = (tesseract, poppler);
+            "importe ce document depuis ton ordinateur : avec un coffre synchronisé, le résultat arrive ensuite sur ton téléphone".into()
+        }
     }
 }
 
@@ -83,6 +87,7 @@ pub fn french_hint() -> &'static str {
         crate::system::Os::Windows => {
             "relance l'installeur de Tesseract et coche « French » dans les langues"
         }
+        crate::system::Os::Android => "importe ce document depuis ton ordinateur",
     }
 }
 

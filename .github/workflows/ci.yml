@@ -105,6 +105,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Android package
         run: |
-          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # NDK 27 (the version this app is built and tested with locally),
+          # otherwise the newest one installed on the runner.
+          NDK27=$(ls -d "$ANDROID_HOME"/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          export NDK_HOME="${NDK27:-$ANDROID_NDK_LATEST_HOME}"
+          echo "NDK: $NDK_HOME"
+          # OpenSSL (vendored for SQLCipher) looks for "<target>-ranlib", which
+          # recent NDKs no longer ship: point it at the LLVM tools.
+          BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for t in aarch64_linux_android armv7_linux_androideabi; do
+            export "RANLIB_$t=$BIN/llvm-ranlib" "AR_$t=$BIN/llvm-ar"
+          done
           pnpm tauri android build --debug --apk --target aarch64
           ls -l src-tauri/gen/android/app/build/outputs/apk/universal/debug

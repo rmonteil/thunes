@@ -8,14 +8,16 @@
   var PATTERNS = {
     deb: /_amd64\.deb$/,
     dmg: /_universal\.dmg$/,
-    exe: /_x64-setup\.exe$/
+    exe: /_x64-setup\.exe$/,
+    apk: /_android\.apk$/
   };
-  var OS_LABEL = { linux: "Ubuntu", mac: "Mac", windows: "Windows" };
+  var OS_LABEL = { linux: "Ubuntu", mac: "Mac", windows: "Windows", android: "Android" };
 
   function detectOs() {
     var ua = navigator.userAgent || "";
     var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-    if (/android|iphone|ipad|ipod/i.test(ua)) return null;
+    if (/android/i.test(ua)) return "android";
+    if (/iphone|ipad|ipod/i.test(ua)) return null;
     if (/win/i.test(platform) || /windows/i.test(ua)) return "windows";
     if (/mac/i.test(platform) || /mac os x/i.test(ua)) return "mac";
     if (/linux/i.test(platform) || /linux/i.test(ua)) return "linux";
@@ -46,6 +48,11 @@
         var url = urls[btn.getAttribute("data-asset")];
         if (url) btn.href = url;
       });
+      // Versions published before the Android app: say it is coming.
+      if (!urls.apk) {
+        var pending = document.getElementById("apk-pending");
+        if (pending) pending.hidden = false;
+      }
       var label = document.getElementById("version-label");
       if (label && release.tag_name) {
         label.textContent = "Version " + release.tag_name.replace(/^v/, "");
