@@ -1715,6 +1715,8 @@ export interface Donation {
   account_id: number | null;
   duties_paid_cents: number | null;
   note: string;
+  /** Gift « hors part successorale »: not brought back when the estate is shared. */
+  outside_share: boolean;
 }
 
 // ------------------------------------------------ life insurance: beneficiaries
@@ -1945,6 +1947,18 @@ export interface SuccessionEstimate {
   estate: Estate;
   heirs: HeirDuty[];
   duties_cents: number;
+  /** Gifts in advance brought back when the estate is shared (art. 843 of the Civil Code). */
+  civil_recall: CivilRecall[];
+  /** Gifts « hors part successorale » above the disposable quota. */
+  outside_share_excess_cents: number;
+}
+
+export interface CivilRecall {
+  person_id: number;
+  gifts_cents: number;
+  legal_cents: number;
+  after_cents: number;
+  exceeds: boolean;
 }
 
 export interface DeferredContract {
@@ -2018,6 +2032,8 @@ export interface GiftDeed {
   donees: { person_id: number; share_bp: number; kinship: Kinship | null; duties_paid_cents: number | null }[];
   update_owners: boolean;
   note: string;
+  /** Made « hors part successorale »: not brought back when the estate is shared. */
+  outside_share: boolean;
 }
 
 export interface GiftLine {
@@ -2330,8 +2346,9 @@ export const api = {
   setPersonPhoto: (personId: number, image: string) => invoke<PersonPhoto>("set_person_photo", { personId, image }),
   deletePersonPhoto: (personId: number) => invoke<void>("delete_person_photo", { personId }),
   accountOwners: (accountId: number) => invoke<Owner[]>("get_account_owners", { accountId }),
-  setAccountOwners: (accountId: number, owners: Owner[]) =>
-    invoke<Owner[]>("set_account_owners", { accountId, owners }),
+  setAccountOwners: (accountId: number, owners: Owner[], reversion?: boolean) =>
+    invoke<Owner[]>("set_account_owners", { accountId, owners, reversion: reversion ?? null }),
+  usufructReversion: (accountId: number) => invoke<boolean>("get_usufruct_reversion", { accountId }),
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),

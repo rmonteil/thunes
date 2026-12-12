@@ -959,6 +959,7 @@ pub fn run() {
             people::delete_person_photo,
             people::get_account_owners,
             people::set_account_owners,
+            people::get_usufruct_reversion,
             people::transmission_report,
             people::save_donation,
             people::delete_donation,

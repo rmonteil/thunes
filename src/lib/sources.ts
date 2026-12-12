@@ -122,6 +122,11 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/particulier/questions/je-veux-me-mensualiser-pour-la-taxe-dhabitation-ou-la-taxe-fonciere-dois-je",
   },
   // Credit
+  civil_recall: {
+    label: "Rapport civil des donations (art. 843 du Code civil) : les donations en avancement d'hoirie sont ajoutées à la succession pour calculer les parts, puis déduites de ce qui est taxé (réponse du ministre, JO du 1er août 2006)",
+    site: "assemblee-nationale.fr",
+    url: "https://www.assemblee-nationale.fr/dyn/12/questions/QANR5L12QE90194",
+  },
   hcsf: {
     label: "Taux d'effort de 35 % au plus et durée de 25 ans (décision D-HCSF-2021-7, réponse du ministre publiée au JO du 9 janvier 2024)",
     site: "assemblee-nationale.fr",

@@ -277,6 +277,34 @@
             {#if e.insurance_repaid_cents}<p class="muted small">L'assurance emprunteur rembourserait {money0(e.insurance_repaid_cents)} de crédit : cette dette disparaît, elle n'est pas déduite.</p>{/if}
             {#if e.matrimonial_cents}<p class="muted small">{money0(e.matrimonial_cents)} de biens communs vont au survivant par le contrat de mariage, hors succession.</p>{/if}
             {#if e.praslicka_cents}<p class="muted small">La moitié des contrats d'assurance vie du conjoint encore en cours ({money0(e.praslicka_cents)}) compte dans le partage entre héritiers, sans droits à payer maintenant.</p>{/if}
+            {#if succ.civil_recall.length}
+              <table>
+                <thead><tr><th>Donations rapportées <Help entry={SUCCESSION_HELP.civil_recall} /></th><th class="num">Déjà reçu</th><th class="num">Part sans les dons</th><th class="num">Reçoit</th></tr></thead>
+                <tbody>
+                  {#each succ.civil_recall as r (r.person_id)}
+                    <tr>
+                      <td>{personById(r.person_id)?.name ?? "?"}</td>
+                      <td class="num">{money0(r.gifts_cents)}</td>
+                      <td class="num">{money0(r.legal_cents)}</td>
+                      <td class="num">{money0(r.after_cents)}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+              {#if succ.civil_recall.some((r) => r.exceeds)}
+                <p class="muted small">
+                  {succ.civil_recall.filter((r) => r.exceeds).map((r) => personById(r.person_id)?.name ?? "?").join(", ")} a déjà
+                  reçu plus que sa part : rien de plus dans la succession, et le notaire règle la différence avec les autres
+                  héritiers.
+                </p>
+              {/if}
+            {/if}
+            {#if succ.outside_share_excess_cents}
+              <p class="warning small" role="note">
+                Les donations « hors part successorale » dépassent la quotité disponible de {money0(succ.outside_share_excess_cents)} :
+                les enfants pourraient demander à réduire cet excédent. <Help topic="gift.outside_share" />
+              </p>
+            {/if}
             {#if succ.heirs.some((h) => !h.exempt)}
               <table>
                 <thead><tr><th>Héritier</th><th class="num">Abattement restant <Help entry={SUCCESSION_HELP.allowance} /></th></tr></thead>

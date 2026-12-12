@@ -426,6 +426,162 @@ pub struct SuccessionEstimate {
     pub estate: Estate,
     pub heirs: Vec<HeirDuty>,
     pub duties_cents: Cents,
+    /// Civil recall of gifts made in advance on inheritance (art. 843 of the Civil
+    /// Code): one line per heir concerned. Empty when no gift is to be reported.
+    #[serde(default)]
+    pub civil_recall: Vec<CivilRecall>,
+    /// Gifts « hors part successorale » above the disposable quota: the excess may be
+    /// reduced at the request of the children (art. 919-2 of the Civil Code).
+    #[serde(default)]
+    pub outside_share_excess_cents: Cents,
+}
+
+/// One heir's gifts brought back into the estate when it is shared.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CivilRecall {
+    pub person_id: i64,
+    /// Gifts reported (at the value given: the notary uses the value at the sharing).
+    pub gifts_cents: Cents,
+    /// What the heir would have received without the gifts.
+    pub legal_cents: Cents,
+    /// What the heir receives from the estate once the gifts are counted.
+    pub after_cents: Cents,
+    /// The gifts exceed the heir's share: they receive nothing more, and the
+    /// difference is settled with the notary (indemnity, or renouncing).
+    pub exceeds: bool,
+}
+
+/// Whether a gift is brought back into the estate: every gift « en avance de part
+/// successorale » (the default), whatever its age, except a donation-partage, a
+/// customary present and a gift made « hors part successorale ».
+pub fn reportable(d: &Donation) -> bool {
+    !d.outside_share
+        && !matches!(
+            d.kind,
+            crate::transmission::DonationKind::DonationPartage
+                | crate::transmission::DonationKind::CustomaryGift
+        )
+}
+
+/// Civil recall (rapport, art. 843 of the Civil Code): the co-heirs other than the
+/// spouse share the estate plus the gifts each of them received in advance, and each
+/// takes their gifts out of their part. Gifts are then deducted from what is taxed
+/// (ministerial answer QE 90194, 2006). Returns the adjusted fractions of the estate,
+/// and the lines for the heirs concerned.
+fn civil_recall(
+    deceased: &Person,
+    estate: &Estate,
+    persons: &[Person],
+    donations: &[Donation],
+    union: Option<Union>,
+) -> (Vec<(i64, f64)>, Vec<CivilRecall>, Cents) {
+    let value = estate.value_cents.max(0);
+    let rights = |id: i64| {
+        estate
+            .devolution
+            .as_ref()
+            .and_then(|d| d.heirs.iter().find(|h| h.person_id == id))
+    };
+    let given = |to: i64| -> Cents {
+        donations
+            .iter()
+            .filter(|d| d.donor_id == deceased.id && d.donee_id == to && reportable(d))
+            .map(|d| d.value_cents)
+            .sum()
+    };
+    let in_group = |id: i64| {
+        persons.iter().find(|p| p.id == id).is_some_and(|p| {
+            effective_kinship(kinship_between(deceased, p), union) != Kinship::Spouse
+        })
+    };
+    // gifts of each co-heir; a representative brings back their share of the gifts
+    // the represented parent received (art. 848)
+    let gifts: Vec<(i64, f64, Cents)> = estate
+        .heirs
+        .iter()
+        .filter(|(id, _)| in_group(*id))
+        .map(|(id, f)| {
+            let own = given(*id);
+            let inherited = rights(*id)
+                .and_then(|r| r.represents.map(|(h, n)| (h, n, r.represents_share)))
+                .map_or(0, |(h, n, share)| {
+                    let share = if share > 0.0 { share } else { 1.0 / f64::from(n.max(1)) };
+                    (given(h) as f64 * share).round() as Cents
+                });
+            (*id, *f, own + inherited)
+        })
+        .collect();
+    let mut fractions = estate.heirs.clone();
+    let mut lines = Vec::new();
+    let total_gifts: Cents = gifts.iter().map(|g| g.2).sum();
+    let group: f64 = gifts.iter().map(|g| g.1).sum();
+    if total_gifts > 0 && group > 0.0 && value > 0 {
+        let pot = value as f64 * group;
+        // heirs whose gifts exceed their part keep them and drop out (art. 845 ff.)
+        let mut active: Vec<usize> = (0..gifts.len()).collect();
+        loop {
+            let weight: f64 = active.iter().map(|&i| gifts[i].1).sum();
+            let mass = pot + active.iter().map(|&i| gifts[i].2 as f64).sum::<f64>();
+            let before = active.len();
+            active.retain(|&i| mass * gifts[i].1 / weight - gifts[i].2 as f64 >= 0.0);
+            if active.len() == before || active.is_empty() {
+                break;
+            }
+        }
+        let weight: f64 = active.iter().map(|&i| gifts[i].1).sum();
+        let mass = pot + active.iter().map(|&i| gifts[i].2 as f64).sum::<f64>();
+        for (i, (id, f, g)) in gifts.iter().enumerate() {
+            let after = if active.contains(&i) {
+                mass * f / weight - *g as f64
+            } else {
+                0.0
+            };
+            if let Some(e) = fractions.iter_mut().find(|(h, _)| h == id) {
+                e.1 = after / value as f64;
+            }
+            if *g > 0 || (after - value as f64 * f).abs() >= 1.0 {
+                lines.push(CivilRecall {
+                    person_id: *id,
+                    gifts_cents: *g,
+                    legal_cents: (value as f64 * f).round() as Cents,
+                    after_cents: after.round() as Cents,
+                    exceeds: !active.contains(&i),
+                });
+            }
+        }
+    }
+    // disposable quota for gifts « hors part » when the deceased leaves children
+    // (1/2, 1/3 or 1/4 of the estate plus every gift, art. 913)
+    let children: std::collections::BTreeSet<i64> = estate
+        .heirs
+        .iter()
+        .filter(|(id, _)| in_group(*id))
+        .filter_map(|(id, _)| {
+            let p = persons.iter().find(|p| p.id == *id)?;
+            let head = rights(*id).and_then(|r| r.represents).map_or(p.id, |(h, _)| h);
+            let k = persons
+                .iter()
+                .find(|q| q.id == head)
+                .map(|h| kinship_between(deceased, h))?;
+            (k == Kinship::DirectLine).then_some(head)
+        })
+        .collect();
+    let mut excess = 0;
+    if !children.is_empty() {
+        let outside: Cents = donations
+            .iter()
+            .filter(|d| d.donor_id == deceased.id && d.outside_share)
+            .map(|d| d.value_cents)
+            .sum();
+        let all: Cents = donations
+            .iter()
+            .filter(|d| d.donor_id == deceased.id)
+            .map(|d| d.value_cents)
+            .sum();
+        let quota = (value + all) as f64 / (children.len().min(3) + 1) as f64;
+        excess = (outside as f64 - quota).max(0.0).round() as Cents;
+    }
+    (fractions, lines, excess)
 }
 
 /// Inheritance duties (art. 777 scale) on the net estate outside life insurance:
@@ -439,8 +595,9 @@ pub fn succession_duties(
     union: Option<Union>,
     date: NaiveDate,
 ) -> SuccessionEstimate {
-    let heirs: Vec<HeirDuty> = estate
-        .heirs
+    let (fractions, civil_recall, outside_share_excess_cents) =
+        civil_recall(deceased, estate, persons, donations, union);
+    let heirs: Vec<HeirDuty> = fractions
         .iter()
         .filter_map(|(id, f)| {
             let p = persons.iter().find(|p| p.id == *id)?;
@@ -483,13 +640,20 @@ pub fn succession_duties(
                 kinship.duties_cents(before + (share - (allowance - recalled).max(0)).max(0))
                     - kinship.duties_cents(before)
             };
+            // rights scaled by the civil recall (same nature, other amount)
+            let legal = estate
+                .heirs
+                .iter()
+                .find(|(h, _)| h == id)
+                .map_or(*f, |(_, f)| *f);
+            let scale = if legal > 0.0 { f / legal } else { 1.0 };
             Some(HeirDuty {
                 person_id: *id,
                 name: p.name.clone(),
                 fraction: *f,
-                full: rights.map_or(*f, |r| r.full),
+                full: rights.map_or(*f, |r| r.full * scale),
                 usufruct: rights.map_or(0.0, |r| r.usufruct),
-                bare: rights.map_or(0.0, |r| r.bare),
+                bare: rights.map_or(0.0, |r| r.bare * scale),
                 share_cents: share,
                 recalled_cents: recalled,
                 allowance_cents: if exempt {
@@ -507,6 +671,8 @@ pub fn succession_duties(
         estate: estate.clone(),
         duties_cents: heirs.iter().map(|h| h.duties_cents).sum(),
         heirs,
+        civil_recall,
+        outside_share_excess_cents,
     }
 }
 
@@ -1763,6 +1929,7 @@ mod tests {
             account_id: None,
             duties_paid_cents: None,
             note: String::new(),
+            outside_share: false,
         };
         let est = &estimate(
             &[input(&c, 90_000_00, &[])],
@@ -2124,5 +2291,65 @@ mod tests {
         p[4].disabled = true;
         let s = succession_duties(&p[0], &estate, &p, &[], None, date);
         assert_eq!(s.heirs[0].allowance_cents, DISABLED_ALLOWANCE);
+    }
+
+    #[test]
+    fn gifts_in_advance_are_brought_back_when_the_estate_is_shared() {
+        let p = vec![
+            person(1, Relation::Me, "1950-01-01"),
+            person(2, Relation::Child, "1980-01-01"),
+            person(3, Relation::Child, "1982-01-01"),
+        ];
+        let date = d("2026-12-12");
+        let estate = Estate {
+            value_cents: 300_000_00,
+            heirs: vec![(2, 0.5), (3, 0.5)],
+            complete: true,
+            ..Default::default()
+        };
+        let gift = |value: Cents, kind: crate::transmission::DonationKind, outside: bool| Donation {
+            id: 1,
+            date: d("2000-01-01"),
+            donor_id: 1,
+            donee_id: 2,
+            kind,
+            kinship: Kinship::DirectLine,
+            value_cents: value,
+            right: Right::FullOwnership,
+            account_id: None,
+            duties_paid_cents: None,
+            note: String::new(),
+            outside_share: outside,
+        };
+        use crate::transmission::DonationKind as K;
+        // 300 000 € + 100 000 € given = 200 000 € each: the first child takes 100 000 €
+        let s = succession_duties(&p[0], &estate, &p, &[gift(100_000_00, K::SimpleDonation, false)], None, date);
+        let share = |s: &SuccessionEstimate, id| s.heirs.iter().find(|h| h.person_id == id).unwrap().share_cents;
+        assert_eq!(share(&s, 2), 100_000_00);
+        assert_eq!(share(&s, 3), 200_000_00);
+        assert_eq!(s.civil_recall.len(), 2);
+        assert_eq!(s.civil_recall[0].gifts_cents, 100_000_00);
+        assert_eq!(s.civil_recall[0].legal_cents, 150_000_00);
+        // the gift is over 15 years old: full allowance on what they receive
+        assert_eq!(s.heirs.iter().find(|h| h.person_id == 2).unwrap().duties_cents, 0);
+        // « hors part successorale », donation-partage, customary present: not brought back
+        for g in [
+            gift(100_000_00, K::SimpleDonation, true),
+            gift(100_000_00, K::DonationPartage, false),
+            gift(100_000_00, K::CustomaryGift, false),
+        ] {
+            let s = succession_duties(&p[0], &estate, &p, &[g], None, date);
+            assert_eq!(share(&s, 2), 150_000_00);
+            assert!(s.civil_recall.is_empty());
+            assert_eq!(s.outside_share_excess_cents, 0);
+        }
+        // a gift above the share: that child receives nothing more, the other the rest
+        let s = succession_duties(&p[0], &estate, &p, &[gift(500_000_00, K::SimpleDonation, false)], None, date);
+        assert_eq!(share(&s, 2), 0);
+        assert_eq!(share(&s, 3), 300_000_00);
+        assert!(s.civil_recall[0].exceeds);
+        // hors part above the disposable third of (300 000 + 600 000) = 300 000 €
+        let s = succession_duties(&p[0], &estate, &p, &[gift(600_000_00, K::SimpleDonation, true)], None, date);
+        assert_eq!(s.outside_share_excess_cents, 300_000_00);
     }
 }

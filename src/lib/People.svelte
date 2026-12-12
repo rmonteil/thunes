@@ -305,7 +305,7 @@
     deed = {
       d: {
         date, donor_id: donor?.id ?? 0, kind: ids.length > 1 ? "donation_partage" : "donation_simple", right,
-        full_value_cents: 0, account_id: accountId, donees: [], update_owners: !!accountId, note: "",
+        full_value_cents: 0, account_id: accountId, donees: [], update_owners: !!accountId, note: "", outside_share: false,
       },
       full,
       donees: evenRows(ids),
@@ -933,6 +933,12 @@
           {deed.d.right === "nue_propriete" ? `: ${personById(deed.d.donor_id)?.name ?? "le donateur"} usufruitier, bénéficiaires nus-propriétaires` : ": les bénéficiaires, à leur part"}
         </label>
       {/if}
+      {#if deed.d.kind !== "donation_partage" && deed.d.kind !== "present_usage"}
+        <label class="check">
+          <input type="checkbox" bind:checked={deed.d.outside_share} />
+          Faite hors part successorale <Help topic="gift.outside_share" />
+        </label>
+      {/if}
       <label class="field"><span>Note</span>
         <input class="input" bind:value={deed.d.note} placeholder="Ex. acte Me Dupont, réf. …" />
       </label>
@@ -1016,6 +1022,12 @@
           {#each accounts as a}<option value={a.id}>{a.name}</option>{/each}
         </select>
       </label>
+      {#if gift.d.kind !== "donation_partage" && gift.d.kind !== "present_usage"}
+        <label class="check">
+          <input type="checkbox" bind:checked={gift.d.outside_share} />
+          Faite hors part successorale <Help topic="gift.outside_share" />
+        </label>
+      {/if}
       <label class="field"><span>Note</span>
         <input class="input" bind:value={gift.d.note} placeholder="Ex. acte Me Dupont, réf. …" />
       </label>

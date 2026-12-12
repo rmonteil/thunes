@@ -238,6 +238,13 @@ export const STATIC = {
     text: "Une somme d'argent ou des titres, ou un de tes comptes et biens. Choisir un compte ou un bien met à jour ses titulaires (case cochée) : le bénéficiaire en devient propriétaire, ou nu-propriétaire.",
     example: "La maison de famille donnée en nue-propriété à tes deux enfants.",
   },
+  "gift.outside_share": {
+    source: "civil_recall",
+    title: "Hors part successorale",
+    text: "Par défaut, une donation à un héritier est une avance sur sa part d'héritage : à ton décès, elle est ajoutée à la succession pour calculer les parts, et il reçoit d'autant moins (c'est le « rapport », quel que soit l'âge du don). Faite « hors part successorale » (mention dans l'acte), elle s'ajoute à sa part au lieu de s'y imputer, dans la limite de la quotité disponible (la moitié avec un enfant, un tiers avec deux, un quart avec trois ou plus). Une donation-partage et un présent d'usage ne sont jamais rapportés.",
+    example: "Tu as donné 100 000 € à ta fille et laisses 300 000 € à tes deux enfants : chacun a droit à 200 000 €, ta fille reçoit 100 000 € et son frère 200 000 €.",
+    where: "Dans l'acte de donation ou la déclaration de don manuel : la mention « hors part successorale » ou « par préciput ». Sans mention, c'est une avance.",
+  },
   "gift.right": {
     source: "demembrement",
     title: "Droit transmis",
@@ -322,6 +329,12 @@ export const STATIC = {
     title: "Titulaires",
     text: "À qui appartient le compte, et dans quelle proportion. Un compte joint se partage souvent 50/50. Pour un bien donné avec réserve d'usufruit, choisis « usufruit » pour le donateur et « nue-propriété » pour les enfants.",
     example: "Compte joint d'un couple : toi 50 %, ton conjoint 50 %.",
+  },
+  "usufruct_reversion": {
+    title: "Réversion d'usufruit",
+    text: "Clause de l'acte de donation : quand les deux parents donnent la nue-propriété en gardant l'usufruit, celui qui survit garde l'usufruit de tout le bien. Sans elle, la part d'usufruit du premier qui décède revient aux nus-propriétaires. Entre époux, cette réversion ne coûte pas de droits.",
+    where: "Dans l'acte de donation, chez le notaire (« réserve d'usufruit au profit du donateur et, après son décès, de son conjoint »).",
+    source: "gift_exemptions",
   },
 } satisfies Record<string, HelpEntry>;
 
@@ -623,6 +636,12 @@ export function helpFor(key: HelpKey, ctx: HelpCtx = {}): HelpEntry {
 
 /** Inheritance excluding life insurance (Transmission). */
 export const SUCCESSION_HELP: Record<string, HelpEntry> = {
+  civil_recall: {
+    title: "Donations rapportées",
+    source: "civil_recall",
+    text: "Une donation faite à un héritier en avance sur sa part, quel que soit son âge, est ajoutée à la succession pour calculer la part de chacun, puis retirée de ce qu'il reçoit : les enfants sont traités à égalité. Les droits portent sur ce que chacun reçoit vraiment. Thunes compte chaque don à sa valeur du jour du don ; le notaire retient la valeur du bien au moment du partage (pour une somme d'argent, le montant donné). Pas de rapport pour une donation-partage, un présent d'usage ou un don « hors part successorale ».",
+    example: "300 000 € à partager entre deux enfants, dont l'une a reçu 100 000 € : 200 000 € chacun, elle reçoit 100 000 € et son frère 200 000 €.",
+  },
   gross: {
     title: "Comptes et biens de la personne",
     source: "marriage_contract",
@@ -762,7 +781,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   },
   limits: {
     title: "Ce que Thunes ne calcule pas",
-    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, le rappel fiscal des donations dans le partage civil, les legs particuliers d'un testament, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "La créance de participation aux acquêts, les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs particuliers d'un testament, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Les valeurs sont celles d'aujourd'hui. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",

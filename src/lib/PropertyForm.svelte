@@ -59,6 +59,7 @@
   let agency = $state(euros(p0?.agency_fees_cents));
   let works = $state(euros(p0?.works_cents));
   let owners = $state<OwnerRow[]>([]);
+  let reversion = $state(false);
   let loans = $state<LoanDraft[]>((p0?.loans ?? []).map(draftFromLoan));
   /** Owners in full or bare ownership: borrowers suggested for the insurance. */
   const borrowerIds = $derived(owners.filter((o) => o.right !== "usufruit").map((o) => o.person_id));
@@ -106,7 +107,10 @@
     api.marketImports().then((v) => (imports = v));
     (async () => {
       if (!people.list.length) await loadPersons();
-      if (editing) owners = ownersToRows(await api.accountOwners(initial.account!.id));
+      if (editing) {
+        owners = ownersToRows(await api.accountOwners(initial.account!.id));
+        reversion = await api.usufructReversion(initial.account!.id);
+      }
       else {
         const me = people.list.find((p) => p.relation === "moi");
         owners = me ? [{ person_id: me.id, pct: "100", right: "pleine_propriete" }] : [];
@@ -195,7 +199,7 @@
       const saved = editing
         ? await api.updateProperty(initial.account!.id, name, initial.account!.institution, archived, property)
         : await api.createProperty(name, "", property);
-      await api.setAccountOwners(saved.account_id, ownerList);
+      await api.setAccountOwners(saved.account_id, ownerList, ownerList.filter((o) => o.right === "usufruit").length >= 2 ? reversion : false);
       await keeper.finish();
       onSaved(saved.account_id);
     } catch (err) {
@@ -327,7 +331,7 @@
 
     <fieldset>
       <legend>Propriétaires <Help entry={H.proprietaires} /></legend>
-      {#if owners.length}<OwnersEditor bind:rows={owners} />{/if}
+      {#if owners.length}<OwnersEditor bind:rows={owners} bind:reversion />{/if}
       <p class="hint">
         Achat à deux : 50 % chacun. Part de SCI ou indivision avec un tiers : seulement ta part (le reste n'est
         pas suivi). Donation avec réserve d'usufruit : usufruit pour le donateur, nue-propriété répartie entre les

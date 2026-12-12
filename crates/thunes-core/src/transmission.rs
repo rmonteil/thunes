@@ -242,6 +242,10 @@ pub struct Donation {
     pub duties_paid_cents: Option<Cents>,
     #[serde(default)]
     pub note: String,
+    /// Gift « hors part successorale » (préciput): not reported when the
+    /// estate is shared, but limited to the disposable quota.
+    #[serde(default)]
+    pub outside_share: bool,
 }
 
 impl Donation {
@@ -633,6 +637,7 @@ pub fn simulate(
         account_id: None,
         duties_paid_cents: None,
         note: String::new(),
+        outside_share: false,
     };
     let mut all: Vec<&Donation> = previous.to_vec();
     all.push(&probe);
@@ -802,6 +807,9 @@ pub struct GiftDeed {
     pub update_owners: bool,
     #[serde(default)]
     pub note: String,
+    /// Made « hors part successorale »: not brought back when the estate is shared.
+    #[serde(default)]
+    pub outside_share: bool,
 }
 
 /// What a donee receives, and what it costs them.
@@ -933,6 +941,7 @@ mod tests {
             account_id: None,
             duties_paid_cents: None,
             note: String::new(),
+            outside_share: false,
         }
     }
 
@@ -1191,6 +1200,7 @@ mod tests {
                 },
             ],
             update_owners: false,
+            outside_share: false,
             note: String::new(),
         };
         let lines = plan_gift(&deed, &[], &persons, None).unwrap();

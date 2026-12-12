@@ -500,6 +500,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE persons ADD COLUMN family_side TEXT;
     ALTER TABLE persons ADD COLUMN parent_id INTEGER REFERENCES persons(id) ON DELETE SET NULL;
 "#,
+    r#"
+    -- 23: civil recall of gifts and usufruct reversion.
+    -- donations.outside_share: gift made « hors part successorale » (not reported to
+    -- the estate when it is shared). account_owners.reversion: on the death of a
+    -- usufructuary, their usufruct goes to the other usufructuaries (clause de
+    -- réversion), instead of ending.
+    ALTER TABLE donations ADD COLUMN outside_share INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE account_owners ADD COLUMN reversion INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 pub struct Store {

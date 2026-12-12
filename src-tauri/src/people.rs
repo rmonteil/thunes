@@ -50,8 +50,21 @@ pub fn set_account_owners(
     state: State<'_, AppState>,
     account_id: i64,
     owners: Vec<Owner>,
+    reversion: Option<bool>,
 ) -> Result<Vec<Owner>> {
-    state.with_store(|s| s.set_account_owners(account_id, &owners))
+    state.with_store(|s| {
+        let saved = s.set_account_owners(account_id, &owners)?;
+        if let Some(r) = reversion {
+            s.set_usufruct_reversion(account_id, r)?;
+        }
+        Ok(saved)
+    })
+}
+
+/// Whether a dismembered account carries a reversion-of-usufruct clause.
+#[tauri::command(async)]
+pub fn get_usufruct_reversion(state: State<'_, AppState>, account_id: i64) -> Result<bool> {
+    state.with_reader(|s| s.usufruct_reversion(account_id))
 }
 
 #[derive(Serialize)]
