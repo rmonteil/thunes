@@ -200,7 +200,7 @@ jobs:
           ls -l out
       - name: No Android key
         if: env.HAS_KEY != 'true'
-        run: echo "::warning::No ANDROID_KEYSTORE secret: this version ships without the Android package."
+        run: 'echo "::warning::No ANDROID_KEYSTORE secret, this version ships without the Android package."'
       - uses: actions/upload-artifact@v6
         if: env.HAS_KEY == 'true'
         with:
