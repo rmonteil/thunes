@@ -1009,6 +1009,8 @@ pub fn run() {
             declaration::declaration_set_op,
             salary::household_tax_estimate,
             salary::set_tax_notice,
+            salary::tax_notice_read,
+            salary::is_tax_notice,
             freelance::freelance_overview,
             freelance::save_activity,
             freelance::delete_activity,

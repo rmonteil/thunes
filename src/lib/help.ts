@@ -655,6 +655,13 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
 
 /** Avis d'impôt (tax notice; Revenus et impôt › Mon impôt): it prevails over the estimate. */
 export const TAX_HELP: Record<string, HelpEntry> = {
+  read_notice: {
+    source: ["tax_notice_2ddoc", "twoddoc"],
+    title: "Lire mon avis d'impôt",
+    text: "Dépose le PDF téléchargé sur impots.gouv.fr (ou une photo nette de la première page). Thunes lit le code 2D-Doc imprimé en haut de l'avis : signé par les impôts, il garantit l'année, le revenu fiscal de référence et le nombre de parts. Le reste (revenu imposable, plafond épargne retraite, réductions et crédits) est lu dans le texte. Tout se fait sur ton ordinateur, rien n'est envoyé.",
+    example: "Avis 2025 sur les revenus 2024 : 2 déclarants, 3 parts, plafonds épargne retraite des deux déclarants additionnés.",
+    where: "impots.gouv.fr › Espace particulier › Documents › Avis d'impôt (PDF).",
+  },
   year: {
     source: "income_tax_brochure",
     title: "Année des revenus",

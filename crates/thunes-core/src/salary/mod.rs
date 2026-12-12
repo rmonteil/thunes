@@ -10,6 +10,7 @@
 
 pub mod declaration;
 pub mod era;
+pub mod notice;
 pub mod pdf;
 pub mod per;
 pub mod tax;

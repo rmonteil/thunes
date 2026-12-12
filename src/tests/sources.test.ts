@@ -20,6 +20,8 @@ const OFFICIAL = [
   "www.garantiedesdepots.fr",
   "www.ecb.europa.eu",
   "www.assemblee-nationale.fr",
+  // ANTS (France Titres): the 2D-Doc standard.
+  "ants.gouv.fr",
   // Terms of the assistant's AI providers: the vendor's official documentation.
   "code.claude.com",
   "help.openai.com",

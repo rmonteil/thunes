@@ -1104,8 +1104,8 @@ pub fn report(inp: &Inputs) -> Report {
         };
         let missing = match notice {
             None => gap("tax_notice".into(), Area::Taxes, Weight::Useful, "Ton avis d'impôt".into(),
-                "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au conseil PER et à la fiscalité des retraits.".into(),
-                Some(Fix::open("revenus", "impot", "tax_notice", "Saisir mon avis")), None),
+                "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au conseil PER et à la fiscalité des retraits. Dépose le PDF de l'avis : Thunes le lit et vérifie son code 2D-Doc.".into(),
+                Some(Fix::open("revenus", "impot", "tax_notice", "Ajouter mon avis")), None),
             Some(n) if n.year.is_some_and(|y| y < expected) => gap(format!("tax_notice_old:{expected}"), Area::Taxes, Weight::Useful,
                 "Avis d'impôt à mettre à jour".into(),
                 format!("Celui saisi porte sur les revenus {} ; l'avis sur les revenus {expected} est disponible dans ton espace impots.gouv.fr.", n.year.unwrap_or_default()),
