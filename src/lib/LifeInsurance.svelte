@@ -10,6 +10,7 @@
     type LifeContract, type Person, type Right, type Union, type Unwind,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import Prevoyance from "./Prevoyance.svelte";
   import { date, money0, parseDecimal, parseEuros, shareOf } from "./format";
   import Help from "./Help.svelte";
   import { DraftKeeper } from "./drafts.svelte";
@@ -51,6 +52,7 @@
   /** People assumed to have predeceased or who waive their rights (simulation). */
   let absent = $state<number[]>([]);
   let error = $state("");
+  let prevoyance = $state<ReturnType<typeof Prevoyance>>();
 
   interface Row { b: Beneficiary; pct: string; other: boolean }
   let edit = $state<{
@@ -107,7 +109,7 @@
     estimates
       .flatMap((e) => e.contracts)
       .filter((c, i, all) => all.findIndex((x) => x.account_id === c.account_id) === i)
-      .filter((c) => !contractOf(c.account_id)?.beneficiaries.length),
+      .filter((c) => !c.cover && !contractOf(c.account_id)?.beneficiaries.length),
   );
   const ranksOf = (c: LifeContract) => [...new Set(c.beneficiaries.map((b) => b.rank))].sort((a, b) => a - b);
   const absentNames = $derived(absent.map((id) => personById(id)?.name ?? "?").join(", "));
@@ -363,6 +365,7 @@
   const stale = (d: string | null) => !d || new Date(d + "T00:00:00").getTime() < Date.now() - 5 * 365.25 * 86400e3;
   const kindLabel = (k: string, name: string) => {
     const t = k === "per" ? "PER" : "Assurance vie";
+    if (/pr[ée]voyance/i.test(name)) return "";
     return name.toLowerCase() === t.toLowerCase() ? "" : `${t} · `;
   };
 </script>
@@ -373,17 +376,17 @@
 
 <section class="card life" aria-labelledby="life-title">
   <div>
-    <h3 id="life-title">Assurance vie et PER : au décès</h3>
+    <h3 id="life-title">Assurance vie, PER et prévoyance : au décès</h3>
     <p class="muted small">
-      Qui reçoit chaque contrat et ce qui serait prélevé si le décès survenait aujourd'hui.
+      Qui reçoit chaque contrat et ce qui serait prélevé si le décès survenait aujourd'hui. Les contrats de prévoyance se saisissent plus bas.
     </p>
     <button class="bridge" onclick={() => openTransmission("ensemble")}>Ce que chacun reçoit au total, héritage compris : Vue d'ensemble</button>
   </div>
 
   {#if error}<p class="error">{error}</p>{/if}
 
-  {#if !contracts.length}
-    <p class="muted">Aucun contrat d'assurance vie ou de PER. Ajoute-en un depuis Patrimoine pour désigner ses bénéficiaires.</p>
+  {#if !contracts.length && !estimates.some((e) => e.contracts.length)}
+    <p class="muted">Aucun contrat d'assurance vie ou de PER. Ajoute-en un depuis Patrimoine pour désigner ses bénéficiaires, ou ajoute ta prévoyance ci-dessous.</p>
   {:else}
     <UnionNotice {union} consequence="Un concubin désigné bénéficiaire n'est pas exonéré : au-delà de 152 500 €, il paie des droits." />
     {#if withoutClause.length}
@@ -565,8 +568,8 @@
 
         <ul class="contracts">
           {#each est.contracts as ce (ce.account_id)}
-            {@const c = contractOf(ce.account_id)}
-            {@const empty = !c?.beneficiaries.length}
+            {@const c = ce.cover ? undefined : contractOf(ce.account_id)}
+            {@const empty = !ce.cover && !c?.beneficiaries.length}
             <li class:empty>
               <div class="c-head">
                 <div>
@@ -576,14 +579,29 @@
                     {#if ce.social_levies_cents}<span class="tag">Prélèvements sociaux {money0(ce.social_levies_cents)}</span>{/if}
                   </span>
                   <span class="muted small">
+                    {#if ce.cover}
+                      Capital décès {money0(ce.value_cents)} · {ce.base_990i_cents || ce.base_757b_cents ? `contrat individuel, droits calculés sur la prime (${money0(ce.base_990i_cents + ce.base_757b_cents)})` : "contrat d'employeur, sans droits"}
+                    {:else}
                     {kindLabel(ce.kind, ce.name)}{money0(ce.value_cents)} · versé {money0(ce.premiums_before_70_cents)} avant 70 ans{ce.premiums_after_70_cents ? `, ${money0(ce.premiums_after_70_cents)} après` : ""} ({SOURCE[ce.premiums_source]}){#if ce.exempt_1998_cents} · {money0(ce.exempt_1998_cents)} sans taxe (versés avant le 13/10/1998){/if}
+                    {/if}
                   </span>
                 </div>
+                {#if ce.cover}
+                  <button class="btn small ghost" onclick={() => prevoyance?.open(-ce.account_id)}>Modifier le contrat</button>
+                {:else}
                 <button class="btn small" class:primary={empty} class:ghost={!empty} onclick={() => open(ce.account_id)}>
                   {empty ? "Désigner les bénéficiaires" : "Modifier la clause"}
                 </button>
+                {/if}
               </div>
-              {#if c && !empty}
+              {#if ce.cover}
+                <ol class="clause" aria-label="Clause de {ce.name}">
+                  {#each [...new Set(ce.shares.map((s) => s.key.person_id + s.key.label))] as k}
+                    {@const sh = ce.shares.filter((s) => s.key.person_id + s.key.label === k)}
+                    <li class="rank used">{sh[0].name} {ce.shares.length > 1 ? shareOf(sh.reduce((t, s) => t + s.fraction, 0)) : ""}<span class="badge">appliqué</span></li>
+                  {/each}
+                </ol>
+              {:else if c && !empty}
                 <ol class="clause" aria-label="Clause de {ce.name}">
                   {#each ranksOf(c) as r, i}
                     <li class="rank" class:used={ce.rank_used === r} class:skipped={ce.rank_used !== null && r < ce.rank_used}>
@@ -614,12 +632,15 @@
         <li><b>Après 70 ans et héritage.</b> Versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. L'héritage hors assurance vie (comptes et biens de l'assuré, usufruit exclu) passe d'abord : il consomme l'abattement de succession et place ces primes dans les tranches suivantes. Héritiers retenus : ceux de la Vue d'ensemble, avec l'option du conjoint qui y est choisie (usufruit de tout par défaut) ; en communauté, les biens du couple comptent pour moitié.</li>
         <li><b>Qui est exonéré.</b> L'époux et le partenaire de PACS (art. 796-0 bis), mais pas le concubin ; le frère ou la sœur qui remplit les conditions de l'art. 796-0 ter ; les organismes listés à l'art. 795 (État, collectivités, associations et fondations reconnues d'utilité publique, fonds de dotation…), pas une simple association d'intérêt général. Bénéficiaire handicapé : 159&nbsp;325&nbsp;€ d'abattement en plus sur le 757 B. Clause démembrée : usufruit et nue-propriété taxés selon le barème de l'art. 669.</li>
         <li><b>Couples et contrats à deux.</b> Dénouement au premier décès, le capital est versé au décès de chacun ; au second décès, le contrat continue pour le survivant et n'est taxé qu'à son décès (le plus jeune est supposé survivre). Contrats non dénoués en communauté (ceux du conjoint, ou co-souscrits au second décès) : la moitié entre dans le partage civil (Praslicka) sans être taxée (réponse Ciot, 2016).</li>
+        <li><b>Prévoyance.</b> Le capital décès d'un contrat d'employeur (ou Madelin) n'est pas soumis au prélèvement de l'assurance vie ; pour un contrat individuel, seule la prime annuelle compte, pas le capital. Les rentes de conjoint et d'éducation ne sont pas comptées.</li>
         <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Petits-enfants venant à la place d'un enfant décédé, enfants d'une autre union, parents et frères et sœurs sans enfant : d'après les fiches de Mon foyer. L'assureur et le notaire font foi.</li>
       </ul>
-      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="inheritance_tax" /></p>
+      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="inheritance_tax" /> <SourceLink id="death_cover_tax" /></p>
     </details>
   {/if}
 </section>
+
+<Prevoyance bind:this={prevoyance} onChanged={load} />
 
 {#if edit}
   {@const e = edit}

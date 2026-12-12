@@ -734,6 +734,55 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
 };
 
 /** Transmission › overview: estate, life insurance and gifts together. */
+/** Death covers (prévoyance), Transmission › Assurance vie, PER, prévoyance. */
+export const COVER_HELP: Record<string, HelpEntry> = {
+  what: {
+    title: "La prévoyance",
+    source: "death_cover_tax",
+    text: "Une assurance, pas une épargne : elle ne rapporte rien et on ne peut rien en retirer. Si l'assuré décède, l'assureur verse un capital aux bénéficiaires de la clause, hors succession. Elle couvre aussi souvent l'arrêt de travail et l'invalidité. Celle de ton employeur (contrat collectif) n'est pas soumise au prélèvement de l'assurance vie : le capital arrive sans droits.",
+    example: "Capital de 300 % du salaire brut, salaire de 45 000 € : 135 000 € versés à ton conjoint, sans droits.",
+    where: "Notice d'information remise par ton employeur (ou ton espace en ligne chez l'assureur). Ta part de cotisation figure sur ta fiche de paie, ligne « Prévoyance ».",
+  },
+  kind: {
+    title: "Type de contrat",
+    source: "death_cover_tax",
+    text: "Collectif : souscrit par ton employeur pour les salariés (ou contrat Madelin d'indépendant). Hors prélèvement de l'assurance vie. Individuel : une assurance décès que tu as prise toi-même ; seule la prime de la dernière année compte pour l'abattement de 152 500 € par bénéficiaire, donc en pratique pas de droits non plus.",
+  },
+  capital: {
+    title: "Capital décès",
+    text: "Souvent un pourcentage du salaire brut annuel (le « salaire de référence » du contrat), parfois majoré selon ta situation de famille ou par enfant à charge. Certains contrats le doublent en cas d'accident : Thunes compte le capital de base.",
+    example: "300 % du salaire + 100 % par enfant à charge, 2 enfants, salaire 40 000 € : 500 % × 40 000 € = 200 000 €.",
+    where: "Notice d'information, tableau des garanties, ligne « Décès toutes causes ».",
+  },
+  salary: {
+    title: "Salaire de référence",
+    text: "Le brut des douze derniers mois, en général. Laisse vide : Thunes l'additionne d'après tes bulletins de paie (et l'extrapole s'il en manque).",
+  },
+  dependents: {
+    title: "Enfants à charge",
+    text: "Au sens de ton contrat (la notice dit jusqu'à quel âge, et s'ils doivent étudier). Laisse vide : Thunes compte les enfants mineurs de l'assuré.",
+  },
+  premium: {
+    title: "Prime annuelle",
+    source: "death_cover_tax",
+    text: "Contrat individuel seulement : ce que tu paies par an. C'est elle, et non le capital, qui entre dans le calcul des droits au décès.",
+  },
+  ends: {
+    title: "Fin de la garantie",
+    text: "Un contrat d'employeur s'arrête quand tu quittes l'entreprise (avec parfois un maintien temporaire, la portabilité) ou à la retraite. Indique la date si tu la connais : après, Thunes ne compte plus le capital.",
+  },
+  annuities: {
+    title: "Rentes",
+    text: "En plus du capital, certains contrats versent une rente au conjoint (rente de conjoint) et une rente à chaque enfant jusqu'à un âge donné (rente éducation). Thunes les affiche à part : elles ne sont pas comptées dans ce que chacun reçoit.",
+    where: "Notice d'information, lignes « Rente de conjoint » et « Rente éducation ».",
+  },
+  clause: {
+    title: "Bénéficiaires",
+    text: "Sans désignation de ta part, la clause type du contrat s'applique : le plus souvent ton conjoint ou partenaire de PACS, à défaut tes enfants à parts égales, à défaut tes héritiers (certains contrats ajoutent le concubin ou les parents). Tu peux désigner d'autres bénéficiaires auprès de l'assureur, par écrit.",
+    where: "Notice d'information, article « Bénéficiaires du capital décès ».",
+  },
+};
+
 export const ESTATE_HELP: Record<string, HelpEntry> = {
   horizon: {
     title: "Quand ?",
@@ -788,9 +837,9 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
     text: "Sa part des comptes et biens hors assurance vie, à leur valeur pour les droits : un usufruit ou une nue-propriété est compté selon l'âge du conjoint (barème fiscal).",
   },
   insurance: {
-    source: "assurance_vie",
-    title: "Assurance vie et PER",
-    text: "Le capital versé par les contrats dont il est bénéficiaire, après prélèvements sociaux. Hors succession : la clause bénéficiaire décide, et chaque bénéficiaire a 152 500 € sans droits sur les versements faits avant 70 ans.",
+    source: ["assurance_vie", "death_cover_tax"],
+    title: "Assurance vie, PER et prévoyance",
+    text: "Le capital versé par les contrats dont il est bénéficiaire, après prélèvements sociaux. Hors succession : la clause bénéficiaire décide, et chaque bénéficiaire a 152 500 € sans droits sur les versements faits avant 70 ans. Le capital décès d'une prévoyance d'employeur arrive sans droits.",
   },
   recovered: {
     source: "demembrement",

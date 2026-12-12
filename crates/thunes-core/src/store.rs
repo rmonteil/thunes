@@ -17,6 +17,7 @@ mod bilan;
 mod conversations;
 mod crypto;
 mod custom;
+mod death_cover;
 mod deposits;
 mod documents;
 mod dossier;
@@ -536,6 +537,39 @@ const MIGRATIONS: &[&str] = &[
         amount_cents INTEGER,
         note TEXT NOT NULL DEFAULT ''
     );
+"#,
+    r#"
+    -- 24: death covers (prévoyance): capital paid on death, annuities, and their
+    -- beneficiary clause (no row: the contract's default clause applies).
+    CREATE TABLE death_covers (
+        id                       INTEGER PRIMARY KEY,
+        insured_id               INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+        insurer                  TEXT    NOT NULL DEFAULT '',
+        kind                     TEXT    NOT NULL DEFAULT 'collectif',
+        capital_mode             TEXT    NOT NULL DEFAULT 'salaire',
+        capital_cents            INTEGER,
+        salary_share_bp          INTEGER,
+        child_share_bp           INTEGER,
+        salary_cents             INTEGER,
+        dependents               INTEGER,
+        annual_premium_cents     INTEGER,
+        ends_on                  TEXT,
+        spouse_annuity_cents     INTEGER,
+        education_annuity_cents  INTEGER,
+        education_until_age      INTEGER,
+        notes                    TEXT    NOT NULL DEFAULT '',
+        reviewed_on              TEXT
+    );
+    CREATE TABLE death_cover_beneficiaries (
+        id          INTEGER PRIMARY KEY,
+        cover_id    INTEGER NOT NULL REFERENCES death_covers(id) ON DELETE CASCADE,
+        rank        INTEGER NOT NULL,
+        person_id   INTEGER REFERENCES persons(id),
+        label       TEXT    NOT NULL DEFAULT '',
+        kinship     TEXT    NOT NULL,
+        share_bp    INTEGER NOT NULL
+    );
+    CREATE INDEX death_cover_beneficiaries_by_cover ON death_cover_beneficiaries(cover_id);
 "#,
 ];
 

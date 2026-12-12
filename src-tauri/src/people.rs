@@ -4,6 +4,7 @@ use chrono::Local;
 use serde::Serialize;
 use tauri::State;
 use thunes_core::Result;
+use thunes_core::death_cover::{CoverView, DeathCover};
 use thunes_core::life_insurance::{self, Beneficiary, Contract, InsuredEstimate, Union};
 use thunes_core::model::Cents;
 use thunes_core::people::{Dismemberment, NewPerson, Owner, Person};
@@ -318,4 +319,34 @@ pub fn set_person_photo(
 #[tauri::command(async)]
 pub fn delete_person_photo(state: State<'_, AppState>, person_id: i64) -> Result<()> {
     state.with_store(|s| s.delete_person_photo(person_id))
+}
+
+#[derive(Serialize)]
+pub struct DeathCoverReport {
+    covers: Vec<CoverView>,
+    /// `(person, yearly amount)`: employee prévoyance contributions on the payslips
+    /// of the last twelve months.
+    provident: Vec<(i64, Cents)>,
+}
+
+/// Death covers (prévoyance) with what they would pay today.
+#[tauri::command(async)]
+pub fn death_cover_report(state: State<'_, AppState>) -> Result<DeathCoverReport> {
+    let today = Local::now().date_naive();
+    state.with_reader(|s| {
+        Ok(DeathCoverReport {
+            covers: s.death_cover_views(today)?,
+            provident: s.provident_contributions(today)?,
+        })
+    })
+}
+
+#[tauri::command(async)]
+pub fn save_death_cover(state: State<'_, AppState>, cover: DeathCover) -> Result<i64> {
+    state.with_store(|s| s.save_death_cover(&cover))
+}
+
+#[tauri::command(async)]
+pub fn delete_death_cover(state: State<'_, AppState>, id: i64) -> Result<()> {
+    state.with_store(|s| s.delete_death_cover(id))
 }

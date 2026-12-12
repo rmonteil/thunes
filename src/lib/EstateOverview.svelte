@@ -2,7 +2,7 @@
   // Famille › Transmission › Vue d'ensemble: on each death, what every person receives
   // through the estate, the marriage contract and life insurance, what they already
   // received as gifts, and the duties. The engines stay single sources: the clauses
-  // and contracts live in « Assurances vie et PER », the envelopes and the simulator in
+  // and contracts live in « Assurance vie, PER, prévoyance », the envelopes and the simulator in
   // « Donations »; this page sums them up and links there.
   import {
     api, errorMessage,
@@ -128,7 +128,7 @@
       const owned = Math.round(survivor.inheritance_cents * (survivor.full / Math.max(1e-9, survivor.full + survivor.usufruct))) + survivor.matrimonial_cents;
       if (owned > 0) s.push(`reçoit ${money0(owned)} en pleine propriété`);
       if (survivor.usufruct_base_cents > 0) s.push(`a l'usage de ${money0(survivor.usufruct_base_cents)} de biens`);
-      if (survivor.insurance_cents > 0) s.push(`touche ${money0(survivor.insurance_cents)} d'assurance vie`);
+      if (survivor.insurance_cents > 0) s.push(`touche ${money0(survivor.insurance_cents)} d'assurance${survivor.cover_cents === survivor.insurance_cents ? " (prévoyance)" : survivor.cover_cents > 0 ? " vie et de prévoyance" : " vie"}`);
       if (s.length) bits.push(`${survivor.name} ${list(s)}`);
     }
     if (others.length) {
@@ -170,7 +170,7 @@
         <div class="kpis">
           <div>
             <span class="muted small">Transmis, net de droits</span><b class="num good">{money0(event.net_cents)}</b>
-            {#if event.insurance_cents}<span class="muted small">dont {money0(event.insurance_cents)} d'assurance vie et PER</span>{/if}
+            {#if event.insurance_cents}<span class="muted small">dont {money0(event.insurance_cents)} d'assurance vie et PER{event.cover_cents ? ` (prévoyance comprise : ${money0(event.cover_cents)})` : ""}</span>{/if}
           </div>
           <div><span class="muted small">Droits à payer</span><b class="num" class:down={event.duties_cents > 0}>{money0(event.duties_cents)}{succ && !succ.estate.complete ? " au moins" : ""}</b></div>
           {#if event.gifts_cents}<div><span class="muted small">Déjà donné de son vivant</span><b class="num">{money0(event.gifts_cents)}</b></div>{/if}
@@ -200,7 +200,7 @@
                 <th class="num">Déjà reçu en donation <Help entry={ESTATE_HELP.gifts} /></th>
                 <th class="num">Héritage <Help entry={ESTATE_HELP.inheritance} /></th>
                 {#if event.recipients.some((r) => r.matrimonial_cents)}<th class="num">Contrat de mariage <Help entry={ESTATE_HELP.matrimonial} /></th>{/if}
-                <th class="num">Assurance vie et PER <Help entry={ESTATE_HELP.insurance} /></th>
+                <th class="num">{event.cover_cents ? "Assurance vie, PER, prévoyance" : "Assurance vie et PER"} <Help entry={ESTATE_HELP.insurance} /></th>
                 {#if event.recipients.some((r) => r.recovered_cents)}<th class="num">Récupère sans droits <Help entry={ESTATE_HELP.recovered} /></th>{/if}
                 <th class="num">Droits</th>
                 <th class="num">Reçoit, net</th>
@@ -225,7 +225,10 @@
                   <td class="num muted">{r.gifts_cents ? money0(r.gifts_cents) : "—"}</td>
                   <td class="num">{r.inheritance_cents ? money0(r.inheritance_cents) : "—"}</td>
                   {#if event.recipients.some((x) => x.matrimonial_cents)}<td class="num">{r.matrimonial_cents ? money0(r.matrimonial_cents) : "—"}</td>{/if}
-                  <td class="num">{r.insurance_cents ? money0(r.insurance_cents) : "—"}</td>
+                  <td class="num">
+                    {r.insurance_cents ? money0(r.insurance_cents) : "—"}
+                    {#if r.cover_cents > 0 && r.cover_cents < r.insurance_cents}<span class="muted small block">dont {money0(r.cover_cents)} de prévoyance</span>{:else if r.cover_cents > 0}<span class="muted small block">prévoyance</span>{/if}
+                  </td>
                   {#if event.recipients.some((x) => x.recovered_cents)}<td class="num">{r.recovered_cents ? money0(r.recovered_cents) : "—"}</td>{/if}
                   <td class="num" class:down={r.duties_cents > 0}>{r.exempt && !r.duties_cents ? "exonéré" : money0(r.duties_cents)}</td>
                   <td class="num strong">{money0(r.net_cents)}</td>
@@ -348,7 +351,7 @@
         {/if}
 
         <p class="links">
-          <button class="bridge" onclick={() => openTransmission("assurances")}>Qui reçoit chaque contrat, et les clauses : Assurances vie et PER</button>
+          <button class="bridge" onclick={() => openTransmission("assurances")}>Qui reçoit chaque contrat, et les clauses : Assurance vie, PER, prévoyance</button>
         </p>
       {/if}
     </section>
