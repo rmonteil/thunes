@@ -297,3 +297,25 @@ fn dollar_line_shows_native_price_and_fx_effect() {
     // $1,000 bought when $1 = €0.80, now worth €1,000: +€200 due to exchange rates.
     assert_eq!(l.fx_effect_cents, Some(200_00));
 }
+
+#[test]
+fn partial_sale_gain_uses_the_weighted_average_cost() {
+    // Example of the 2074 notice: 100 at 95 € and 200 at 110 € → average 105 €.
+    let txs = vec![
+        tx("2024-01-08", TxKind::Buy, 100.0, 9_500_00),
+        tx("2024-06-01", TxKind::Buy, 200.0, 22_000_00),
+        tx("2025-03-01", TxKind::Sell, 150.0, 18_000_00),
+        tx("2025-09-01", TxKind::Sell, 150.0, 15_000_00),
+        // More than what is known: cost unknown.
+        tx("2026-01-05", TxKind::Sell, 10.0, 1_000_00),
+    ];
+    let r = realized_gains(&txs);
+    assert_eq!(r.len(), 3);
+    let first = r.iter().find(|x| x.date == d("2025-03-01")).unwrap();
+    assert_eq!(first.cost_cents, Some(15_750_00));
+    assert_eq!(first.gain_cents, Some(2_250_00));
+    let second = r.iter().find(|x| x.date == d("2025-09-01")).unwrap();
+    // The first sale does not change the average cost of the shares left.
+    assert_eq!(second.gain_cents, Some(-750_00));
+    assert_eq!(r[0].cost_cents, None);
+}

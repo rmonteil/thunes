@@ -12,6 +12,18 @@
   import { INDICES, KIND_LABEL, SECTORS, isinProblem, looksLikeIsin, parseNumber, pct, qty, unitPrice } from "./securities";
 
   let { account, onChanged, onLines = () => {} }: { account: Account; onChanged: () => void; onLines?: (n: number) => void } = $props();
+  /** Realized gains per year (null when a sale's purchase price is unknown). */
+  const realizedYears = $derived.by(() => {
+    const by = new Map<number, { year: number; sales: number; gain: number | null }>();
+    for (const r of view?.realized ?? []) {
+      const y = Number(r.date.slice(0, 4));
+      const e = by.get(y) ?? { year: y, sales: 0, gain: 0 };
+      e.sales += 1;
+      e.gain = e.gain === null || r.gain_cents === null ? null : e.gain + r.gain_cents;
+      by.set(y, e);
+    }
+    return [...by.values()].sort((a, b) => b.year - a.year);
+  });
 
   let view = $state<PositionsView | null>(null);
   let error = $state("");
@@ -432,6 +444,42 @@
     {/if}
   {/if}
 
+  {#if view?.realized?.length}
+    {@const isPea = account.kind === "pea" || account.kind === "pea_pme"}
+    <details class="realized">
+      <summary>
+        Titres vendus : plus-values réalisées <Help topic="position.realized" />
+      </summary>
+      <ul class="years">
+        {#each realizedYears as y (y.year)}
+          <li>
+            <span><b>{y.year}</b> · {y.sales} vente{y.sales > 1 ? "s" : ""}</span>
+            {#if y.gain !== null}
+              <b class="num" class:up={y.gain > 0} class:down={y.gain < 0}>{signedMoney(y.gain)}</b>
+            {:else}
+              <span class="muted small-note">achats manquants : importe les avis d'opéré d'achat</span>
+            {/if}
+            <span class="muted small-note">
+              {#if isPea}dans le PEA, rien à déclarer
+              {:else if y.gain !== null}case {y.gain >= 0 ? "3VG" : "3VH"} en {y.year + 1} (préremplie si ta banque est française){/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+      <ul class="txs">
+        {#each view.realized as r (r.tx_id)}
+          <li>
+            <span><span class="muted nowrap">{date(r.date)}</span> {qty(r.quantity)} × {r.name}</span>
+            <span class="num">{money(r.proceeds_cents)}
+              {#if r.gain_cents !== null}<span class="muted"> · prix d'achat {money(r.cost_cents ?? 0)} · </span><b class:up={r.gain_cents > 0} class:down={r.gain_cents < 0}>{signedMoney(r.gain_cents)}</b>
+              {:else}<span class="muted"> · prix d'achat inconnu</span>{/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
+
   {#if adding}
     <form class="add" onsubmit={addLine}>
       <label class="field search">
@@ -541,6 +589,10 @@
 
 <style>
   .positions { display: flex; flex-direction: column; flex: none; }
+  .realized { margin-top: 8px; }
+  .realized summary { cursor: pointer; font-size: 13px; }
+  .realized .years { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+  .realized .years li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   .small-note { font-size: 12px; }
   p { margin: 0; }
   ul { list-style: none; margin: 0; padding: 0; }

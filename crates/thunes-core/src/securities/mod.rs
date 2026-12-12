@@ -296,6 +296,68 @@ pub fn holdings_from_txs(txs: &[SecTx]) -> BTreeMap<String, Holding> {
         .collect()
 }
 
+/// A sale with its capital gain: net sale price (fees deducted) minus the
+/// weighted average purchase price of the shares sold (purchase fees included),
+/// as impots.gouv.fr and form 2074 compute it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Realized {
+    pub tx_id: i64,
+    pub isin: String,
+    pub name: String,
+    pub date: NaiveDate,
+    pub quantity: f64,
+    /// Amount credited, fees deducted.
+    pub proceeds_cents: Cents,
+    /// Average cost of the shares sold; `None` when the purchases are unknown
+    /// (holding entered by hand, history incomplete).
+    pub cost_cents: Option<Cents>,
+    pub gain_cents: Option<Cents>,
+}
+
+/// Capital gain of each sale (one account's transactions), at the weighted average cost.
+pub fn realized_gains(txs: &[SecTx]) -> Vec<Realized> {
+    let mut sorted: Vec<&SecTx> = txs.iter().collect();
+    sorted
+        .sort_by(|a, b| (a.date, a.kind != TxKind::Buy).cmp(&(b.date, b.kind != TxKind::Buy)));
+    let mut acc: HashMap<String, (f64, f64)> = HashMap::new();
+    let mut out = vec![];
+    for t in sorted {
+        let e = acc.entry(t.isin.clone()).or_insert((0.0, 0.0));
+        match t.kind {
+            TxKind::Buy => {
+                e.0 += t.quantity;
+                e.1 += t.net_cents as f64 / 100.0;
+            }
+            TxKind::Sell => {
+                // Selling more than the known purchases: the cost of the rest is unknown.
+                let known = e.0 + 1e-6 >= t.quantity && e.0 > 0.0;
+                let cost = known.then(|| (e.1 / e.0 * t.quantity * 100.0).round() as Cents);
+                let q = t.quantity.min(e.0);
+                if e.0 > 0.0 {
+                    e.1 -= e.1 / e.0 * q;
+                }
+                e.0 -= q;
+                if e.0 < 1e-9 {
+                    *e = (0.0, 0.0);
+                }
+                out.push(Realized {
+                    tx_id: t.id,
+                    isin: t.isin.clone(),
+                    name: t.name.clone(),
+                    date: t.date,
+                    quantity: round_qty(t.quantity),
+                    proceeds_cents: t.net_cents,
+                    cost_cents: cost,
+                    gain_cents: cost.map(|c| t.net_cents - c),
+                });
+            }
+            TxKind::Dividend => {}
+        }
+    }
+    out.sort_by(|a, b| b.date.cmp(&a.date));
+    out
+}
+
 /// Quantities to 6 decimals (fractional shares) to avoid 0.99999…
 pub fn round_qty(q: f64) -> f64 {
     (q * 1e6).round() / 1e6
@@ -367,6 +429,8 @@ pub struct PositionsView {
     pub missing_prices: Vec<String>,
     pub txs: usize,
     pub dividends_cents: Cents,
+    /// Sales with their capital gain, most recent first.
+    pub realized: Vec<Realized>,
 }
 
 pub fn value_positions(
@@ -448,6 +512,7 @@ pub fn value_positions(
             .filter(|t| t.kind == TxKind::Dividend)
             .map(|t| t.net_cents)
             .sum(),
+        realized: realized_gains(txs),
         lines,
     }
 }

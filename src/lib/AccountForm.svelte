@@ -118,6 +118,7 @@
   }
   let owners = $state<OwnerRow[]>([]);
   let reversion = $state(false);
+  let ownersSince = $state("");
 
   onMount(async () => {
     // `autofocus` is ignored by WebKitGTK in an already displayed window: focus stays
@@ -192,7 +193,7 @@
         : await api.createAccount(input);
       // Currency first: the value entered below is in this currency.
       if (currency !== initialCurrency) saved = await api.setAccountCurrency(saved.id, currency, editing && convertExisting);
-      await api.setAccountOwners(saved.id, ownerList, ownerList.filter((o) => o.right === "usufruit").length >= 2 ? reversion : false);
+      await api.setAccountOwners(saved.id, ownerList, ownerList.filter((o) => o.right === "usufruit").length >= 2 ? reversion : false, ownersSince || null);
       if (cents !== null) await api.setValuation(saved.id, valueDate || today(), cents, invested);
       if (!editing && (FEE_KINDS.includes(kind) || OPENED_KINDS.includes(kind))) {
         const fee = FEE_KINDS.includes(kind) && feeNum !== null && Number.isFinite(feeNum) ? feeNum / 100 : null;
@@ -260,7 +261,7 @@
     {/if}
 
     {#if owners.length}
-      <OwnersEditor bind:rows={owners} bind:reversion />
+      <OwnersEditor bind:rows={owners} bind:reversion bind:since={ownersSince} accountId={editing ? initial!.id : null} />
     {/if}
 
     {#if editing}

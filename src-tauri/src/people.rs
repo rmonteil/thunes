@@ -52,14 +52,44 @@ pub fn set_account_owners(
     account_id: i64,
     owners: Vec<Owner>,
     reversion: Option<bool>,
+    since: Option<chrono::NaiveDate>,
 ) -> Result<Vec<Owner>> {
     state.with_store(|s| {
-        let saved = s.set_account_owners(account_id, &owners)?;
+        let saved = match since {
+            Some(d) => s.set_account_owners_since(account_id, &owners, d)?,
+            None => s.set_account_owners(account_id, &owners)?,
+        };
         if let Some(r) = reversion {
             s.set_usufruct_reversion(account_id, r)?;
         }
         Ok(saved)
     })
+}
+
+#[derive(Serialize)]
+pub struct OwnerPeriod {
+    until: chrono::NaiveDate,
+    owners: Vec<Owner>,
+}
+
+/// Earlier holders of an account, oldest first.
+#[tauri::command(async)]
+pub fn get_owner_periods(state: State<'_, AppState>, account_id: i64) -> Result<Vec<OwnerPeriod>> {
+    state.with_reader(|s| {
+        Ok(s.owner_periods(account_id)?
+            .into_iter()
+            .map(|(until, owners)| OwnerPeriod { until, owners })
+            .collect())
+    })
+}
+
+#[tauri::command(async)]
+pub fn delete_owner_period(
+    state: State<'_, AppState>,
+    account_id: i64,
+    until: chrono::NaiveDate,
+) -> Result<()> {
+    state.with_store(|s| s.delete_owner_period(account_id, until))
 }
 
 /// Whether a dismembered account carries a reversion-of-usufruct clause.

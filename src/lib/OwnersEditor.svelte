@@ -2,7 +2,9 @@
   import Help from "./Help.svelte";
   // Holders of an account or property: who owns what, and with which right.
   import Avatar from "./Avatar.svelte";
-  import { shareOf, today } from "./format";
+  import DateField from "./DateField.svelte";
+  import { api, errorMessage, type OwnerPeriod } from "./api";
+  import { date as fmtDate, shareOf, today } from "./format";
   import {
     RIGHT_LABELS, ageOf, people, personById, rowsToOwners, usufructRate, type OwnerRow,
   } from "./scope.svelte";
@@ -11,7 +13,51 @@
     rows = $bindable(),
     allowDismemberment = true,
     reversion = $bindable(false),
-  }: { rows: OwnerRow[]; allowDismemberment?: boolean; reversion?: boolean } = $props();
+    accountId = null,
+    since = $bindable(""),
+  }: {
+    rows: OwnerRow[];
+    allowDismemberment?: boolean;
+    reversion?: boolean;
+    /** Existing account: earlier holders are shown, and a change can take a date. */
+    accountId?: number | null;
+    /** Date from which the holders entered apply (empty: always). */
+    since?: string;
+  } = $props();
+
+  let periods = $state<OwnerPeriod[]>([]);
+  let periodError = $state("");
+  /** Holders when the form opened: a change can then be dated. */
+  let initial = $state<string | null>(null);
+  $effect(() => {
+    if (initial === null && rows.length) initial = JSON.stringify(rows);
+  });
+  const changed = $derived(initial !== null && JSON.stringify(rows) !== initial);
+  async function loadPeriods() {
+    if (!accountId) return;
+    try {
+      periods = await api.ownerPeriods(accountId);
+    } catch (e) {
+      periodError = errorMessage(e);
+    }
+  }
+  $effect(() => {
+    void accountId;
+    loadPeriods();
+  });
+  async function forget(until: string) {
+    if (!accountId) return;
+    try {
+      await api.deleteOwnerPeriod(accountId, until);
+      await loadPeriods();
+    } catch (e) {
+      periodError = errorMessage(e);
+    }
+  }
+  const describe = (p: OwnerPeriod) =>
+    p.owners
+      .map((o) => `${personById(o.person_id)?.name ?? "?"} ${shareOf(o.share_bp / 10_000)}${o.right === "pleine_propriete" ? "" : ` (${RIGHT_LABELS[o.right].toLowerCase()})`}`)
+      .join(", ");
 
   const active = $derived(people.list.filter((p) => !p.archived || rows.some((r) => r.person_id === p.id)));
   const me = $derived(people.list.find((p) => p.relation === "moi"));
@@ -148,6 +194,23 @@
       <span class="muted small">Le reste ({shareOf(1 - economic.total)}) appartient à quelqu'un qui n'est pas suivi.</span>
     {/if}
   </div>
+  {#if accountId && changed}
+    <label class="field small since">
+      <span>Ces titulaires depuis le <Help topic="owners_since" /></span>
+      <DateField bind:value={since} max={today()} />
+    </label>
+  {/if}
+  {#if periods.length}
+    <ul class="earlier small">
+      {#each periods as p, i (p.until)}
+        <li>
+          {i === 0 ? "Avant" : `Du ${fmtDate(periods[i - 1].until)} au`} {fmtDate(p.until)} : {describe(p)}
+          <button type="button" class="link" onclick={() => forget(p.until)}>Oublier</button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if periodError}<p class="error small">{periodError}</p>{/if}
   {#if allowDismemberment && usufructCount >= 2}
     <label class="check small">
       <input type="checkbox" bind:checked={reversion} />
@@ -188,4 +251,6 @@
   .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .small { font-size: 12px; margin: 0; line-height: 1.5; }
   .check { display: flex; gap: 8px; align-items: flex-start; }
+  .since { display: flex; flex-direction: column; gap: 4px; max-width: 220px; color: var(--text-secondary); }
+  .earlier { margin: 0; padding-left: 18px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 2px; }
 </style>

@@ -488,10 +488,18 @@ export interface RemoteAccount {
 export type CryptoKind = "buy" | "sell" | "trade" | "deposit" | "withdrawal" | "reward" | "fee" | "spend";
 export type CryptoClass = "auto" | "own" | "external" | "gift" | "payment" | "lost";
 export interface CryptoLeg { asset: string; qty: number; fee?: boolean }
+export interface CryptoManualEntry {
+  platform: string;
+  date: string;
+  kind: "buy" | "sell" | "deposit" | "withdrawal" | "reward";
+  asset: string;
+  qty: number;
+  eur_cents: number | null;
+}
 export interface CryptoTx {
   id: number;
   platform: string;
-  source: "api" | "csv";
+  source: "api" | "csv" | "csv_partiel" | "manuel";
   external_id: string;
   ts: string;
   kind: CryptoKind;
@@ -586,6 +594,7 @@ export interface CryptoPlatform {
   link_id: number | null;
   csv_range: [string, string] | null;
   api_range: [string, string] | null;
+  manual_range: [string, string] | null;
   info: CryptoPlatformInfo;
   value_cents: number;
   synced_cents: number | null;
@@ -630,6 +639,11 @@ export interface PositionLine {
 export interface PositionsView {
   account_id: number; lines: PositionLine[]; cash_cents: number; total_cents: number; cost_cents: number | null;
   gain_cents: number | null; oldest_price: string | null; missing_prices: string[]; txs: number; dividends_cents: number;
+  realized: RealizedGain[];
+}
+export interface RealizedGain {
+  tx_id: number; isin: string; name: string; date: string; quantity: number;
+  proceeds_cents: number; cost_cents: number | null; gain_cents: number | null;
 }
 export interface SecurityHit { isin: string; name: string; symbol: string | null; kind: SecKind; pea: boolean | null; ter: number | null; known: boolean }
 export type SecTxKind = "achat" | "vente" | "dividende";
@@ -1703,6 +1717,12 @@ export type Kinship =
   | "ligne_directe" | "petit_enfant" | "arriere_petit_enfant"
   | "epoux" | "frere_soeur" | "neveu_niece" | "petit_neveu" | "parent_4e_degre" | "autre";
 
+/** Earlier holders of an account, until a date (exclusive). */
+export interface OwnerPeriod {
+  until: string;
+  owners: Owner[];
+}
+
 export interface Donation {
   id: number;
   date: string;
@@ -2380,8 +2400,10 @@ export const api = {
   setPersonPhoto: (personId: number, image: string) => invoke<PersonPhoto>("set_person_photo", { personId, image }),
   deletePersonPhoto: (personId: number) => invoke<void>("delete_person_photo", { personId }),
   accountOwners: (accountId: number) => invoke<Owner[]>("get_account_owners", { accountId }),
-  setAccountOwners: (accountId: number, owners: Owner[], reversion?: boolean) =>
-    invoke<Owner[]>("set_account_owners", { accountId, owners, reversion: reversion ?? null }),
+  setAccountOwners: (accountId: number, owners: Owner[], reversion?: boolean, since?: string | null) =>
+    invoke<Owner[]>("set_account_owners", { accountId, owners, reversion: reversion ?? null, since: since || null }),
+  ownerPeriods: (accountId: number) => invoke<OwnerPeriod[]>("get_owner_periods", { accountId }),
+  deleteOwnerPeriod: (accountId: number, until: string) => invoke<void>("delete_owner_period", { accountId, until }),
   usufructReversion: (accountId: number) => invoke<boolean>("get_usufruct_reversion", { accountId }),
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
@@ -2458,6 +2480,8 @@ export const api = {
   cryptoForgetPlatform: (platform: string) => invoke<number>("crypto_forget_platform", { platform }),
   /** The history is authoritative: removes the hand-entered values from the platform's account. */
   cryptoUseHistory: (platform: string) => invoke<void>("crypto_use_history", { platform }),
+  cryptoAddManual: (entry: CryptoManualEntry) => invoke<number>("crypto_add_manual", { entry }),
+  cryptoDeleteManual: (id: number) => invoke<void>("crypto_delete_manual", { id }),
   bankSetup: (appId: string, privateKey: string) => invoke<BankSetup>("bank_setup", { appId, privateKey }),
   bankAuthorize: (input: {
     link_id?: number;

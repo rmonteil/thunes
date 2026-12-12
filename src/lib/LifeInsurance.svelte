@@ -154,6 +154,10 @@
     open(id);
   }
 
+  /** Opening date of the contract being edited (undefined while loading). */
+  let openedOn = $state<string | null | undefined>(undefined);
+  let showEarly = $state(false);
+
   function open(accountId: number) {
     const c = contractOf(accountId);
     if (!c) return;
@@ -171,6 +175,9 @@
       confirmClose: false,
     };
     edit.initial = snapshot();
+    openedOn = undefined;
+    showEarly = false;
+    api.accountMeta(accountId).then((m) => (openedOn = m.opened_on)).catch(() => (openedOn = null));
     tick().then(() => document.getElementById("clause-title")?.focus());
     clauseKeeper.load().then((d) => {
       if (!d?.data || !edit || edit.c.account_id !== accountId) return;
@@ -774,10 +781,15 @@
               placeholder={editEstimate ? money0(editEstimate.premiums_after_70_cents) : "auto"} />
           </label>
         </div>
+        <!-- Only an old contract can hold premiums paid before 13/10/1998. -->
         {#if accounts.find((a) => a.id === e.c.account_id)?.kind !== "per"}
-          <label class="field narrow"><span>Dont versé avant le 13/10/1998 <Help topic="life.before1998" /></span>
-            <input class="input num" bind:value={e.early} inputmode="decimal" placeholder="0 €" />
-          </label>
+          {#if e.early.trim() || showEarly || (openedOn && openedOn < "1998-10-13")}
+            <label class="field narrow"><span>Dont versé avant le 13/10/1998 <Help topic="life.before1998" /></span>
+              <input class="input num" bind:value={e.early} inputmode="decimal" placeholder="0 €" />
+            </label>
+          {:else if openedOn === null}
+            <p class="small"><button class="bridge" onclick={() => (showEarly = true)}>Contrat ouvert avant 1998 ?</button></p>
+          {/if}
         {/if}
         <p class="muted small">
           Laisse vide pour les déduire des montants versés saisis sur le compte{insuredAge !== null && insuredAge < 70 ? " (tout est avant 70 ans pour l'instant)" : ""}.

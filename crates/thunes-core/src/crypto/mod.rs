@@ -205,6 +205,83 @@ pub fn net_legs(legs: &[Leg]) -> Vec<(String, f64)> {
     out
 }
 
+/// Source of the transactions entered by hand (platform without export nor API:
+/// Revolut, Kraken, Bitpanda…).
+pub const MANUAL: &str = "manuel";
+
+/// Transaction entered by hand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ManualEntry {
+    /// Platform name as typed (« Revolut », « Kraken »…).
+    pub platform: String,
+    pub date: NaiveDate,
+    /// buy, sell, deposit, withdrawal or reward.
+    pub kind: TxKind,
+    pub asset: String,
+    pub qty: f64,
+    /// Price paid (buy), received (sell), or value on the day (deposit from
+    /// outside, reward), fees included.
+    #[serde(default)]
+    pub eur_cents: Option<Cents>,
+}
+
+/// Platform key of a name typed by hand: « Kraken » → "kraken".
+pub fn platform_key(name: &str) -> String {
+    let n = name.trim();
+    if n.eq_ignore_ascii_case(&platform_label(PERSONAL)) {
+        return PERSONAL.into();
+    }
+    n.to_lowercase()
+}
+
+impl ManualEntry {
+    /// The transaction to save, after checking the entry.
+    pub fn to_new_tx(&self, external_id: &str) -> Result<NewTx, String> {
+        let platform = platform_key(&self.platform);
+        if platform.is_empty() {
+            return Err("Indique la plateforme (Revolut, Kraken…).".into());
+        }
+        let asset = normalize_asset(&self.asset);
+        if asset.is_empty() || is_fiat(&asset) {
+            return Err("Indique la crypto (BTC, ETH…).".into());
+        }
+        if !(self.qty.is_finite() && self.qty > 0.0) {
+            return Err("La quantité doit être positive.".into());
+        }
+        if self.eur_cents.is_some_and(|c| c < 0) {
+            return Err("Un montant ne peut pas être négatif.".into());
+        }
+        let eur = |sign: f64| -> Result<Leg, String> {
+            match self.eur_cents {
+                Some(c) if c > 0 => Ok(Leg::new("EUR", sign * c as f64 / 100.0)),
+                _ => Err("Indique le montant en euros, frais compris.".into()),
+            }
+        };
+        let (legs, verb) = match self.kind {
+            TxKind::Buy => (vec![Leg::new(&asset, self.qty), eur(-1.0)?], "Achat"),
+            TxKind::Sell => (vec![Leg::new(&asset, -self.qty), eur(1.0)?], "Vente"),
+            TxKind::Deposit => (vec![Leg::new(&asset, self.qty)], "Réception"),
+            TxKind::Withdrawal => (vec![Leg::new(&asset, -self.qty)], "Envoi"),
+            TxKind::Reward => (vec![Leg::new(&asset, self.qty)], "Récompense"),
+            _ => return Err("Type d'opération non pris en charge.".into()),
+        };
+        // Midday in Paris: the date stays the one entered whatever the season.
+        let ts = self.date.and_hms_opt(11, 0, 0).expect("hour").and_utc();
+        Ok(NewTx {
+            platform,
+            external_id: external_id.into(),
+            ts,
+            kind: self.kind,
+            legs,
+            eur_cents: match self.kind {
+                TxKind::Buy | TxKind::Sell | TxKind::Reward => self.eur_cents,
+                _ => None,
+            },
+            label: format!("{verb} saisi à la main"),
+        })
+    }
+}
+
 /// Transaction saved in the vault.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tx {

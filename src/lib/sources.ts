@@ -51,6 +51,11 @@ export const SOURCES = {
     site: BOFIP,
     url: "https://bofip.impots.gouv.fr/bofip/6566-PGP.html",
   },
+  securities_gains: {
+    label: "Plus-values sur titres vendus : prix de vente net des frais, prix d'achat frais compris, moins-values reportables 10 ans",
+    site: IMPOTS,
+    url: "https://www.impots.gouv.fr/particulier/les-cessions-mobilieres",
+  },
   av_before_1998: {
     label: "Assurance vie au décès : primes versées avant le 13/10/1998, contrats souscrits avant ou après le 20/11/1991",
     site: IMPOTS,

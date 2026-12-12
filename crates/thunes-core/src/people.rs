@@ -463,6 +463,9 @@ pub struct Ownership {
     /// Dismembered accounts with a usufruct reversion clause: when a
     /// usufructuary dies, the other usufructuaries take their usufruct.
     pub reversion: std::collections::HashSet<i64>,
+    /// Earlier holders of an account, oldest first: each set held it until the date
+    /// (exclusive), from the end of the previous one. Empty: today's holders always.
+    pub periods: HashMap<i64, Vec<(NaiveDate, Vec<Owner>)>>,
 }
 
 impl Ownership {
@@ -471,6 +474,14 @@ impl Ownership {
             Some(o) if !o.is_empty() => o.clone(),
             _ => vec![Owner::full(self.default_person, FULL_SHARE)],
         }
+    }
+
+    /// Holders of an account at a date: an earlier set if it held it then.
+    pub fn owners_at(&self, account_id: i64, date: NaiveDate) -> Vec<Owner> {
+        self.periods
+            .get(&account_id)
+            .and_then(|p| p.iter().find(|(until, o)| date < *until && !o.is_empty()))
+            .map_or_else(|| self.owners_of(account_id), |(_, o)| o.clone())
     }
 
     /// Usufruct value (0..1) on a dismembered account: average of the living
@@ -489,7 +500,7 @@ impl Ownership {
     ) -> UsufructState {
         let person = |id: i64| persons.iter().find(|p| p.id == id);
         let usufruct: Vec<Owner> = self
-            .owners_of(account_id)
+            .owners_at(account_id, date)
             .into_iter()
             .filter(|o| o.right == Right::Usufruct)
             .collect();
@@ -551,7 +562,7 @@ impl Ownership {
         persons: &[Person],
         date: NaiveDate,
     ) -> Vec<(i64, f64)> {
-        let owners = self.owners_of(account_id);
+        let owners = self.owners_at(account_id, date);
         let dismembered = owners.iter().any(|o| o.right != Right::FullOwnership);
         let us = if dismembered {
             self.usufruct_at(account_id, persons, date)
@@ -589,8 +600,14 @@ impl Ownership {
     /// usufructuary moving into a new bracket of the scale (21, 31… 91 years old)
     /// and deaths. Empty for a non-dismembered account.
     pub fn share_changes(&self, account_id: i64, persons: &[Person]) -> Vec<NaiveDate> {
-        let mut dates: Vec<NaiveDate> = self
-            .owners_of(account_id)
+        let earlier = self.periods.get(&account_id);
+        let all: Vec<Owner> = earlier
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, o)| o.iter().copied())
+            .chain(self.owners_of(account_id))
+            .collect();
+        let mut dates: Vec<NaiveDate> = all
             .iter()
             .filter(|o| o.right == Right::Usufruct)
             .filter_map(|o| persons.iter().find(|p| p.id == o.person_id))
@@ -605,6 +622,7 @@ impl Ownership {
                     .filter(|d| p.death_date.is_none_or(|death| *d <= death))
                     .collect::<Vec<_>>()
             })
+            .chain(earlier.into_iter().flatten().map(|(until, _)| *until))
             .collect();
         dates.sort_unstable();
         dates.dedup();
@@ -931,6 +949,7 @@ mod tests {
         let o = Owner::full;
         let ownership = Ownership {
             reversion: Default::default(),
+            periods: Default::default(),
             default_person: 1,
             owners: HashMap::from([
                 (11, vec![o(1, 5_000), o(2, 5_000)]),
@@ -1044,6 +1063,7 @@ mod tests {
         };
         let ownership = Ownership {
             reversion: Default::default(),
+            periods: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 7,
@@ -1081,6 +1101,7 @@ mod tests {
         };
         let ownership = Ownership {
             reversion: Default::default(),
+            periods: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 9,
@@ -1146,6 +1167,7 @@ mod tests {
         };
         let ownership = Ownership {
             reversion: Default::default(),
+            periods: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 1,
@@ -1189,6 +1211,7 @@ mod tests {
         };
         let ownership = Ownership {
             reversion: Default::default(),
+            periods: Default::default(),
             default_person: 1,
             owners: HashMap::from([(
                 9,

@@ -320,11 +320,81 @@ impl Store {
                 reversion.insert(account);
             }
         }
+        let mut periods: HashMap<i64, Vec<(chrono::NaiveDate, Vec<Owner>)>> = HashMap::new();
+        let mut stmt = self.conn.prepare(
+            "SELECT account_id, until, person_id, share_bp, right FROM account_owner_periods
+             ORDER BY account_id, until, share_bp DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let until: String = r.get(1)?;
+            let right: String = r.get(4)?;
+            Ok((
+                r.get::<_, i64>(0)?,
+                parse_date(1, &until)?,
+                Owner {
+                    person_id: r.get(2)?,
+                    share_bp: r.get(3)?,
+                    right: Right::parse(&right),
+                },
+            ))
+        })?;
+        for row in rows {
+            let (account, until, owner) = row?;
+            let list = periods.entry(account).or_default();
+            match list.last_mut() {
+                Some((u, o)) if *u == until => o.push(owner),
+                _ => list.push((until, vec![owner])),
+            }
+        }
         Ok(Ownership {
             reversion,
             owners,
             default_person: self.me()?,
+            periods,
         })
+    }
+
+    /// Earlier holders of an account, oldest first, each until a date (exclusive).
+    pub fn owner_periods(&self, account_id: i64) -> Result<Vec<(chrono::NaiveDate, Vec<Owner>)>> {
+        Ok(self.ownership()?.periods.remove(&account_id).unwrap_or_default())
+    }
+
+    /// Replaces an account's holders from a date: the holders before it are kept
+    /// for the history (net worth by person, before that date).
+    pub fn set_account_owners_since(
+        &self,
+        account_id: i64,
+        owners: &[Owner],
+        since: chrono::NaiveDate,
+    ) -> Result<Vec<Owner>> {
+        let before = self.ownership()?;
+        let previous = before.owners_at(account_id, since.pred_opt().unwrap_or(since));
+        let tx = self.conn.unchecked_transaction()?;
+        // a later change replaces the periods it covers
+        tx.execute(
+            "DELETE FROM account_owner_periods WHERE account_id = ?1 AND until >= ?2",
+            params![account_id, since.to_string()],
+        )?;
+        if previous.as_slice() != owners {
+            for o in &previous {
+                tx.execute(
+                    "INSERT INTO account_owner_periods (account_id, until, person_id, share_bp, right)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![account_id, since.to_string(), o.person_id, o.share_bp, o.right.as_str()],
+                )?;
+            }
+        }
+        tx.commit()?;
+        self.set_account_owners(account_id, owners)
+    }
+
+    /// Forgets an earlier set of holders (the next one then applies further back).
+    pub fn delete_owner_period(&self, account_id: i64, until: chrono::NaiveDate) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM account_owner_periods WHERE account_id = ?1 AND until = ?2",
+            params![account_id, until.to_string()],
+        )?;
+        Ok(())
     }
 
     /// Usufruct reversion clause of a dismembered account (deed of gift or
@@ -469,6 +539,7 @@ impl Store {
         if let Some(a) = deed.account_id {
             self.get_account(a)?;
         }
+        let before = self.ownership()?;
         let tx = self.conn.unchecked_transaction()?;
         let mut ids = Vec::with_capacity(lines.len());
         for (line, share) in lines.iter().zip(&deed.donees) {
@@ -492,6 +563,19 @@ impl Store {
             ids.push(tx.last_insert_rowid());
         }
         if let Some((account_id, owners)) = &owners {
+            // the holders before the deed stay in the history
+            let previous = before.owners_at(*account_id, deed.date.pred_opt().unwrap_or(deed.date));
+            tx.execute(
+                "DELETE FROM account_owner_periods WHERE account_id = ?1 AND until >= ?2",
+                params![account_id, deed.date.to_string()],
+            )?;
+            for o in previous.iter().filter(|_| previous.as_slice() != owners.as_slice()) {
+                tx.execute(
+                    "INSERT INTO account_owner_periods (account_id, until, person_id, share_bp, right)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![account_id, deed.date.to_string(), o.person_id, o.share_bp, o.right.as_str()],
+                )?;
+            }
             write_owners(&tx, *account_id, owners)?;
         }
         tx.commit()?;
@@ -693,6 +777,36 @@ mod tests {
             family_side: None,
             parent_id: None,
         }
+    }
+
+    #[test]
+    fn earlier_holders_stay_in_the_history() {
+        let s = Store::in_memory().unwrap();
+        let me = s.me().unwrap();
+        let lea = s.create_person(&np("Léa", Relation::Spouse)).unwrap().id;
+        let a = s
+            .create_account(&NewAccount {
+                name: "Livret".into(),
+                institution: String::new(),
+                kind: AccountKind::LivretA,
+            })
+            .unwrap();
+        let d = |y| chrono::NaiveDate::from_ymd_opt(y, 1, 1).unwrap();
+        s.set_account_owners(a.id, &[Owner::full(me, FULL_SHARE)]).unwrap();
+        // joint since 2023
+        s.set_account_owners_since(a.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)], d(2023))
+            .unwrap();
+        let mine = Scope { persons: vec![me], categories: vec![] };
+        assert_eq!(s.owner_shares_at(&mine, d(2022)).unwrap()[&a.id], 1.0);
+        assert_eq!(s.owner_shares_at(&mine, d(2024)).unwrap()[&a.id], 0.5);
+        let periods = s.owner_periods(a.id).unwrap();
+        assert_eq!(periods, vec![(d(2023), vec![Owner::full(me, FULL_SHARE)])]);
+        // the same holders again: nothing to keep
+        s.set_account_owners_since(a.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)], d(2025))
+            .unwrap();
+        assert_eq!(s.owner_periods(a.id).unwrap().len(), 1);
+        s.delete_owner_period(a.id, d(2023)).unwrap();
+        assert_eq!(s.owner_shares_at(&mine, d(2022)).unwrap()[&a.id], 0.5);
     }
 
     #[test]

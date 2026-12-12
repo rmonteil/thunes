@@ -331,7 +331,25 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         })
         .collect();
     let (mut div_fr, mut div_foreign, mut foreign_sales) = (0, 0, 0);
-    for t in s.list_sec_txs(None)?.iter().filter(|t| in_year(t.date)) {
+    let all_sec_txs = s.list_sec_txs(None)?;
+    // Gains of the year's sales on foreign securities accounts (weighted average cost).
+    let mut foreign_gain_cents: Option<Cents> = Some(0);
+    for (id, (kind, foreign)) in &kind_of {
+        if *kind != AccountKind::Cto || !*foreign || w(*id) <= 0.0 {
+            continue;
+        }
+        let txs: Vec<_> = all_sec_txs.iter().filter(|t| t.account_id == *id).cloned().collect();
+        for r in thunes_core::securities::realized_gains(&txs)
+            .into_iter()
+            .filter(|r| in_year(r.date))
+        {
+            foreign_gain_cents = match (foreign_gain_cents, r.gain_cents) {
+                (Some(acc), Some(g)) => Some(acc + (g as f64 * w(*id)).round() as Cents),
+                _ => None,
+            };
+        }
+    }
+    for t in all_sec_txs.iter().filter(|t| in_year(t.date)) {
         let Some((kind, foreign)) = kind_of.get(&t.account_id) else {
             continue;
         };
@@ -452,6 +470,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         foreign_interest_cents: foreign_interest,
         corrections,
         foreign_sales,
+        foreign_gain_cents,
         holds_livrets: holds(&[
             AccountKind::LivretA,
             AccountKind::Ldds,
