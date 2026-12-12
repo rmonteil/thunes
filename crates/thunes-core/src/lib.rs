@@ -13,6 +13,7 @@ pub mod bilan;
 pub mod cash_flow;
 pub mod crypto;
 pub mod demo;
+pub mod death_cover;
 pub mod deposits;
 pub mod dossier;
 pub mod dvf;

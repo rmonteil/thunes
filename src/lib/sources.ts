@@ -62,6 +62,11 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/international-particulier/questions/je-suis-beneficiaire-dune-assurance-vie-comment-sont-imposees",
   },
   assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414") },
+  death_cover_tax: {
+    label: "Capital décès d'assurance : contrats de groupe d'une activité professionnelle hors prélèvement 990 I (§ 150), contrats non rachetables taxés sur la prime annuelle (§ 180), BOI-TCAS-AUT-60",
+    site: BOFIP,
+    url: "https://bofip.impots.gouv.fr/bofip/1335-PGP.html/identifiant=BOI-TCAS-AUT-60-20230330",
+  },
   per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982") },
   retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
   agirc_arrco: {

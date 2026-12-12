@@ -855,6 +855,28 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     clause.uc_share_bp = Some(6_000);
     s.save_life_contract(&clause)?;
     s.set_couple_union(Some(crate::life_insurance::Union::CivilPartnership))?;
+    // employer prévoyance: 300 % of the gross salary (from the payslips) + 100 % per
+    // dependent child, the contract's default clause, an education annuity
+    s.save_death_cover(&crate::death_cover::DeathCover {
+        id: 0,
+        insured_id: me,
+        insurer: "Prévoyance Novalys".into(),
+        kind: crate::death_cover::CoverKind::Group,
+        capital_mode: crate::death_cover::CapitalMode::SalaryShare,
+        capital_cents: None,
+        salary_share_bp: Some(30_000),
+        child_share_bp: Some(10_000),
+        salary_cents: None,
+        dependents: None,
+        annual_premium_cents: None,
+        ends_on: None,
+        spouse_annuity_cents: None,
+        education_annuity_cents: Some(2_400_00),
+        education_until_age: Some(18),
+        notes: "Arrêt de travail : 100 % du salaire net à partir du 91e jour.".into(),
+        reviewed_on: Some(d("2023-09-01")),
+        beneficiaries: vec![],
+    })?;
 
     // Payslips since 2021: annual raises, bonus in March, profit-sharing (intéressement) invested.
     let mut month = d("2021-01-01");

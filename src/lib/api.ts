@@ -1803,6 +1803,8 @@ export interface Recipient {
   bare: number;
   matrimonial_cents: number;
   insurance_cents: number;
+  /** Part of insurance_cents paid by death covers (prévoyance). */
+  cover_cents: number;
   recovered_cents: number;
   duties_cents: number;
   net_cents: number;
@@ -1819,6 +1821,8 @@ export interface DeathEvent {
   after_id: number | null;
   succession: SuccessionEstimate | null;
   insurance_cents: number;
+  /** Part of insurance_cents paid by death covers (prévoyance). */
+  cover_cents: number;
   insurance_to_estate_cents: number;
   insurance_deferred_cents: number;
   recipients: Recipient[];
@@ -1904,6 +1908,8 @@ export interface ContractEstimate {
   base_990i_cents: number;
   base_757b_cents: number;
   social_levies_cents: number;
+  /** Death cover (prévoyance): account_id is then minus the cover's id. */
+  cover: boolean;
   rank_used: number | null;
   to_estate: boolean;
   shares: ShareLine[];
@@ -1916,6 +1922,8 @@ export interface BeneficiaryTotal {
   kinship: Kinship;
   exempt: boolean;
   gross_cents: number;
+  /** Part of gross_cents paid by death covers (prévoyance). */
+  cover_cents: number;
   base_990i_cents: number;
   allowance_990i_cents: number;
   duties_990i_cents: number;
@@ -2039,6 +2047,56 @@ export interface InsuredEstimate {
   allowance_757b_used_cents: number;
   tax_free_room_cents: number | null;
   hints: string[];
+}
+
+/** Death cover (prévoyance): capital paid on death, annuities, beneficiary clause. */
+export interface DeathCover {
+  id: number;
+  insured_id: number;
+  insurer: string;
+  kind: "collectif" | "individuel";
+  capital_mode: "salaire" | "montant";
+  capital_cents: number | null;
+  /** Capital as a share of the reference salary, in basis points (30 000 = 300 %). */
+  salary_share_bp: number | null;
+  child_share_bp: number | null;
+  /** Reference annual gross; null = from the payslips. */
+  salary_cents: number | null;
+  /** Dependent children; null = the insured's minor children. */
+  dependents: number | null;
+  annual_premium_cents: number | null;
+  ends_on: string | null;
+  spouse_annuity_cents: number | null;
+  education_annuity_cents: number | null;
+  education_until_age: number | null;
+  notes: string;
+  reviewed_on: string | null;
+  /** Empty: the contract's default clause applies. */
+  beneficiaries: Beneficiary[];
+}
+export interface CoverView {
+  cover: DeathCover;
+  capital: {
+    capital_cents: number;
+    salary_cents: number | null;
+    salary_source: "saisi" | "bulletins" | "bulletins_partiels" | "inconnu";
+    dependents: number;
+    dependents_counted: boolean;
+  };
+  annuities: {
+    spouse_id: number | null;
+    spouse_yearly_cents: number | null;
+    education: { child_id: number; yearly_cents: number; years: number | null; total_cents: number | null }[];
+  };
+  clause: Beneficiary[];
+  default_clause: boolean;
+  active: boolean;
+  warnings: string[];
+}
+export interface DeathCoverReport {
+  covers: CoverView[];
+  /** [person, yearly amount]: employee prévoyance contributions on recent payslips. */
+  provident: [number, number][];
 }
 
 export interface LifeInsuranceReport {
@@ -2408,6 +2466,9 @@ export const api = {
   transmissionReport: () => invoke<TransmissionReport>("transmission_report"),
   lifeInsuranceReport: (absent: number[] = []) => invoke<LifeInsuranceReport>("life_insurance_report", { absent }),
   saveLifeContract: (contract: LifeContract) => invoke<LifeContract>("save_life_contract", { contract }),
+  deathCoverReport: () => invoke<DeathCoverReport>("death_cover_report"),
+  saveDeathCover: (cover: DeathCover) => invoke<number>("save_death_cover", { cover }),
+  deleteDeathCover: (id: number) => invoke<void>("delete_death_cover", { id }),
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
   transmissionOverview: (years = 0) => invoke<TransmissionOverview>("transmission_overview", { years }),

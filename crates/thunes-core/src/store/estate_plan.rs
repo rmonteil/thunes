@@ -35,6 +35,8 @@ pub struct Recipient {
     pub matrimonial_cents: Cents,
     /// Life insurance and PER, after social levies, before duties.
     pub insurance_cents: Cents,
+    /// Part of `insurance_cents` paid by death covers (prévoyance).
+    pub cover_cents: Cents,
     /// Second death: the usufruct held by the survivor ends and bare owners recover
     /// full ownership, without duties (art. 1133 of the CGI).
     pub recovered_cents: Cents,
@@ -60,6 +62,8 @@ pub struct DeathEvent {
     pub succession: Option<SuccessionEstimate>,
     /// Life insurance and PER paid on this death (after social levies).
     pub insurance_cents: Cents,
+    /// Part of `insurance_cents` paid by death covers (prévoyance).
+    pub cover_cents: Cents,
     /// Contracts without a beneficiary able to receive: their capital joins the estate.
     pub insurance_to_estate_cents: Cents,
     /// Jointly subscribed contracts that continue for the survivor.
@@ -462,6 +466,7 @@ fn blank(id: Option<i64>, name: &str, kinship: Kinship) -> Recipient {
         bare: 0.0,
         matrimonial_cents: 0,
         insurance_cents: 0,
+        cover_cents: 0,
         recovered_cents: 0,
         duties_cents: 0,
         net_cents: 0,
@@ -540,6 +545,7 @@ fn event(
             let i = entry(&mut by, b.key.person_id, &b.name, &b.key.label);
             let r = &mut by[i];
             r.insurance_cents += b.net_cents + b.duties_cents;
+            r.cover_cents += b.cover_cents;
             r.duties_cents += b.duties_cents;
             r.exempt = r.exempt || b.exempt;
             r.kinship = b.kinship;
@@ -585,6 +591,13 @@ fn event(
         succession: succ.cloned(),
         insurance_cents: ins.map_or(0, |e| {
             e.value_cents - e.social_levies_cents - e.to_estate_cents
+        }),
+        cover_cents: ins.map_or(0, |e| {
+            e.contracts
+                .iter()
+                .filter(|c| c.cover && !c.to_estate)
+                .map(|c| c.value_cents)
+                .sum()
         }),
         insurance_to_estate_cents: ins.map_or(0, |e| e.to_estate_cents),
         insurance_deferred_cents: ins.map_or(0, |e| e.deferred.iter().map(|d| d.value_cents).sum()),

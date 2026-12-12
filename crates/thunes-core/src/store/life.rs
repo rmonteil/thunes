@@ -225,9 +225,14 @@ impl Store {
                     value_cents: value,
                     valuations: vals,
                     opened_on: meta.get(&c.account_id).and_then(|m| m.opened_on),
+                    cover: None,
                 })
             })
             .collect();
+        // death covers (prévoyance) in force at the date: paid like a life insurance
+        let covers = self.death_cover_contracts(date)?;
+        let mut inputs = inputs;
+        inputs.extend(super::death_cover::cover_inputs(&covers));
         let persons = self.list_persons()?;
         let ctx = self.life_context(&contracts, &inputs, &persons, date, absent, growth)?;
         Ok(life_insurance::estimate(
