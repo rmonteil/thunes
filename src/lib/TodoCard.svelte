@@ -57,7 +57,7 @@
     <ul>
       {#each rows as r (r.key)}
         {#if r.gap}
-          <GapItem gap={r.gap} onFix={(f) => runFix(f, handlers)} onDismiss={() => dismissGap(r.gap)} />
+          <GapItem compact gap={r.gap} onFix={(f) => runFix(f, handlers)} onDismiss={() => dismissGap(r.gap)} />
         {:else}
           {@const w = r.work}
           <li class="work">

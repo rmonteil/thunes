@@ -11,7 +11,8 @@
     onFix,
     onDismiss,
     dismissed = false,
-  }: { gap: DataGap; onFix: (f: GapFix) => void; onDismiss: () => void; dismissed?: boolean } = $props();
+    compact = false,
+  }: { gap: DataGap; onFix: (f: GapFix) => void; onDismiss: () => void; dismissed?: boolean; compact?: boolean } = $props();
 </script>
 
 <li class:dismissed>
@@ -27,7 +28,8 @@
         <span class="due" class:close={n <= 7}>{n >= 0 ? `${inDays(n)} · ` : ""}{date(gap.due)}</span>
       {/if}
     {/if}
-    <div class="muted small">{gap.why}</div>
+    <!-- On Home (compact), the reason holds on one line; the full text is in the tooltip and in « Tout voir ». -->
+    <div class="muted small" class:clamp1={compact} title={compact ? gap.why : undefined}>{gap.why}</div>
   </div>
   <span class="acts">
     {#if dismissed}

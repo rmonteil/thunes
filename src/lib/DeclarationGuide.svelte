@@ -220,7 +220,9 @@
     </div>
     {#if !item.done}
       <div class="body">
-        <p id={`decl-a-${item.id}`} class="action">{item.action}</p>
+        <!-- The sentence repeats the « case : montant » chips: shown with « Détails »,
+             or when a chip has no amount (to tick, total to add up) (audit v19, R6). -->
+        {#if !item.cases.length || item.cases.some((c) => c.amount_cents === null) || open[item.id]}<p id={`decl-a-${item.id}`} class="action">{item.action}</p>{/if}
         <div class="meta">
           {#each item.cases as c}<span class="chip num">{caseText(c)}</span>{/each}
           <span class="form" title={item.form}>{FORM_LABEL[item.form] ?? item.form}</span>
@@ -287,8 +289,7 @@
         {:else if todo.length}
           <p><b>{todo.length} case{todo.length > 1 ? "s" : ""} à remplir au printemps {guide.filing_year}.</b> Coche-les au fur et à mesure.</p>
         {/if}
-        {#if guide.partial_year}<p class="small muted">Montants à ce jour : Thunes les met à jour jusqu'au 31 décembre.</p>{/if}
-        {#if calendar}<p class="small muted">{calendar}</p>{/if}
+        {#if calendar || guide.partial_year}<p class="small muted">{calendar}{#if guide.partial_year} <span title="Thunes met les montants à jour jusqu'au 31 décembre.">Montants à ce jour.</span>{/if}</p>{/if}
         {#if scoped}<p class="small muted">Ta déclaration est commune à ton foyer fiscal : choisis « Foyer » en haut pour voir toutes les cases.</p>{/if}
       </div>
       {#if guide.tax_known && guide.total_gain_cents > 0}

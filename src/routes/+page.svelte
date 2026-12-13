@@ -106,6 +106,8 @@
   });
   const me = $derived(people.list.find((p) => p.relation === "moi" && !p.archived) ?? null);
   const info = $derived(pageInfo(nav.view, tabOf(nav.view)));
+  /** Home's title: a greeting, instead of « Accueil » and a sentence under it. */
+  const hello = $derived(`${new Date().getHours() >= 18 || new Date().getHours() < 5 ? "Bonsoir" : "Bonjour"}${me ? ` ${me.name}` : ""}`);
   /** Click on the section name in the breadcrumb: its first visible page. */
   function goSection() {
     const s = sectionOf(nav.view);
@@ -523,8 +525,9 @@
               {/if}
             </div>
           {/if}
-          <h1 tabindex="-1" bind:this={pageTitle}>{info.title}</h1>
-          {#if info.question}<p class="question">{info.question}</p>{/if}
+          <!-- The page's question stays in the search (Ctrl+K) and in the title's
+               tooltip: a sentence under every title repeated it (audit v19, R1). -->
+          <h1 tabindex="-1" bind:this={pageTitle} title={info.question || undefined}>{nav.view === "accueil" ? hello : info.title}</h1>
         </div>
         <!-- Menu button and actions: a bar that stays at the top of the screen
              while scrolling, as soon as the menu is a drawer (≤ 1100 px). -->
@@ -727,7 +730,6 @@
   .top-actions { display: flex; gap: 8px; align-items: center; flex: none; }
   .titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   h1 { font-size: 24px; margin: 0; }
-  .question { margin: 0; color: var(--text-secondary); font-size: 14px; }
   .crumbs { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
   .back-btn { display: none; padding: 6px; flex: none; }
   .back-btn.hidden { visibility: hidden; }
@@ -763,7 +765,6 @@
     .top-actions .wide-only { display: none; }
     .top-actions .btn.primary { padding: 8px 10px; }
     h1 { font-size: 20px; }
-    .question { font-size: 13px; }
   }
   .assistant-btn { display: inline-flex; align-items: center; gap: 6px; position: relative; }
   .assistant-btn.on { color: var(--accent); background: var(--accent-soft); }

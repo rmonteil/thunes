@@ -353,11 +353,7 @@
 <section class="card">
   <div class="head">
     <div>
-      <h3>Connexions automatiques</h3>
-      <p class="muted">
-        Thunes lit tes soldes et les enregistre chaque jour où il se synchronise. Les clés sont
-        stockées dans ton coffre chiffré et ne quittent jamais {thisDevice}.
-      </p>
+      <h3>Connexions automatiques <Help entry={{ text: `Thunes lit tes soldes et les enregistre chaque jour où il se synchronise. Les clés sont stockées dans ton coffre chiffré et ne quittent jamais ${thisDevice}.` }} /></h3>
     </div>
     <div class="actions">
       <button class="btn" onclick={() => open("coinbase")}>+ Coinbase</button>
@@ -368,10 +364,9 @@
 
   {#if links.length === 0 && !adding}
     <div class="empty muted">
-      Aucune connexion. Coinbase et Binance se connectent en 2 minutes. La connexion d'une banque passe par Enable Banking, un service
-      gratuit mais technique (compte développeur, fichier de clé) : compte une vingtaine de minutes. Si tu n'es pas à l'aise,
-      {#if onImport}<button class="bridge" onclick={onImport}>importe plutôt tes relevés</button>{:else}importe plutôt tes relevés{/if}
-      une fois par mois : c'est aussi fiable.
+      Aucune connexion. Coinbase et Binance : 2 minutes. Une banque : une vingtaine de minutes, plus technique
+      <Help entry={{ text: "La connexion d'une banque passe par Enable Banking, un service gratuit mais technique (compte développeur, fichier de clé). Importer tes relevés une fois par mois est aussi fiable." }} />.
+      {#if onImport}<button class="bridge" onclick={onImport}>Importer plutôt tes relevés</button>{/if}
     </div>
   {/if}
 
@@ -418,11 +413,11 @@
                   </li>
                 {/each}
               </ul>
-              <p class="muted small">
+              <details class="more"><summary>Cartes, comptes ignorés</summary><p class="muted small">
                 Les cartes à débit différé sont ignorées d'office : leurs achats sont déjà comptés par le
                 prélèvement mensuel sur ton compte courant. Ignorer un compte le retire de Thunes avec son
                 historique ; « Suivre » le réimporte entièrement.
-              </p>
+              </p></details>
             {/if}
           {/if}
           {#if (l.provider === "coinbase" || l.provider === "binance") && l.status !== "error"}
@@ -651,7 +646,6 @@
 <style>
   .adv { font-size: 12px; color: var(--text-muted); margin-left: 2px; }
   .head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
-  .head p { margin: 6px 0 0; max-width: 620px; line-height: 1.5; }
   .stepper { list-style: none; display: flex; gap: 18px; padding: 0; margin: 4px 0 8px; font-size: 13px; color: var(--text-secondary); }
   .stepper li { display: flex; align-items: center; gap: 8px; }
   .stepper span {

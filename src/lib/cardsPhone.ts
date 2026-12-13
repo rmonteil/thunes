@@ -7,6 +7,15 @@
 export const CARDS_BELOW = 600;
 const MIN_FIRST = 110;
 
+/** Whether a cell's text runs over more than one line. */
+function wraps(cell: HTMLElement): boolean {
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  const tops = new Set<number>();
+  for (const r of Array.from(range.getClientRects())) if (r.height > 0) tops.add(Math.round(r.top));
+  return tops.size > 1;
+}
+
 export function cardsPhone(table: HTMLTableElement) {
   table.classList.add("cards-phone");
   // The width of the block, not of the screen: a table in a 420 px sheet on a
@@ -20,7 +29,9 @@ export function cardsPhone(table: HTMLTableElement) {
     if (!cards) {
       table.classList.remove("as-cards");
       const first = table.tBodies[0]?.rows[0]?.cells[0];
-      cards = table.offsetWidth > box.clientWidth + 1 || (!!first && first.offsetWidth > 0 && first.offsetWidth < MIN_FIRST);
+      // A narrow first column is only « squeezed » when its text wraps: a short
+      // year (« 2026 ») in a 60 px column is fine (audit v19, C11).
+      cards = table.offsetWidth > box.clientWidth + 1 || (!!first && first.offsetWidth > 0 && first.offsetWidth < MIN_FIRST && wraps(first));
     }
     table.classList.toggle("as-cards", cards);
   };

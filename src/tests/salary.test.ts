@@ -153,7 +153,7 @@ describe("Salary screen", () => {
     expect(text).toContain("Gain estimé");
     // No second savings rate anymore: points to Budget
     expect(text).not.toContain("Épargne possible");
-    expect(text).toContain("Budget › Vue d'ensemble");
+    expect(text).toContain("Ton épargne réelle");
     const link = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Utiliser mes bulletins"))!;
     link.click();
     await settle();

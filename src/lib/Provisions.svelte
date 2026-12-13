@@ -81,7 +81,7 @@
 
   {#if sum.suggestions.length}
     <div class="suggest-box">
-      <p class="small">Ces opérations permanentes reviennent rarement : une enveloppe évite qu'elles plombent le mois où elles tombent.</p>
+      <p class="small">À mettre en enveloppe <Help entry={{ text: "Ces opérations permanentes reviennent rarement : une enveloppe évite qu'elles plombent le mois où elles tombent." }} /></p>
       {#each sum.suggestions as s (s.id)}
         <div class="row small">
           <span><b>{s.label}</b> · {money0(s.amount_cents)} {PERIOD[s.period_months] ?? ""}{s.next_due ? `, prochaine le ${dateFr(s.next_due)}` : ""}</span>
@@ -116,8 +116,11 @@
               <span>attend sur tes comptes courants</span>
             {/if}
           </div>
-          {#each s.notes as n}<p class="small {n.level === 'warning' ? 'field-warn' : 'muted'}">{n.text}</p>{/each}
-          <details class="small muted"><summary>Où garder cette enveloppe ?</summary>{s.placement}</details>
+          {#each s.notes.filter((n) => n.level === "warning") as n}<p class="small field-warn">{n.text}</p>{/each}
+          <details class="more"><summary>Où garder cette enveloppe ?</summary>
+            {#each s.notes.filter((n) => n.level !== "warning") as n}<p class="small muted">{n.text}</p>{/each}
+            <p class="small muted">{s.placement}</p>
+          </details>
           <div class="actions"><button class="bridge" onclick={() => stop(s.project.id, true)}>Je ne la paie plus</button></div>
         </li>
       {/each}

@@ -59,7 +59,7 @@
       pwBusy = false;
     }
   }
-  import { go, nav, openGaps, openHypotheses, openImport, openOperations, openRules } from "./nav.svelte";
+  import { go, nav, openGaps, openImport, openOperations, openRules } from "./nav.svelte";
   import ResumeBanner from "./ResumeBanner.svelte";
   // Arriving via an old address ("rappels", "apparence"): show the right card.
   $effect(() => {
@@ -223,7 +223,7 @@
       <div class="card-head">
         <div>
           <h3>Historique des opérations</h3>
-          <p class="muted small">Ce que Thunes connaît de chaque compte. Les relevés manquants (mois sans opération, relevés récents) sont listés dans <button class="link inline" onclick={openGaps}>À faire › À compléter</button>.</p>
+          <p class="muted small">Relevés manquants : <button class="link inline" onclick={openGaps}>À faire › À compléter</button></p>
         </div>
         <button class="btn" onclick={openImport}>Importer des relevés</button>
       </div>
@@ -253,7 +253,6 @@
         <h3>Mes catégories <Help entry={CUSTOM_CAT_HELP.what} /></h3>
         <button class="btn primary" onclick={() => { catMsg = ""; catEdit = "new"; }}>+ Nouvelle catégorie</button>
       </div>
-      <p class="muted small">Pour suivre à part ce qui compte pour toi (cantine, ménage, club de foot…). Chaque catégorie est rangée dans une catégorie de Thunes, qui reste celle du budget et des indicateurs.</p>
       {#if catMsg}<p class="ok small">{catMsg}</p>{/if}
       {#if catEdit === "new"}
         <CustomCategoryForm onClose={() => (catEdit = null)} onSaved={(c) => catSaved(c.name, true)} />
@@ -291,21 +290,19 @@
     <section class="card bridge-card">
       <div>
         <h3>Règles de classement <Help entry={RULE_HELP.what} /></h3>
-        <p class="muted small">Elles sont maintenant dans Budget › Opérations, à côté de tes opérations : crée une règle d'un clic à partir d'une opération, et retrouve toutes tes règles en haut de la page.</p>
+        <p class="muted small">Dans Budget › Opérations, à côté de tes opérations.</p>
       </div>
       <button class="btn" onclick={openRules}>Ouvrir mes règles</button>
     </section>
   {:else if nav.settingsTab === "preferences"}
     <section class="card" id="usages">
       <h3>Ce qui te concerne <Help entry={USAGE_HELP} /></h3>
-      <p class="muted small">Le menu, le bouton « + Ajouter », le plan d'épargne et les projections n'affichent que ce qui te sert. Enregistré aussitôt.</p>
       <UsagePicker value={usages.list ?? detectUsages(accounts, persons)} onchange={(v) => saveUsages(v)} />
       <label class="check">
         <input type="checkbox" checked={menu.showAll} onchange={(e) => setShowAll(e.currentTarget.checked)} />
         Afficher quand même toutes les pages dans le menu
+        <Help entry={{ text: `Une page apparaît aussi d'elle-même dès qu'elle sert : Mes cryptos avec un compte crypto, Immobilier avec un bien ou un crédit, Compte commun avec un compte à plusieurs titulaires, Factures avec une facture. La recherche (${shortcut("Ctrl+K")}) trouve toujours toutes les pages.` }} />
       </label>
-      <p class="muted small">Une page apparaît aussi d'elle-même dès qu'elle sert : Mes cryptos avec un compte crypto, Immobilier avec un bien ou un crédit,
-        Compte commun avec un compte à plusieurs titulaires, Factures avec une facture. La recherche ({shortcut("Ctrl+K")}) trouve toujours toutes les pages.</p>
     </section>
     <section class="card" id="apparence">
       <h3>Affichage</h3>
@@ -315,31 +312,29 @@
           <button role="radio" aria-checked={theme === m} class:active={theme === m} onclick={() => onTheme(m as ThemeMode)}>{label}</button>
         {/each}
       </div>
-      <h4>Taille du texte</h4>
+      <h4>Taille du texte <Help entry={{ text: "Agrandit toute la fenêtre, graphiques compris, et se retrouve au prochain lancement. Ctrl + et Ctrl − ajustent ponctuellement." }} /></h4>
       <div class="theme" role="radiogroup" aria-label="Taille du texte">
         {#each TEXT_SIZES as t (t.value)}
           <button role="radio" aria-checked={textSize.value === t.value} class:active={textSize.value === t.value} onclick={() => setTextSize(t.value)}
             style:font-size="{Math.round(13 * t.zoom)}px">{t.label}</button>
         {/each}
       </div>
-      <p class="muted small">Agrandit toute la fenêtre, graphiques compris, et se retrouve au prochain lancement. Ctrl + et Ctrl − ajustent ponctuellement.</p>
-      <h4>Mode discret</h4>
+      <h4>Mode discret <Help entry={{ text: `Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite${mobile ? "" : ` ou ${shortcut("Ctrl+Maj+M")}`}, et retenu au prochain lancement.` }} /></h4>
       <div class="theme" role="radiogroup" aria-label="Mode discret">
         <button role="radio" aria-checked={!discreet.on} class:active={!discreet.on} onclick={() => setDiscreet(false)}>Montants affichés</button>
         <button role="radio" aria-checked={discreet.on} class:active={discreet.on} onclick={() => setDiscreet(true)}>Montants masqués</button>
       </div>
-      <p class="muted small">Cache tous les montants (les pourcentages restent) pour montrer l'écran sans dévoiler tes chiffres. Aussi avec l'œil en haut à droite{#if !mobile} ou {shortcut("Ctrl+Maj+M")}{/if}, et retenu au prochain lancement.</p>
       {#if !mobile}
-        <h4>Raccourcis clavier</h4>
+        <details class="more"><summary>Raccourcis clavier</summary>
         <p class="muted small">{shortcut("Ctrl+K")} pour chercher ou aller n'importe où, {shortcut("Ctrl+N")} pour ajouter quelque chose, {shortcut("Ctrl+I")} pour importer un relevé,
           {shortcut("Ctrl+Maj+M")} pour masquer les montants, {os === "macos" ? "⌥←" : "Alt+←"} pour revenir à la page précédente, Échap pour fermer une fenêtre.</p>
+        </details>
       {/if}
     </section>
     <div id="rappels"><BackgroundSettings /></div>
     <section class="card" id="assistant">
       <h3>Assistant IA</h3>
-      <p class="muted small">Facultatif. Pose tes questions sur tes finances à Claude ou ChatGPT avec ton compte, ou à une IA installée sur
-        {mobile ? "un ordinateur" : "cet ordinateur"} (rien ne sort). Une question part seulement quand tu cliques sur « Demander ».
+      <p class="muted small">Facultatif.
         {assistant.settings?.enabled
           ? assistant.settings.engine === "claude_code" ? "Activé, avec ton compte Claude."
             : assistant.settings.engine === "codex" ? "Activé, avec ton compte ChatGPT."
@@ -347,22 +342,29 @@
           : "Désactivé."}</p>
       <button class="bridge" onclick={() => go("assistant")}>{assistant.settings?.enabled ? "Ouvrir l'assistant" : "Découvrir et activer l'assistant"}</button>
     </section>
-    <p class="muted small">Les hypothèses de calcul sont maintenant là où elles servent : taux de retrait et dépenses visées dans
-      <button class="link" onclick={() => openHypotheses()}>Mon plan d'épargne › Indépendance financière</button>, mois de précaution dans l'étape « Précaution »
-      du même plan, inflation et rendements dans <button class="link" onclick={() => go("objectifs", "projections")}>Projections</button>.</p>
   {:else}
     <section class="card">
       <h3>Sécurité</h3>
-      <p class="muted small">Tes données restent sur {here}, dans un coffre chiffré. Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir.
-        L'écran qui s'affiche alors permet aussi d'ouvrir un autre coffre ou d'en créer un.</p>
+      <p class="muted small">Tes données restent sur {here}, chiffrées. <Help entry={{ text: "Verrouiller referme le coffre : il faudra ton mot de passe pour le rouvrir. L'écran qui s'affiche alors permet aussi d'ouvrir un autre coffre ou d'en créer un." }} /></p>
       <div><button class="btn" onclick={onLock}>Verrouiller maintenant</button></div>
 
+      <h4>Sauvegarde</h4>
+      <p class="muted small">
+        Une copie chiffrée de tes données, à garder sur une clé USB ou ton cloud. <Help entry={{ text: "Un seul fichier, qui s'ouvre avec ton mot de passe depuis l'écran de déverrouillage (« Restaurer une sauvegarde »), même sur un autre appareil." }} />
+        {#if lastBackup}Dernière sauvegarde : <b>{date(lastBackup)}</b>.{:else}<b class="warn">Aucune sauvegarde pour l'instant.</b>{/if}
+      </p>
+      <div class="row-actions">
+        <button class="btn primary" onclick={backup}>{mobile ? "Enregistrer une sauvegarde…" : "Créer une sauvegarde"}</button>
+        {#if backupPath && !mobile}<button class="btn ghost" onclick={() => revealItemInDir(backupPath).catch(() => {})}>Afficher le fichier</button>{/if}
+      </div>
+      {#if backupPath}<p class="small">✓ Enregistrée dans <code>{backupPath}</code></p>{/if}
+      {#if backupError}<p class="error small">{backupError}</p>{/if}
+
       {#if vault}
-        <h4>Ce coffre <Help entry={VAULTS_HELP} /></h4>
+        <details class="more"><summary>Ce coffre : nom, rappels, dossier</summary>
         <p class="muted small">
           {vaultCount > 1 ? `Un des ${vaultCount} coffres de ${here}.` : `Le seul coffre de ${here}.`}
-          Chaque coffre a son mot de passe, ses comptes et ses réglages ; la synchronisation des banques en arrière-plan ne touche que le coffre ouvert.
-          {#if vault.demo}C'est un coffre de démonstration (foyer fictif).{/if}
+          {#if vault.demo}C'est un coffre de démonstration (foyer fictif).{/if} <Help entry={VAULTS_HELP} />
         </p>
         <form class="vault-form" onsubmit={renameVault}>
           <label class="field"><span>Nom affiché à l'ouverture</span>
@@ -378,25 +380,13 @@
             <button class="btn ghost" onclick={() => revealItemInDir(vault!.location).catch(() => {})}>Afficher le dossier du coffre</button>
           </div>
         {/if}
+        </details>
         {#if vaultMsg}<p class="small" class:error={!vaultMsg.startsWith("✓")} class:ok={vaultMsg.startsWith("✓")}>{vaultMsg}</p>{/if}
       {/if}
 
       {#if vault && !vault.demo}<DeviceSyncSettings />{/if}
 
-      <h4>Sauvegarde</h4>
-      <p class="muted small">
-        Une copie chiffrée de toutes tes données, en un seul fichier. Copie-la sur une clé USB ou ton cloud : elle s'ouvre avec ton
-        mot de passe, depuis l'écran de déverrouillage (« Restaurer une sauvegarde »), même sur un autre appareil.
-        {#if lastBackup}Dernière sauvegarde : <b>{date(lastBackup)}</b>.{:else}<b class="warn">Aucune sauvegarde pour l'instant.</b>{/if}
-      </p>
-      <div class="row-actions">
-        <button class="btn primary" onclick={backup}>{mobile ? "Enregistrer une sauvegarde…" : "Créer une sauvegarde"}</button>
-        {#if backupPath && !mobile}<button class="btn ghost" onclick={() => revealItemInDir(backupPath).catch(() => {})}>Afficher le fichier</button>{/if}
-      </div>
-      {#if backupPath}<p class="small">✓ Enregistrée dans <code>{backupPath}</code></p>{/if}
-      {#if backupError}<p class="error small">{backupError}</p>{/if}
-
-      <h4>Changer le mot de passe</h4>
+      <details class="more"><summary>Changer le mot de passe</summary>
       <form class="pw-form" onsubmit={changePassword}>
         <label class="field"><span>Mot de passe actuel</span><input class="input" type="password" autocomplete="current-password" bind:value={pwOld} /></label>
         <label class="field"><span>Nouveau (8 caractères minimum)</span><input class="input" type="password" autocomplete="new-password" bind:value={pwNew} /></label>
@@ -404,6 +394,7 @@
           aria-invalid={pwConfirm && pwConfirm !== pwNew ? "true" : undefined} /></label>
         <button class="btn" disabled={pwBusy || !pwOld || pwNew.length < 8 || pwNew !== pwConfirm}>{pwBusy ? "Re-chiffrement…" : "Changer"}</button>
       </form>
+      </details>
       {#if pwMsg}<p class="small" class:error={!pwMsg.startsWith("✓")}>{pwMsg}</p>{/if}
     </section>
   {/if}

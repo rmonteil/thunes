@@ -530,10 +530,10 @@
     </div>
   </button>
 </section>
-<p class="muted small note">
+<details class="more note"><summary>Qui compte dans le foyer ?</summary><p class="muted small">
   Le foyer, c'est ceux dont le patrimoine est additionné dans « Foyer » sur tous les écrans. Le patrimoine de chacun est sa part économique : quote-part des comptes joints, valeur de l'usufruit ou de la
   nue-propriété selon le barème fiscal (art. 669 du CGI). Un compte sans titulaire renseigné est à toi.
-</p>
+</p></details>
 
 <h3 class="group-title">Tes proches, hors foyer <Help entry={PEOPLE_HELP.outsiders} /></h3>
 <section class="people" aria-label="Tes proches, hors foyer">
@@ -546,10 +546,7 @@
     </div>
   </button>
 </section>
-<p class="muted small note">
-  Ils ne comptent pas dans le patrimoine du foyer. Ils servent de cotitulaires d'un bien, de bénéficiaires d'une assurance vie, de donateurs ou de donataires.
-  {#if archived.length}Archivées : {archived.map((p) => p.name).join(", ")}.{/if}
-</p>
+{#if archived.length}<p class="muted small note">Archivées : {archived.map((p) => p.name).join(", ")}.</p>{/if}
 
 {:else}
 

@@ -13,6 +13,13 @@
   const household = $derived(active.filter((p) => p.in_household));
   const outsiders = $derived(active.filter((p) => !p.in_household));
   let catOpen = $state(false);
+  // Relatives outside the household are rarely filtered: one « Proches ▾ » menu
+  // instead of a pill each (audit v19, R4). The chosen ones show in the button.
+  let closeOpen = $state(false);
+  const chosenOutsiders = $derived(outsiders.filter((p) => scope.persons.includes(p.id)));
+  const closeLabel = $derived(
+    chosenOutsiders.length === 0 ? "Proches" : chosenOutsiders.length === 1 ? chosenOutsiders[0].name : `${chosenOutsiders.length} proches`,
+  );
 
   function togglePerson(id: number, e: MouseEvent) {
     // plain click: this person only; Ctrl/Shift + click: add or remove
@@ -53,15 +60,31 @@
         <Avatar person={p} size={20} />{p.name}
       </button>
     {/each}
-    {#if outsiders.length}<span class="sep" role="separator" aria-label="Hors foyer" title="Proches hors foyer : pas comptés dans « Foyer »"></span>{/if}
-    {#each outsiders as p (p.id)}
-      <button class="pill person outsider" class:on={scope.persons.includes(p.id)} onclick={(e) => togglePerson(p.id, e)}
-        title="{p.name} (hors foyer) · Ctrl + clic : ajouter à la sélection">
-        <Avatar person={p} size={20} />{p.name}
-      </button>
-    {/each}
     <QuickPerson onAdded={onChange} />
   </div>
+  {#if outsiders.length}
+    <div class="cats">
+      <button class="pill outsider" class:person={chosenOutsiders.length === 1} class:on={chosenOutsiders.length > 0}
+        onclick={() => (closeOpen = !closeOpen)} aria-expanded={closeOpen} aria-haspopup="true"
+        title="Proches hors foyer : pas comptés dans « Foyer »">
+        {#if chosenOutsiders.length === 1}<Avatar person={chosenOutsiders[0]} size={20} />{/if}{closeLabel} ▾
+      </button>
+      {#if closeOpen}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="veil" onclick={() => (closeOpen = false)}></div>
+        <div class="menu card" role="menu" aria-label="Proches hors foyer">
+          {#each outsiders as p (p.id)}
+            <button class="opt" role="menuitemcheckbox" aria-checked={scope.persons.includes(p.id)}
+              onclick={(e) => { togglePerson(p.id, e); if (!(e.ctrlKey || e.metaKey || e.shiftKey)) closeOpen = false; }}
+              title="{p.name} (hors foyer) · Ctrl + clic : ajouter à la sélection">
+              <Avatar person={p} size={20} />{p.name}{#if scope.persons.includes(p.id)}<span class="tick" aria-hidden="true">✓</span>{/if}
+            </button>
+          {/each}
+          <div class="menu-foot"><span class="muted foot-note">Pas comptés dans « Foyer »</span></div>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if categories}
   <div class="cats">
@@ -95,7 +118,6 @@
 </div>
 
 <style>
-  .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
   .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .group { display: flex; gap: 6px; flex-wrap: wrap; }
   /* Phone: the people stay on one line that scrolls sideways. */
@@ -143,6 +165,9 @@
     padding: 8px;
     box-shadow: var(--shadow);
   }
+  button.opt { border: none; background: none; font: inherit; color: inherit; text-align: left; width: 100%; }
+  .tick { margin-left: auto; color: var(--accent); }
+  .foot-note { font-size: 12px; padding: 4px 8px; display: block; }
   .opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
   .opt:hover { background: var(--surface-2); }
   .opt .only { margin-left: auto; border: none; background: none; color: var(--link); cursor: pointer; font-size: 12px; opacity: 0; }

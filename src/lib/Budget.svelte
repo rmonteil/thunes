@@ -28,13 +28,10 @@
   {:else if nav.budgetTab === "permanentes"}
     <StandingOrders {accounts} {version} {onChanged} />
   {:else}
-    <p class="muted small">Le compte commun ne dépend pas du filtre de personnes : il concerne tout le foyer.</p>
     <JointAccount {accounts} {persons} {version} onImport={openImport} />
   {/if}
 </div>
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
-  .muted { color: var(--text-secondary); }
-  .small { font-size: 12px; margin: 0; }
 </style>

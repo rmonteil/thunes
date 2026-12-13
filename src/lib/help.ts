@@ -894,7 +894,7 @@ export const TAX_HELP: Record<string, HelpEntry> = {
   read_notice: {
     source: ["tax_notice_2ddoc", "twoddoc"],
     title: "Lire mon avis d'impôt",
-    text: "Dépose le PDF téléchargé sur impots.gouv.fr (ou une photo nette de la première page). Thunes lit le code 2D-Doc imprimé en haut de l'avis : signé par les impôts, il garantit l'année, le revenu fiscal de référence et le nombre de parts. Le reste (revenu imposable, plafond épargne retraite, réductions et crédits) est lu dans le texte. Tout se fait dans Thunes, rien n'est envoyé.",
+    text: "Dépose le PDF téléchargé sur impots.gouv.fr (ou une photo nette de la première page). Thunes lit le code 2D-Doc imprimé en haut de l'avis : signé par les impôts, il garantit l'année, le revenu fiscal de référence et le nombre de parts. Le reste (revenu imposable, plafond épargne retraite, réductions et crédits) est lu dans le texte. Tu peux aussi glisser le fichier sur la carte. Tout se fait dans Thunes, rien n'est envoyé.",
     example: "Avis 2025 sur les revenus 2024 : 2 déclarants, 3 parts, plafonds épargne retraite des deux déclarants additionnés.",
     where: "impots.gouv.fr › Espace particulier › Documents › Avis d'impôt (PDF).",
   },
@@ -1540,7 +1540,7 @@ export const DOSSIER_HELP: Record<string, HelpEntry & { label: string; placehold
   documents: {
     label: "Documents",
     title: "Coffre de documents",
-    text: "Les documents sont rangés dans ton coffre chiffré, pas ailleurs sur l'appareil. Rattache-les à un compte ou à un bien pour les retrouver sur sa fiche.",
+    text: "Les documents sont rangés dans ton coffre chiffré, pas ailleurs sur l'appareil. Rattache-les à un compte ou à un bien pour les retrouver sur sa fiche. Ceux marqués « Dans le dossier » partent dans le fichier de tes proches.",
     example: "Conditions générales d'une assurance vie, offre de prêt, acte d'achat, avis d'impôt, livret de famille.",
   },
 };
@@ -1693,7 +1693,7 @@ export const FORECAST_HELP = {
 export const STANDING_HELP = {
   page: {
     title: "Opérations permanentes",
-    text: "Ce qui revient à date fixe sur tes comptes : loyer, salaire, abonnements, assurances, impôts, virements vers ton épargne. Thunes s'en sert pour prévoir ton solde et t'avertir d'un découvert. Les échéances trimestrielles ou annuelles (taxe foncière, assurance auto) ne se devinent pas toutes seules : ajoute-les ici.",
+    text: "Ce qui revient à date fixe sur tes comptes : loyer, salaire, abonnements, assurances, impôts, virements vers ton épargne. Thunes s'en sert seulement pour prévoir ton solde et t'avertir d'un découvert : un salaire noté ici ne compte pas en plus dans tes revenus. Les échéances trimestrielles ou annuelles (taxe foncière, assurance auto) ne se devinent pas toutes seules : ajoute-les ici.",
     source: "property_tax_dates",
     example: "Loyer 900 € le 5 de chaque mois ; taxe foncière 1 200 € chaque 15 octobre (date limite 2026, 20 octobre en ligne) ; assurance auto 180 € chaque trimestre.",
     where: "Tes prélèvements sont sur tes relevés (« PRLV »), et ton échéancier d'impôts locaux sur impots.gouv.fr, espace particulier, rubrique Paiements.",

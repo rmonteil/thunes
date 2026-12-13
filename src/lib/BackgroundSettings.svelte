@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Help from "./Help.svelte";
   // Réglages › Préférences: notifications, system tray
   // icon, automatic sync and launch at login.
   // The reminders themselves come from « À faire » (a single list), configurable
@@ -95,11 +96,7 @@
 </script>
 
 <section class="card">
-  <h3>Rappels</h3>
-  <p class="muted small">
-    Thunes te prévient par une notification du bureau quand un point de « À faire » le mérite. Pas de notification la nuit
-    (21 h – 8 h), et un même rappel au plus tous les 14 jours.
-  </p>
+  <h3>Rappels <Help entry={{ title: "Rappels", text: "Thunes te prévient par une notification du bureau quand un point de « À faire » le mérite. Pas de notification la nuit (21 h – 8 h), et un même rappel au plus tous les 14 jours. « C'est fait » ou « Ne me concerne pas » sur un point de « À faire » arrête aussi son rappel." }} /></h3>
   {#if view}
     <label class="check">
       <input type="checkbox" checked={view.prefs.reminders} onchange={(e) => save({ reminders: e.currentTarget.checked })} />
@@ -114,19 +111,14 @@
         {@const next = view.next_by_family[f.id]}
         <label class="check">
           <input type="checkbox" checked={on} onchange={(e) => toggleFamily(f.id, e.currentTarget.checked)} />
-          <span>{f.label}
-            <span class="muted small block">{f.detail}</span>
+          <span>{f.label} <Help entry={{ title: f.label, text: f.detail }} />
             {#if on && view.prefs.reminders}
-              <span class="muted small block">{next ? `Prochain rappel prévu le ${date(next)}.` : "Aucun rappel prévu dans les deux mois qui viennent."}</span>
+              <span class="muted small"> · {next ? `prochain le ${date(next)}` : "rien d'ici deux mois"}</span>
             {/if}
           </span>
         </label>
       {/each}
     </fieldset>
-    <p class="muted small">
-      Les rappels reprennent les points de <button class="link" onclick={() => openTodo()}>« À faire »</button> :
-      « C'est fait » ou « Ne me concerne pas » sur un point arrête aussi son rappel.
-    </p>
     <div><button class="btn small" onclick={test}>Envoyer une notification d'essai</button></div>
   {/if}
 </section>
@@ -137,7 +129,7 @@
     <label class="check">
       <input type="checkbox" checked={view.prefs.tray} onchange={(e) => save({ tray: e.currentTarget.checked })} />
       <span>Garder Thunes dans la barre système
-        <span class="muted small block">Fermer la fenêtre ne quitte plus Thunes : l'icône en haut de l'écran la rouvre, synchronise, verrouille ou quitte.</span>
+        <Help entry={{ text: "Fermer la fenêtre ne quitte plus Thunes : l'icône en haut de l'écran la rouvre, synchronise, verrouille ou quitte." }} />
       </span>
     </label>
     <label class="check" class:off={!view.prefs.tray}>
@@ -146,19 +138,17 @@
       <span>Synchroniser mes comptes en arrière-plan
         <span class="muted small block">
           Toutes les
-          <select class="input inline" value={view.prefs.sync_hours} disabled={!view.prefs.tray || !view.prefs.background_sync}
+          <select class="input inline" title="Les banques limitent à 4 synchros par jour quand tu n'es pas devant l'écran." value={view.prefs.sync_hours} disabled={!view.prefs.tray || !view.prefs.background_sync}
             onchange={(e) => save({ sync_hours: Number(e.currentTarget.value) })}>
             <option value={6}>6 heures</option>
             <option value={12}>12 heures</option>
             <option value={24}>24 heures</option>
-          </select>
-          (les banques limitent à 4 synchros par jour quand tu n'es pas devant l'écran).
+          </select>.
           {#if view.last_auto_sync}Dernière : {ago(view.last_auto_sync)}.{/if}
         </span>
       </span>
     </label>
-    <div class="explain">
-      <b>Et le coffre chiffré ?</b>
+    <details class="more"><summary>Et le coffre chiffré ?</summary><div class="explain">
       {#if view.prefs.tray && view.prefs.background_sync}
         Pour synchroniser et te donner le détail des rappels, Thunes garde le coffre ouvert tant qu'il tourne, fenêtre fermée
         comprise, comme quand la fenêtre est ouverte. Il se referme quand tu quittes Thunes, quand tu choisis « Verrouiller le coffre »
@@ -168,7 +158,7 @@
         sans le sujet, jusqu'à ce que tu le rouvres avec ton mot de passe.
       {/if}
       Coffre verrouillé, Thunes ne garde en clair que les dates des prochains rappels, sans sujet ni montant.
-    </div>
+    </div></details>
   {/if}
 </section>
 
@@ -178,10 +168,7 @@
     <label class="check">
       <input type="checkbox" checked={view.autostart} disabled={busy} onchange={(e) => autostart(e.currentTarget.checked)} />
       <span>Lancer Thunes à l'ouverture de ma session
-        <span class="muted small block">
-          Il démarre discrètement dans la barre système, coffre verrouillé : les rappels arrivent (sans leur sujet), la synchro
-          reprend dès que tu saisis ton mot de passe.
-        </span>
+        <Help entry={{ text: "Il démarre discrètement dans la barre système, coffre verrouillé : les rappels arrivent (sans leur sujet), la synchro reprend dès que tu saisis ton mot de passe." }} />
       </span>
     </label>
   {/if}
@@ -192,9 +179,7 @@
 <section class="card" id="mises-a-jour">
   <h3>Mises à jour</h3>
   <p class="muted small">
-    Version installée : {appVersion.value || "—"}. Thunes regarde au démarrage si une nouvelle version est sortie et te le signale
-    en haut de l'écran. Rien n'est installé sans ton accord, et tes données ne quittent pas {thisDevice} : seul le numéro de
-    version est demandé.
+    Version installée : {appVersion.value || "—"}. <Help entry={{ text: `Thunes regarde au démarrage si une nouvelle version est sortie et te le signale en haut de l'écran. Rien n'est installé sans ton accord, et tes données ne quittent pas ${thisDevice} : seul le numéro de version est demandé.` }} />
   </p>
   {#if view}
     <label class="check">
@@ -220,12 +205,7 @@
 </section>
 
 <section class="card" id="taux-officiels">
-  <h3>Taux et barèmes officiels</h3>
-  <p class="muted small">
-    Taux du Livret A et du LEP, plafond de la Sécurité sociale, barème de l'impôt : Thunes récupère chaque jour les chiffres
-    publiés depuis sa dernière version (relus sur les sites officiels) et te prévient dans « À faire » quand l'un d'eux change.
-    Seule cette liste de chiffres est téléchargée : rien de tes données ne part.
-  </p>
+  <h3>Taux et barèmes officiels <Help entry={{ text: "Taux du Livret A et du LEP, plafond de la Sécurité sociale, barème de l'impôt : Thunes récupère chaque jour les chiffres publiés depuis sa dernière version (relus sur les sites officiels) et te prévient dans « À faire » quand l'un d'eux change. Seule cette liste de chiffres est téléchargée : rien de tes données ne part." }} /></h3>
   {#if rules}
     <p class="small">
       {rules.checked_on ? `Dernière vérification : ${date(rules.checked_on)}` : "Pas encore vérifié"}{rules.feed_updated ? ` · chiffres relus le ${date(rules.feed_updated)}` : ""}.
@@ -254,5 +234,4 @@
   .muted { color: var(--text-secondary); }
   .inline { display: inline-block; width: auto; height: auto; min-height: 0; padding: 1px 22px 1px 6px; background-position: right 4px center; font-size: 12px; line-height: 1.4; vertical-align: baseline; }
   .explain { font-size: 13px; color: var(--text-secondary); background: var(--surface-2, transparent); border-left: 3px solid var(--border); padding: 8px 12px; }
-  .link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 </style>

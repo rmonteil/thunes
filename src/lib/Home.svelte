@@ -17,8 +17,6 @@
     handlers,
   }: { data: Dashboard; ind: Indicators | null; me?: Person | null; version?: number; handlers: FixHandlers } = $props();
 
-  const hour = new Date().getHours();
-  const hello = $derived(`${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"}${me ? ` ${me.name}` : ""}`);
   const main30 = $derived(data.changes.find((c) => c.days === 30) ?? null);
   /** Next deadline: the first one in « À faire › Bientôt » (one fact, one place). */
   const soon = $derived(todo.next);
@@ -29,8 +27,6 @@
       .sort((a, b) => (a.matures_on! < b.matures_on! ? -1 : 1))[0] ?? null,
   );
 </script>
-
-<p class="hello">{hello}. Voici l'essentiel ; chaque carte t'emmène à la bonne page.</p>
 
 <section class="tiles">
   <button class="card tile" onclick={() => go("patrimoine", "vue")}>
@@ -81,7 +77,6 @@
 {#if ind}<Health {ind} />{/if}
 
 <style>
-  .hello { margin: -6px 0 0; color: var(--text-secondary); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; }
   .tile {
     display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: inherit; cursor: pointer;

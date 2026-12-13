@@ -118,10 +118,7 @@
       {/each}
     </ul>
   {:else if !form}
-    <p class="muted small">
-      Un testament peut léguer un bien précis ou une somme à quelqu'un : un ami, un filleul, un enfant en plus de sa part.
-      Ajoute-les ici, la succession ci-dessus en tient compte.
-    </p>
+    <p class="muted small">Aucun legs. <Help entry={{ text: "Un testament peut léguer un bien précis ou une somme à quelqu'un : un ami, un filleul, un enfant en plus de sa part. Ajoute-les ici, la succession ci-dessus en tient compte." }} /></p>
   {/if}
 
   {#if form}

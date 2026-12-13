@@ -253,6 +253,19 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--focus);
 .suggest button { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
 /* Bridge link to another screen. */
 .bridge { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; }
+/* Detail on demand (audit v19): an explanation, a calculation or a rarely
+   needed block, folded by default under a short link-like label. One look
+   everywhere: « Comment c'est calculé », « En savoir plus », « Détail ». */
+details.more { font-size: 13px; color: var(--text-secondary); margin: 6px 0 0; }
+details.more > summary { cursor: pointer; color: var(--link); list-style: none; display: inline-flex; align-items: center; gap: 4px; width: fit-content; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "▸"; font-size: 11px; transition: transform 0.15s; }
+details.more[open] > summary::before { transform: rotate(90deg); }
+details.more > summary:hover { text-decoration: underline; }
+details.more > :not(summary) { margin: 6px 0 0; }
+details.more p { margin: 4px 0; }
+/* One line of a long secondary text, full text on hover (title attribute). */
+.clamp1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .bridge:hover { text-decoration: underline; }
 .bridge::after { content: " →"; }
 

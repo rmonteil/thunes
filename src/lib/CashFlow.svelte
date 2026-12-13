@@ -464,7 +464,6 @@
       <section class="card forecast">
         <div class="card-head">
           <h3>Solde prévu <Help entry={FORECAST_HELP.forecast} /></h3>
-          <span class="muted small">comptes courants · d'après tes opérations régulières et tes dépenses habituelles</span>
         </div>
         {#each fc.overdrafts as o (o.account_id)}
           <div class="alert" role="alert">
@@ -477,8 +476,7 @@
           <div class="fc-kpis">
             <div><span class="muted small">Aujourd'hui <Help entry={FORECAST_HELP.balances} /></span><b>{money0(fc.balance_cents)}</b></div>
             {#if av}
-              <div><span class="muted small">Vrai disponible d'ici le {dayLabel(fc.month_end ?? "")} <Help entry={PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
-                {#if promised.length}<span class="muted small">après {promised.join(", ")}</span>{/if}
+              <div><span class="muted small">Vrai disponible d'ici le {dayLabel(fc.month_end ?? "")} <Help entry={promised.length ? { ...PROVISION_HELP.available, text: `Ce mois-ci : après ${promised.join(", ")}. ${PROVISION_HELP.available.text}` } : PROVISION_HELP.available} /></span><b class:neg={av.available_cents < 0}>{money0(av.available_cents)}</b>
                 {#if av.provisions_cents + av.projects_cents > 0}<button class="bridge small" onclick={() => go("objectifs", "plan")}>Mes enveloppes et projets</button>{/if}</div>
             {/if}
             <div><span class="muted small">Fin du mois ({dayLabel(fc.month_end ?? "")})</span><b class:neg={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b></div>
@@ -541,7 +539,7 @@
           <button class="bridge small" onclick={() => openOperations({ category: "apport", from: r.from, to: r.to })}>+ {money0(fromUntracked)} venus de {onePerson ? "tes comptes" : "comptes"} non suivis</button>
         {/if}
         {#each unseenEarners as u (u.id)}
-          <span class="muted small">Revenus de {u.name} ({money0(u.cents)} prévus) absents de tes relevés : versés sur un compte que Thunes ne suit pas ?
+          <span class="muted small" title="Versés sur un compte que Thunes ne suit pas ?">{u.name} : {money0(u.cents)} prévus, absents de tes relevés.
             <button class="link" onclick={openImport}>Importer ses relevés</button></span>
         {/each}
         {#if toSortIn > 0}
