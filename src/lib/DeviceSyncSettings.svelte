@@ -66,6 +66,8 @@
     dans un dossier que tu synchronises toi-même ({mobile ? "Google Drive, Dropbox, OneDrive…" : "Google Drive, Dropbox, OneDrive, Nextcloud, Syncthing…"}).
     Facultatif : sans cela, tes données ne quittent jamais {mobile ? "ce téléphone" : "cet ordinateur"}.
   </p>
+  <!-- Steps and advice on demand (audit v19, R11). -->
+  <details class="more"><summary>Comment ça marche</summary>
   <ol class="steps small muted">
     {#if mobile}
       <li>Touche le bouton ci-dessous et choisis ton service de stockage dans la liste d'Android (Google Drive y apparaît s'il est installé).</li>
@@ -81,6 +83,7 @@
   {/if}
   <p class="small muted">Ton fichier sera stocké chez ce service, chiffré : un mot de passe long (une phrase de 4 mots ou plus) le protège même
     si ce compte était piraté. Et garde aussi des sauvegardes : une erreur faite sur un appareil part sur l'autre.</p>
+  </details>
   <div class="row-actions">
     <button class="btn primary" disabled={busy} onclick={link}>{busy ? "Enregistrement…" : "Choisir où garder la copie…"}</button>
   </div>
@@ -89,8 +92,7 @@
     <b>{STATE[view.phase] ?? ""}</b>{#if view.last_sync}{" "}· dernier échange le {syncedAt(view.last_sync)}{/if}
   </p>
   <p class="muted small">
-    Copie : <code>{view.location ?? view.label}</code>. Thunes y écrit tes modifications moins d'une minute après les avoir faites
-    (tout de suite quand tu quittes {mobile ? "l'app" : "Thunes"} ou verrouilles le coffre), et la relit à l'ouverture puis toutes les 20 secondes.
+    Copie : <code>{view.location ?? view.label}</code> <Help entry={{ text: `Thunes y écrit tes modifications moins d'une minute après les avoir faites (tout de suite quand tu quittes ${mobile ? "l'app" : "Thunes"} ou verrouilles le coffre), et la relit à l'ouverture puis toutes les 20 secondes.` }} />
     {#if view.phase === "offline" && view.message}<br /><span class="warn">{view.message}</span>{/if}
   </p>
   {#if view.phase === "remote_newer"}

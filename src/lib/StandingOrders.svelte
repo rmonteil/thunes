@@ -86,7 +86,7 @@
 
 <div class="wrap">
   <div class="toolbar">
-    <p class="muted intro">Thunes s'en sert seulement pour prévoir ton solde et t'avertir d'un découvert : un salaire noté ici ne compte pas en plus dans tes revenus. <Help entry={STANDING_HELP.page} /></p>
+    <p class="muted intro">À quoi ça sert <Help entry={STANDING_HELP.page} /></p>
     <button class="btn primary" onclick={() => (editing = {})}>+ Opération permanente</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
@@ -135,7 +135,7 @@
         <div class="card kpi"><span class="muted">Reste après</span><b class:neg={ov.monthly_in_cents < ov.monthly_out_cents}>{money0(ov.monthly_in_cents - ov.monthly_out_cents)}</b><span class="muted small">par mois, avant tes dépenses courantes</span></div>
       </section>
       {#if ov.suggestions.length}
-        <p class="muted small pending">Ces totaux ne comptent que les opérations gardées : {ov.suggestions.length} repérée{ov.suggestions.length > 1 ? "s" : ""} plus haut attend{ov.suggestions.length > 1 ? "ent" : ""} ta confirmation. Les virements entre tes comptes n'y entrent pas.</p>
+        <p class="muted small pending" title="Les virements entre tes comptes n'y entrent pas.">Sans les {ov.suggestions.length} opération{ov.suggestions.length > 1 ? "s" : ""} repérée{ov.suggestions.length > 1 ? "s" : ""} plus haut, en attente de ta confirmation.</p>
       {/if}
 
       <section class="card">

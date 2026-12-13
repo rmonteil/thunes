@@ -67,7 +67,7 @@
             </label>
             {#if freelanceHint}<p class="field-warn small">Indépendant(e) : tes revenus varient, 6 mois de dépenses sont plus prudents.</p>{/if}
           {/if}
-          {#if s.key === "per" && a.per}<div class="per-box"><PerVerdict p={a.per} /></div>{/if}
+          {#if s.key === "per" && a.per}<div class="per-box"><PerVerdict p={a.per} titled /></div>{/if}
           <div class="actions">
             {#if s.action && s.view && s.view !== "objectifs"}<button class="bridge" onclick={() => act(s)}>{s.action}</button>{/if}
             {#if s.key === "abondement" || s.key === "interessement"}<button class="bridge" onclick={() => go("revenus", "salaire")}>Noter un versement</button>{/if}

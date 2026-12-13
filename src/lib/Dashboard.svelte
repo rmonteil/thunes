@@ -385,8 +385,8 @@
             {signedMoney(yearChange.delta_cents)}</span>
           <span class="muted">sur 1 an</span>
         {/if}
+        <Help entry={{ title: "Variations", text: "Avec tes versements, biens achetés et donations ou héritages reçus : ce n'est pas que de la performance. La plus-value latente, à côté, ne compte que les gains." }} />
       </div>
-      <div class="muted hint">Variations avec tes versements, biens achetés et donations ou héritages reçus : ce n'est pas que de la performance.</div>
     {/if}
     <button class="bridge export" onclick={openBilan} title="Pour un banquier, un notaire ou un conseiller en patrimoine">Exporter le bilan patrimonial (PDF)</button>
   </div>
@@ -500,7 +500,6 @@
         {/each}
         {/if}
       </ul>
-      <p class="muted small hint">{bySplit === "personne" ? "Clique une personne pour voir sa seule courbe, plusieurs pour les comparer." : "Clique un type pour voir sa seule courbe, plusieurs pour les comparer."}</p>
       {#if fx?.exposures.length}
         <div class="fx-box small">
           <div>
@@ -683,7 +682,7 @@
   </table>
   </div>
   {#if ind && ind.fees.accounts.some((f) => f.estimated && f.fee > 0)}
-    <p class="muted small foot">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}</p>
+    <details class="more foot"><summary>Lire le tableau</summary><p class="muted small">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}</p></details>
   {/if}
 </section>
 {/if}
@@ -701,7 +700,6 @@
   .trend { font-size: 15px; font-weight: 550; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
   .trend .muted { font-weight: 400; }
   .sep { margin: 0 2px; }
-  .hint { font-size: 12px; margin-top: 4px; }
   .side { display: flex; gap: 12px; }
   .stat { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 200px; }
   .stat-value { font-size: 18px; font-weight: 600; white-space: nowrap; }
@@ -726,7 +724,6 @@
   .placeholder { height: 200px; display: grid; place-items: center; text-align: center; }
   .donut { position: relative; }
   .donut-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-  .hint { margin: 8px 0 0; }
   .alloc-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .alloc-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
   /* The name keeps at least 9 em; if the card is narrower, the figures go under it. */

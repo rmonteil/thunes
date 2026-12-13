@@ -194,9 +194,9 @@
       <h3 id="dossier-title">Ton dossier</h3>
       <p class="muted">
         {#if counts.length}Il contient {counts.join(", ")}.{:else}Il est encore vide.{/if}
-        Les comptes, contrats, crédits et donations viennent du reste de l'app : rien à ressaisir. Tu complètes ici les contacts, les consignes et les documents.
+        <Help entry={{ text: "Les comptes, contrats, crédits et donations viennent du reste de l'app : rien à ressaisir. Tu complètes ici les contacts, les consignes et les documents." }} />
       </p>
-      <p class="small">Pour un notaire, un banquier ou un conseiller, qui attend des valeurs plutôt que des consignes : <button class="bridge" onclick={openBilan}>le bilan patrimonial en PDF</button></p>
+      <p class="small"><button class="bridge" onclick={openBilan} title="Pour un notaire, un banquier ou un conseiller, qui attend des valeurs plutôt que des consignes">Bilan patrimonial en PDF</button></p>
       <p class="small">
         {#if d?.sealed_on}Fichier remis à tes proches : créé le <b>{date(d.sealed_on)}</b>.{:else}<b class="warn">Aucun fichier remis à tes proches pour l'instant.</b>{/if}
       </p>
@@ -262,8 +262,7 @@
   {/if}
 
   <section class="card" id="dossier-contacts" aria-labelledby="contacts-title">
-    <h3 id="contacts-title">Qui appeler</h3>
-    <p class="muted small">Notaire, banquier, assureur, comptable, une personne de confiance : ceux que tes proches devront joindre.</p>
+    <h3 id="contacts-title">Qui appeler <Help entry={{ text: "Notaire, banquier, assureur, comptable, une personne de confiance : ceux que tes proches devront joindre." }} /></h3>
     {#each input.contacts as c, i (i)}
       {#if editingContact === i}
         <div class="contact">
@@ -299,7 +298,7 @@
 
   <section class="card" aria-labelledby="wishes-title">
     <h3 id="wishes-title">Mes consignes</h3>
-    <p class="muted small">Tout est enregistré au fil de la saisie, chiffré dans ton coffre. N'écris jamais de mot de passe ici.</p>
+    <p class="muted small">N'écris jamais de mot de passe ici. <Help entry={{ text: "Tout est enregistré au fil de la saisie, chiffré dans ton coffre." }} /></p>
     {#each WISH_ORDER as k (k)}
       {@const h = DOSSIER_HELP[k]}
       <label class="field wish"><span>{h.label} <Help entry={h} /></span>
@@ -310,7 +309,6 @@
 
   <section class="card" id="dossier-documents" aria-labelledby="docs-title">
     <h3 id="docs-title">Documents <Help entry={DOSSIER_HELP.documents} /></h3>
-    <p class="muted small">Contrats, actes, offres de prêt, avis d'impôt, livret de famille, testament : rangés dans ton coffre chiffré. Ceux marqués « Dans le dossier » partent dans le fichier de tes proches.</p>
     <DocumentList {accounts} onChanged={load} />
   </section>
 </div>

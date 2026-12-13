@@ -496,7 +496,6 @@
 
 <div class="wrap" use:dropzone={{ accept: INVOICE_FILES, multiple: true, label: "des factures (PDF ou photos)", disabled: reading || !target, onFiles: pickFiles }}>
   <div class="toolbar">
-    <p class="muted small intro">Tes factures d'indépendant : ce que tu as encaissé, ce qui part à l'URSSAF, ce qu'il te reste. Elles alimentent ton budget, ton impôt et ton plafond PER.</p>
     {#if active.length}
       <div class="actions">
         {#if active.length > 1}
@@ -595,8 +594,7 @@
 
     {#if r.months.length}
       <section class="card">
-        <h3>Ce que tes factures te rapportent, mois par mois</h3>
-        <p class="muted small">À la date d'encaissement : c'est elle qui compte pour l'URSSAF et l'impôt. La ligne pointillée montre ce que tu as facturé.</p>
+        <h3>Ce que tes factures te rapportent, mois par mois <Help entry={{ title: "Lire le graphique", text: "À la date d'encaissement : c'est elle qui compte pour l'URSSAF et l'impôt. La ligne pointillée montre ce que tu as facturé." }} /></h3>
         <div class="chart"><Chart option={monthsOption} height="240px" /></div>
       </section>
     {/if}
@@ -657,8 +655,8 @@
               </tbody>
             </table>
           </div>
-          <p class="muted small">« Imposable » : ce qui s'ajoute à tes autres revenus pour l'impôt, après l'abattement forfaitaire de la micro-entreprise (71 %, 50 % ou 34 %). Avec le versement libératoire, l'impôt de cette activité est déjà payé, mais son revenu après abattement relève le taux appliqué à tes autres revenus.
-            À reporter sur ta déclaration de revenus (2042 C PRO) : le chiffre d'affaires encaissé, pas l'imposable.</p>
+          <details class="more"><summary>« Imposable », « Encaissé » : que reporter ?</summary><p class="muted small">« Imposable » : ce qui s'ajoute à tes autres revenus pour l'impôt, après l'abattement forfaitaire de la micro-entreprise (71 %, 50 % ou 34 %). Avec le versement libératoire, l'impôt de cette activité est déjà payé, mais son revenu après abattement relève le taux appliqué à tes autres revenus.
+            À reporter sur ta déclaration de revenus (2042 C PRO) : le chiffre d'affaires encaissé, pas l'imposable.</p></details>
         {:else}
           <p class="muted small">Les années apparaissent dès la première facture encaissée.</p>
         {/if}
@@ -676,8 +674,8 @@
             {#if link}<button class="btn tiny" onclick={() => linkBudget(p.person_id, !link.linked)}>{link.linked ? "Ne plus suivre" : "Suivre mes factures"}</button>{/if}
           </div>
           <p class="small">Revenu imposable retenu ({p.basis}) : <b class="num">{money0(p.taxable_cents)}</b>
-            {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}</p>
-          <p class="muted small">Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de {money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier{rules ? ` (${money0(rules.per_floor_cents)} pour les versements de ${rules.income_year})` : ""}.</p>
+            {#if p.liberatoire_cents}<span class="muted"> · impôt déjà payé par le versement libératoire : {money0(p.liberatoire_cents)}</span>{/if}
+            <Help entry={{ text: `Il s'ajoute à tes autres revenus dans l'estimation de ton impôt (Revenus et impôt › Mon impôt) et fixe ton plafond PER : 10 % de ${money0(p.professional_cents)}, avec un minimum de 10 % du plafond de la Sécurité sociale de l'an dernier${rules ? ` (${money0(rules.per_floor_cents)} pour les versements de ${rules.income_year})` : ""}.` }} /></p>
         {/each}
         {#each r.activities.filter((s) => s.madelin_ceiling_cents) as s}
           <p class="small">Au réel ({activityOf(s.activity_id)?.name}) : plafond Madelin estimé à <b class="num">{money0(s.madelin_ceiling_cents ?? 0)}</b> de versements PER déductibles du bénéfice.</p>
@@ -714,7 +712,7 @@
             {/if}
           </button>
         {/each}
-        <p class="muted small">Paiement d'un client introuvable ? Il apparaît dans tes <button class="bridge" onclick={() => openOperations()}>opérations</button> une fois tes relevés importés.</p>
+        <p class="muted small">Paiement introuvable ? <button class="bridge" onclick={() => openOperations()}>Tes opérations</button></p>
       </div>
     </section>
   {:else if !error}
@@ -876,7 +874,6 @@
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .intro { max-width: 520px; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .empty { align-items: flex-start; }
   .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }

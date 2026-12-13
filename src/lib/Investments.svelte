@@ -146,7 +146,7 @@
           <h3>Comparé à… <Help topic="glossary.comparaison" /></h3>
           <span class="muted small">Rendement global {pct(r.irr)}/an</span>
         </div>
-        <p class="small">Depuis {year(cmp.since)}, tes versements nets de {money0(cmp.invested_cents)} valent {money0(cmp.value_cents)}. Mois après mois, ce qu'ils valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs :<span class="muted"> (seulement les placements dont on connaît la date de chaque versement : c'est pourquoi ce gain diffère de la plus-value latente plus haut)</span></p>
+        <p class="small">Depuis {year(cmp.since)}, tes {money0(cmp.invested_cents)} versés valent {money0(cmp.value_cents)}. Les mêmes versements, ailleurs :</p>
         {#if curveOption}<Chart option={curveOption} height="220px" />{/if}
         <ul class="bench">
           <li class="mine"><span class="dot" style:background={SERIES_COLOR.mine}></span><span>Tes placements</span><span class="num muted">{money0(cmp.value_cents)}</span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
@@ -158,8 +158,11 @@
         {#each r.accounts.filter((a) => a.compare?.after_tax) as a (a.account_id)}
           <p class="small">{r.accounts.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
         {/each}
-        {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : {cmp.msci_from ? `cours connus seulement depuis ${year(cmp.msci_from)}, après ton premier versement : comparaison impossible sur toute la durée.` : "cours pas encore téléchargés (ils arrivent avec la connexion internet)."}</p>{/if}
-        <p class="muted small">Valeurs avant les impôts dus à la sortie (sauf Livret A, déjà net) : un PEA ou une assurance vie gardés longtemps en paient moins qu'un compte-titres.</p>
+        <details class="more"><summary>Comment c'est calculé</summary>
+          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement : c'est pourquoi ce gain diffère de la plus-value latente.</p>
+          {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : {cmp.msci_from ? `cours connus seulement depuis ${year(cmp.msci_from)}, après ton premier versement : comparaison impossible sur toute la durée.` : "cours pas encore téléchargés (ils arrivent avec la connexion internet)."}</p>{/if}
+          <p class="muted small">Valeurs avant les impôts dus à la sortie (sauf Livret A, déjà net) : un PEA ou une assurance vie gardés longtemps en paient moins qu'un compte-titres.</p>
+        </details>
         {#if cmp.irr !== null && benchValue(cmp, "inflation")?.irr != null && cmp.irr < benchValue(cmp, "inflation")!.irr!}
           <p class="small down">Tes placements rapportent moins que l'inflation : ton argent perd du pouvoir d'achat.</p>
         {/if}
@@ -179,7 +182,7 @@
           {/each}
         </ul>
         {#if alloc.fees.weighted_ter !== null}
-          <p class="small">Frais des fonds : <b>{pct(alloc.fees.weighted_ter, 2)}</b> par an en moyenne, déjà déduits des cours. Ils servent à estimer les frais de chaque compte dans Mes comptes.{#if alloc.fees.unknown_cents} Frais inconnus pour {money0(alloc.fees.unknown_cents)} de fonds.{/if}</p>
+          <p class="small">Frais des fonds : <b>{pct(alloc.fees.weighted_ter, 2)}</b> par an en moyenne <Help entry={{ text: `Déjà déduits des cours. Ils servent à estimer les frais de chaque compte dans Mes comptes.${alloc.fees.unknown_cents ? ` Frais inconnus pour ${money0(alloc.fees.unknown_cents)} de fonds.` : ""}` }} /></p>
         {/if}
         {#each alloc.fees.expensive.slice(0, 2) as [name, ter]}
           <p class="small down">{name} : {pct(ter, 2)} de frais par an. Un ETF équivalent coûte souvent moins de 0,3 %.</p>
@@ -189,8 +192,6 @@
         {/if}
         {#if alloc.known_share < 0.999}
           <p class="muted small">Répartition inconnue pour {pct(1 - alloc.known_share, 0)} : ouvre le compte et clique sur la ligne pour indiquer l'indice suivi ou le secteur.</p>
-        {:else}
-          <p class="muted small">Pour un fonds, la répartition est celle de son indice (ordre de grandeur).</p>
         {/if}
       </div>
     {/if}

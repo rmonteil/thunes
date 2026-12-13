@@ -4,6 +4,7 @@
   // The sub-page is chosen in the left menu.
   import { api, errorMessage, type Indicators, type PerAdvice, type Person, type Scope, type TaxEstimate } from "./api";
   import DeclarationGuide from "./DeclarationGuide.svelte";
+  import Help from "./Help.svelte";
   import PerVerdict from "./PerVerdict.svelte";
   import Freelance from "./Freelance.svelte";
   import PassiveIncome from "./PassiveIncome.svelte";
@@ -63,26 +64,28 @@
           <h3>Plafond PER : ce que tu peux encore déduire</h3>
           {#each ind.ceilings.per as p}
             <div class="line">
-              <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
+              <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>
+                <Help label="D'où vient ce plafond" entry={{ title: "D'où vient ce plafond", text: tax?.from_notice
+                  ? "De ton avis d'impôt (rubrique « plafond épargne retraite »), plafonds non utilisés des années passées compris."
+                  : p.from_invoices
+                    ? `De ton revenu d'indépendant d'après tes factures (${money0(p.professional_income_cents)} par an${p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé. Le montant exact figure sur ton avis d'impôt.`
+                    : p.from_payslips
+                      ? `Du net imposable de tes bulletins de paie (${money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées (reportables 5 ans).`
+                      : `Estimation : 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins ${money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.` }} />{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
                 Reste <b class="num big">{money0(p.room_cents ?? p.ceiling_cents)}</b> déductibles avant le 31 décembre.</p>
-              {#if tax?.from_notice}
-                <p class="muted small">Source : ton avis d'impôt (rubrique « plafond épargne retraite »), plafonds non utilisés des années passées compris.</p>
-              {:else if p.from_invoices}
-                <p class="muted small">Source : ton revenu d'indépendant d'après tes factures ({money0(p.professional_income_cents)} par an{p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé (voir tes factures). Le montant exact figure sur ton avis d'impôt.</p>
+              <!-- Where the ceiling comes from: in the « ? » (audit v19, R5); the action stays visible. -->
+              {#if !tax?.from_notice && p.from_invoices}
                 <p class="acts"><button class="bridge small" onclick={() => openFreelance()}>Voir mes factures</button></p>
-              {:else if p.from_payslips}
-                <p class="muted small">Source : le net imposable de tes bulletins de paie ({money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées (reportables 5 ans).</p>
-              {:else}
-                <p class="muted small">Source : estimation, 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins {money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.</p>
+              {:else if !tax?.from_notice && !p.from_payslips}
                 <p class="acts"><button class="bridge small" onclick={() => openPayslipForm()}>Ajouter mes bulletins de paie</button></p>
               {/if}
             </div>
           {/each}
           {#if !ind.ceilings.per.length}<p class="muted small">Aucun revenu d'activité connu : renseigne ton salaire ou tes factures pour estimer ton plafond.</p>{/if}
           {#if per}
-            <PerVerdict p={per} compact />
-            <p class="muted small"><button class="bridge plain" onclick={() => go("objectifs", "plan")}>Le détail dans ton plan d'épargne</button></p>
-            <p class="muted small">Après un versement : <button class="bridge plain" onclick={() => document.getElementById("decl-per")?.scrollIntoView({ behavior: "smooth", block: "center" })}>la case de ta déclaration</button></p>
+            <PerVerdict p={per} compact brief />
+            <p class="acts small"><button class="bridge plain" onclick={() => go("objectifs", "plan")}>Comparer avec un PEA ou une assurance vie</button>
+              <button class="bridge plain" onclick={() => document.getElementById("decl-per")?.scrollIntoView({ behavior: "smooth", block: "center" })}>La case de ta déclaration</button></p>
           {:else}
             <p class="muted small">Un versement sur un PER se déduit de ton revenu imposable. Pour savoir s'il est intéressant pour toi, Thunes a besoin de ton impôt : saisis ton avis ou tes revenus.</p>
           {/if}

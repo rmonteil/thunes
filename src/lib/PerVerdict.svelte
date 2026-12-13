@@ -8,7 +8,10 @@
   import { PER_HELP } from "./help";
   import { money0 } from "./format";
 
-  let { p, compact = false }: { p: PerAdvice; compact?: boolean } = $props();
+  // `brief` (Mon impôt): verdict and saving only, the comparison lives in the
+  // savings plan (one place, audit v19 R5). The comparison is folded by default.
+  // `titled`: the saving is already in the step title (savings plan): not repeated.
+  let { p, compact = false, brief = false, titled = false }: { p: PerAdvice; compact?: boolean; brief?: boolean; titled?: boolean } = $props();
 
   const LABEL: Record<PerAdvice["verdict"], string> = {
     interessant: "Intéressant pour toi",
@@ -35,18 +38,20 @@
   <p class="head">
     <span class="badge" class:good class:bad>{LABEL[p.verdict]}</span>
     <Help entry={PER_HELP.verdict} />
+    {#if titled && p.saving_cents > 0}<span class="muted small">soit {pc(p.saving_rate)} du versement <Help entry={PER_HELP.saving} /></span>{/if}
   </p>
-  {#if p.verdict !== "trop_age" && p.verdict !== "plafond_atteint"}
+  {#if p.verdict !== "trop_age" && p.verdict !== "plafond_atteint" && !(titled && p.saving_cents > 0 && !(p.useful_cents > 0 && p.useful_cents < p.room_cents))}
     <p class="small">
       {#if p.saving_cents > 0}
-        Verser <b class="num">{money0(p.amount_cents)}</b> : <b class="num">{money0(p.saving_cents)}</b> d'impôt en moins ({pc(p.saving_rate)} du versement) <Help entry={PER_HELP.saving} />.
+        {#if !titled}Verser <b class="num">{money0(p.amount_cents)}</b> : <b class="num">{money0(p.saving_cents)}</b> d'impôt en moins ({pc(p.saving_rate)} du versement) <Help entry={PER_HELP.saving} />.{/if}
         {#if p.useful_cents > 0 && p.useful_cents < p.room_cents}<span class="muted">Utile jusqu'à {money0(p.useful_cents)} sur {money0(p.room_cents)} de plafond <Help entry={PER_HELP.useful} />.</span>{/if}
       {:else}
         Ton impôt après réductions est de <b class="num">{money0(p.net_tax_cents)}</b> : un versement ne le ferait pas baisser <Help entry={PER_HELP.saving} />.
       {/if}
     </p>
   {/if}
-  {#if showCompare}
+  {#if showCompare && !brief}
+    <details class="more"><summary>PER, PEA ou assurance vie : ce qu'il resterait</summary>
     <div class="compare" role="table" aria-label="Après impôt, à la retraite, pour le même effort">
       <p class="muted small cap" role="caption">Pour {money0(p.effort_cents)} de ta poche, il resterait après impôt {p.exit.known_date ? `dans environ ${Math.round(p.exit.years)} ans` : "à la retraite"} <Help entry={PER_HELP.compare} /></p>
       {#each rows as r}
@@ -58,6 +63,7 @@
       {/each}
       <p class="muted small">Sortie du PER imposée à {pc(p.exit.tmi)} ({p.exit.from_pension ? "d'après ta retraite estimée" : "supposée : renseigne ta retraite pour un chiffre juste"}), même rendement de 4 % par an partout.</p>
     </div>
+    </details>
   {/if}
 </div>
 

@@ -477,7 +477,7 @@
               {/each}
             </tbody>
           </table>
-          <p class="muted small">Par défaut, Thunes retient le premier âge du taux plein. Coche un autre âge pour que le plan d'épargne et les projections le suivent.</p>
+          <p class="muted small">Coche un autre âge pour que ton plan et tes projections le suivent. <Help entry={{ text: "Par défaut, Thunes retient le premier âge du taux plein." }} /></p>
         </section>
 
         <!-- Career -->
@@ -605,9 +605,9 @@
     {/if}
   {/if}
   {#if ov && !est?.already_retired}
-    <p class="muted small foot">Règles en vigueur au {ov.rules_as_of} : âges et durées après la suspension de la réforme par la loi de financement de la Sécurité sociale pour 2026,
+    <details class="more foot"><summary>Règles retenues</summary><p class="muted small">Règles en vigueur au {ov.rules_as_of} : âges et durées après la suspension de la réforme par la loi de financement de la Sécurité sociale pour 2026,
       point Agirc-Arrco à {ov.point_value.toLocaleString("fr-FR")} €. Estimation indicative ; seule ta caisse fait foi
-      (<button class="bridge" onclick={() => fileInput?.click()}>relevé info-retraite</button>).</p>
+      (<button class="bridge" onclick={() => fileInput?.click()}>relevé info-retraite</button>).</p></details>
   {/if}
 </div>
 

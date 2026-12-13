@@ -63,7 +63,9 @@ describe("my tax return", () => {
     expect(text).toContain("Ma déclaration 2027");
     expect(text).toContain("6 cases à remplir au printemps 2027");
     expect(text).toContain("1 500 € d'amende évitée");
-    expect(text).toContain("Reporte 8 490 € en case 5UE (Léa).");
+    // The sentence repeats the « 5UE (Léa) : 8 490 € » chip: shown with « Détails » only (audit v19).
+    expect(text).not.toContain("Reporte 8 490 € en case 5UE (Léa).");
+    expect(text).toContain("5UE (Léa) : 8 490 €");
     expect(text).toContain("Annexe indépendants");
     expect(text).not.toContain("2042 C PRO");
     expect(text).toContain("Case 8UU à cocher");

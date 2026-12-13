@@ -462,12 +462,9 @@
     <aside class="card editor">
       <div class="section">
         <div class="section-head">
-          <h4><span class="step">1</span> Ce que tu verses chaque mois</h4>
+          <h4><span class="step">1</span> Ce que tu verses chaque mois{#if s.id === "actuel"} <Help entry={{ text: "Au départ : ce que tu épargnes aujourd'hui (hors capital de crédit, déjà compté), sur le Livret A tant qu'il n'est pas plein, puis sur l'enveloppe choisie dans « Fiscalité et plafonds »." }} />{/if}</h4>
           <span class="muted num">{money0(totalMonthly)} / mois</span>
         </div>
-        {#if s.id === "actuel"}
-          <p class="muted small">Au départ : ce que tu épargnes aujourd'hui (hors capital de crédit, déjà compté), sur le Livret A tant qu'il n'est pas plein, puis sur l'enveloppe choisie dans « Fiscalité et plafonds ».</p>
-        {/if}
         {#each editorKinds as k (k)}
           <div class="contrib">
             <span class="dot" style:background={categoryColorVar(KIND_CATEGORY[k])}></span>

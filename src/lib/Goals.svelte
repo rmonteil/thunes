@@ -11,7 +11,6 @@
   import Projects from "./Projects.svelte";
   import { KIND_LABELS, amountField, date, decimalField, money0, parseAmount, parseDecimal } from "./format";
   import { go, nav, openAccount, openRetirement, openTax } from "./nav.svelte";
-  import { pagePath } from "./pages";
 
   let {
     scope,
@@ -178,7 +177,7 @@
   {#if part === "plafonds" && ind && (ind.ceilings.accounts.length || ind.ceilings.maturities.length || ind.ceilings.per.length)}
     <!-- Card from Patrimoine › Mes comptes: what can still be deposited, and when an investment becomes advantageous. -->
     <details class="fold" id="plafonds" bind:open={foldOpen}>
-      <summary><h3><span class="chev" aria-hidden="true">▸</span> Échéances et plafond PER</h3><span class="muted small">Quand tes placements deviennent avantageux, et ce que tu peux encore déduire sur un PER. Ce que tu peux verser sur chaque compte est dans la colonne « Reste à verser » du tableau.</span></summary>
+      <summary><h3><span class="chev" aria-hidden="true">▸</span> Échéances et plafond PER</h3><span class="muted small">Quand ton PEA et tes assurances vie deviennent avantageux.</span></summary>
     <section class="grid">
       <div class="card">
         <h3>Avantages fiscaux à l'ancienneté</h3>
@@ -188,13 +187,13 @@
               <tr><td>{m.name}<div class="muted small">{KIND_LABELS[m.kind]} · {m.kind === "assurance_vie" ? "8 ans" : "5 ans"}</div></td>
                 <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : `${m.opened_estimated ? "au plus tard le " : ""}${date(m.matures_on)}`}{#if m.opened_estimated}<div><button class="bridge small" title="Calculé depuis la première valeur connue ; la date d'ouverture réelle peut être plus ancienne" onclick={() => openAccount(m.account_id, "opened")}>Préciser la date d'ouverture</button></div>{/if}{:else}<button class="bridge" onclick={() => openAccount(m.account_id, "opened")}>Indiquer la date d'ouverture</button>{/if}</td></tr>
               {#if m.tax_free_withdrawal_cents}
-                <tr class="sub"><td colspan="2" class="muted small">Tu peux retirer jusqu'à <b class="num">{money0(m.tax_free_withdrawal_cents)}</b> cette année sans impôt sur le revenu (le double pour un couple marié ou pacsé) ; seuls les prélèvements sociaux de 17,2 % s'appliquent à la part de gains. <Help topic="glossary.purge_av" /></td></tr>
+                <tr class="sub"><td colspan="2" class="muted small">Jusqu'à <b class="num">{money0(m.tax_free_withdrawal_cents)}</b> de gains retirables cette année sans impôt sur le revenu <Help topic="glossary.purge_av" /></td></tr>
               {/if}
             {/each}
             {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
           </tbody>
         </table>
-        {#if ind.ceilings.per.length}<p class="small">Plafond de déduction PER : <button class="bridge plain" onclick={openTax}>{ind.ceilings.per.length > 1 ? "un par personne, " : ""}{money0(ind.ceilings.per.reduce((n, p) => n + (p.room_cents ?? p.ceiling_cents), 0))} encore déductibles cette année</button> <span class="muted">(détail et source dans {pagePath("revenus", "impot")})</span></p>{/if}
+        {#if ind.ceilings.per.length}<p class="small">Plafond de déduction PER : <button class="bridge plain" onclick={openTax}>{ind.ceilings.per.length > 1 ? "un par personne, " : ""}{money0(ind.ceilings.per.reduce((n, p) => n + (p.room_cents ?? p.ceiling_cents), 0))} encore déductibles cette année</button></p>{/if}
       </div>
     </section>
     </details>

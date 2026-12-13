@@ -187,7 +187,8 @@
     {#if declarationGain > 0}
       <p class="small">Avec ta déclaration : jusqu'à <b>{money0(declarationGain)}</b> de moins. <button class="bridge" onclick={() => document.getElementById("declaration")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir les cases</button></p>
     {/if}
-    <p class="muted small">
+    <!-- The calculation, on demand (audit v19, R5). -->
+    <details class="more"><summary>Comment c'est calculé</summary><p class="muted small">
       Revenu imposable {money0(tax.taxable_cents)}.
       {#if tax.qf_capped}Le quotient familial est plafonné : tes enfants réduisent l'impôt de {money0(tax.qf_half_part_cap_cents)} par demi-part au plus, donc ta tranche reste {shareOf(tax.marginal_rate)}.{/if}
       {#if tax.decote_cents > 0}Une décote de {money0(tax.decote_cents)} s'applique (petits impôts).{/if}
@@ -195,7 +196,7 @@
       {#if tax.from_notice}Calcul au barème des revenus {tax.income_year}, l'année de ton avis.{/if}
       {#if tax.credits_cents > 0}Tes crédits d'impôt ({money0(tax.credits_cents)}) te sont remboursés ou déduits en plus.{/if}
       {#if !tax.from_notice}Estimation au barème des revenus {tax.income_year} d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
-    </p>
+    </p></details>
     {#if tax.rules_note}<p class="field-warn small">{tax.rules_note} <SourceLink id={tax.rules_status === "bill" ? "plf_2027" : "income_tax_brochure"} /></p>{/if}
   {:else}
     <p class="muted small">Thunes ne connaît pas encore tes revenus. Saisis ton dernier avis d'impôt (ou tes bulletins de paie) : ta tranche sert à chiffrer le PER, l'intéressement, les projections et l'impôt sur tes cryptos.</p>
@@ -208,7 +209,6 @@
       <button class="btn ghost" onclick={open}>{tax?.from_notice ? "Modifier à la main" : "Saisir à la main"}</button>
       <Help entry={TAX_HELP.read_notice} />
     </div>
-    <p class="muted small">Ou glisse le PDF de ton avis sur cette carte. Il est lu par Thunes, rien n'est envoyé.</p>
   {:else}
     {#if reading}
       <div class="reading" class:ok={reading.code?.seal === "valid"} class:bad={reading.code?.seal === "invalid"}>

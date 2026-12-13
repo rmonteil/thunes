@@ -234,7 +234,7 @@
     {/if}
     <div class="sync-state">
       {#if ov?.account && !ov.account.link_id}
-        <span class="muted">Compte non connecté : les chiffres viennent des relevés importés et des soldes saisis.</span>
+        <span class="muted small" title="Les chiffres viennent des relevés importés et des soldes saisis.">Compte non connecté</span>
       {/if}
     </div>
     <button class="btn" aria-expanded={showSettings} onclick={() => (showSettings = !showSettings)}>⚙ Compte et personnes</button>
@@ -443,6 +443,8 @@
             <span class="big num">{money0(rec.budget_cents)}</span>
             <span class="muted small">dépenses probables entre {money0(rec.low_cents)} et {money0(rec.high_cents)} · fiabilité {rec.confidence} ({rec.months_used} mois)</span>
           </div>
+          <!-- The calculation, on demand (audit v19, R8). -->
+          <details class="more"><summary>Comment c'est calculé</summary>
           <ul class="factors">
             {#each rec.factors as f}
               <li>
@@ -451,6 +453,7 @@
               </li>
             {/each}
           </ul>
+          </details>
           {#if rec.advice.length}
             <ul class="tips">
               {#each rec.advice as a}<li>💡 {a}</li>{/each}

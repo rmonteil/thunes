@@ -176,13 +176,13 @@
       {:else}
         <p class="muted small">Rien sur cette période.</p>
       {/if}
-      <p class="muted small">
+      <details class="more"><summary>Lire le graphique</summary><p class="muted small">
         {#if mode === "mois"}Intérêts acquis chaque mois (ajoutés à tes livrets le 31 décembre), loyers et dividendes à leur date d'encaissement.
         {:else if mode === "annees"}Barre plus claire : l'année en cours, estimée jusqu'au 31 décembre.
           {#if r.years.some((y) => y.interest_from_bank)} Intérêts repris du relevé de fin d'année quand il est là.{/if}
           {#if r.years.some((y) => y.partial)} Les années incomplètes ne comptent que depuis le premier solde connu.{/if}
         {:else}Livrets capitalisés au taux du jour, loyers et dividendes indexés sur l'inflation ({pct(r.inflation)}).{/if}
-      </p>
+      </p></details>
     </section>
 
     {#if upcomingByMonth.length}
@@ -350,8 +350,7 @@
         <ul class="tips">
           {#each r.tips as t (t.title)}
             <li>
-              <b>{t.title}</b>
-              <span class="muted small">{t.detail}</span>
+              <details class="tip"><summary><b>{t.title}</b></summary><span class="muted small">{t.detail}</span></details>
               {#if t.view}<button class="bridge" onclick={() => goTip(t.view, t.tab)}>Y aller</button>{/if}
             </li>
           {/each}
@@ -413,6 +412,10 @@
   .big b { font-size: 20px; font-variant-numeric: tabular-nums; }
   .tips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .tips li { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+  details.tip > summary { cursor: pointer; list-style: none; }
+  details.tip > summary::-webkit-details-marker { display: none; }
+  details.tip > summary::after { content: " ▸"; color: var(--text-muted); font-size: 11px; }
+  details.tip[open] > summary::after { content: " ▾"; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
     .calendar > li { grid-template-columns: minmax(0, 1fr); gap: 4px; }

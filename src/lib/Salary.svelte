@@ -73,6 +73,7 @@
   // ------------------------------------------------ charts
 
   let chartMode = $state<"annees" | "mois">("annees");
+  let allCols = $state(false);
   const tooltip = () => ({
     backgroundColor: cssVar("var(--surface-2)"),
     borderColor: cssVar("var(--border)"),
@@ -651,7 +652,6 @@
 
 <div class="wrap" use:dropzone={{ accept: PAYSLIP_FILES, multiple: true, label: "des bulletins de paie (PDF ou photos)", disabled: reading, onFiles: pickFiles }}>
   <div class="toolbar">
-    <p class="muted small intro">Tes bulletins de paie, année après année : brut, net, impôt, primes et avantages. Ils alimentent ton budget et ton plafond PER.</p>
     <div class="actions">
       <input bind:this={fileInput} type="file" accept={PAYSLIP_FILES.join(",")} multiple hidden onchange={(e) => pickFiles(e.currentTarget.files)} />
       <button class="btn primary" onclick={() => fileInput?.click()} disabled={reading}
@@ -720,26 +720,29 @@
 
     <section class="card">
       <div class="card-head">
-        <h3>Évolution de ton salaire</h3>
+        <h3>Évolution de ton salaire <Help entry={{ title: "Lire le graphique", text: "Barres : net mensuel moyen avant impôt, primes comprises (il ne dépend pas de ton taux d'impôt). Pointillés : ce que vaudrait ton salaire de départ s'il avait juste suivi l'inflation. Au-dessus, tu gagnes du pouvoir d'achat." }} /></h3>
         <Seg small label="Affichage" options={[{ value: "annees", label: "Par année" }, { value: "mois", label: "Par mois" }]} bind:value={chartMode} />
       </div>
       {#if chartMode === "annees"}
         <Chart option={yearsOption} height="260px" />
-        <p class="muted small">Barres : net mensuel moyen avant impôt, primes comprises (il ne dépend pas de ton taux d'impôt). Pointillés : ce que vaudrait ton salaire de départ s'il avait juste suivi l'inflation. Au-dessus, tu gagnes du pouvoir d'achat.</p>
       {:else}
         <Chart option={monthsOption} height="260px" />
       {/if}
     </section>
 
     <section class="card">
-      <h3>Année par année</h3>
+      <div class="card-head">
+        <h3>Année par année</h3>
+        <!-- 6 columns tell the story; the 5 others on demand (audit v19, R10). -->
+        <button class="link small" aria-pressed={allCols} onclick={() => (allCols = !allCols)}>{allCols ? "Moins de colonnes" : "Toutes les colonnes"}</button>
+      </div>
       <div class="scroll">
         <table use:cardsPhone>
           <thead>
             <tr>
-              <th>Année</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Impôt prélevé</th><th class="num">Net versé</th>
-              <th class="num">Primes</th><th class="num" title="Intéressement, participation, abondement">Épargne salariale</th>
-              <th class="num" title="Mutuelle et prévoyance, ta part">Mutuelle, prévoyance</th><th class="num" title="Net mensuel moyen avant impôt">Net / mois</th>
+              <th>Année</th><th class="num">Brut</th>{#if allCols}<th class="num">Net imposable</th><th class="num">Impôt prélevé</th>{/if}<th class="num">Net versé</th>
+              {#if allCols}<th class="num">Primes</th><th class="num" title="Intéressement, participation, abondement">Épargne salariale</th>
+              <th class="num" title="Mutuelle et prévoyance, ta part">Mutuelle, prévoyance</th>{/if}<th class="num" title="Net mensuel moyen avant impôt">Net / mois</th>
               <th class="num">Évolution</th><th class="num" title="Évolution corrigée de l'inflation Insee">Pouvoir d'achat</th>
             </tr>
           </thead>
@@ -748,13 +751,13 @@
               <tr>
                 <td>{y.year}{#if y.months < 12}<div class="muted small">{y.months} mois</div>{/if}</td>
                 <td class="num">{y.gross_cents ? money0(y.gross_cents) : "—"}</td>
-                <td class="num">{money0(y.net_taxable_cents)}</td>
-                <td class="num">{#if !y.withholding && !y.tax_cents}<span class="muted" title="Avant 2019, l'impôt se payait à part : il n'apparaît pas sur les bulletins.">payé à part</span>{:else}{money0(y.tax_cents)}{/if}{#if y.tax_rate !== null}<div class="muted small">{shareOf(y.tax_rate)}</div>{/if}</td>
+                {#if allCols}<td class="num">{money0(y.net_taxable_cents)}</td>
+                <td class="num">{#if !y.withholding && !y.tax_cents}<span class="muted" title="Avant 2019, l'impôt se payait à part : il n'apparaît pas sur les bulletins.">payé à part</span>{:else}{money0(y.tax_cents)}{/if}{#if y.tax_rate !== null}<div class="muted small">{shareOf(y.tax_rate)}</div>{/if}</td>{/if}
                 <td class="num">{money0(y.net_paid_cents)}</td>
-                <td class="num">{y.bonus_cents ? money0(y.bonus_cents) : "—"}</td>
+                {#if allCols}<td class="num">{y.bonus_cents ? money0(y.bonus_cents) : "—"}</td>
                 <td class="num">{y.interessement_cents + y.participation_cents + y.abondement_cents ? money0(y.interessement_cents + y.participation_cents + y.abondement_cents) : "—"}
                   {#if y.placed_cents}<div class="muted small">{money0(y.placed_cents)} placés</div>{/if}</td>
-                <td class="num">{y.health_cents + y.provident_cents ? money0(y.health_cents + y.provident_cents) : "—"}</td>
+                <td class="num">{y.health_cents + y.provident_cents ? money0(y.health_cents + y.provident_cents) : "—"}</td>{/if}
                 <td class="num"><b>{money0(y.monthly_net_cents)}</b></td>
                 <td class="num">{pct1(y.change)}</td>
                 <td class="num" class:pos={(y.real_change ?? 0) > 0.0005} class:neg={(y.real_change ?? 0) < -0.0005}
@@ -764,8 +767,9 @@
           </tbody>
         </table>
       </div>
-      <p class="muted small">Cumul : {money0(r.total_net_paid_cents)} nets versés et {money0(r.total_tax_cents)} d'impôt prélevé sur {r.payslips} bulletins.
-        {#each r.persons as p}{#if p.median_ratio}{several ? ` ${nameOf(p.person_id)} :` : ""} ton net mensuel est à {shareOf(p.median_ratio)} du salaire médian du privé ({money0(r.median_net_monthly_cents)} net par mois en équivalent temps plein, Insee 2025) <SourceLink id="insee_salary" />.{/if}{/each}</p>
+      <p class="muted small">Cumul : {money0(r.total_net_paid_cents)} nets versés et {money0(r.total_tax_cents)} d'impôt prélevé sur {r.payslips} bulletins.</p>
+      {#if r.persons.some((p) => p.median_ratio)}<details class="more"><summary>Comparé au salaire médian</summary><p class="muted small">
+        {#each r.persons as p}{#if p.median_ratio}{several ? ` ${nameOf(p.person_id)} :` : ""} ton net mensuel est à {shareOf(p.median_ratio)} du salaire médian du privé ({money0(r.median_net_monthly_cents)} net par mois en équivalent temps plein, Insee 2025) <SourceLink id="insee_salary" />.{/if}{/each}</p></details>{/if}
     </section>
 
     <section class="grid2">
@@ -780,10 +784,9 @@
 
       <div class="card">
         <h3>Ton salaire, ton budget et ton épargne</h3>
-        <p class="muted small">Ton salaire net{several ? " (foyer)" : ""} de {money0(ov.advice.salary_monthly_cents)} par mois
-          {#if ov.advice.other_income_monthly_cents}représente {shareOf(ov.advice.salary_monthly_cents / (ov.advice.salary_monthly_cents + ov.advice.other_income_monthly_cents))} des revenus du foyer.{:else}est ton seul revenu connu.{/if}
-          Ton épargne réelle et ton taux d'épargne sont suivis à un seul endroit :
-          <button class="bridge" onclick={() => go("budget", "flux")}>Budget › Vue d'ensemble</button></p>
+        <p class="muted small">{money0(ov.advice.salary_monthly_cents)} net par mois{several ? " (foyer)" : ""},
+          {#if ov.advice.other_income_monthly_cents}{shareOf(ov.advice.salary_monthly_cents / (ov.advice.salary_monthly_cents + ov.advice.other_income_monthly_cents))} des revenus du foyer.{:else}ton seul revenu connu.{/if}
+          <button class="bridge" onclick={() => go("budget", "flux")}>Ton épargne réelle</button></p>
         {#each ov.links as l}
           {@const ps = r.persons.find((p) => p.person_id === l.person_id)}
           {#if ps}
@@ -804,7 +807,7 @@
             {#each payrollSteps as s (s.key)}
               <li class:done={s.done}>
                 <div class="step-head"><span class="dot" aria-hidden="true">{s.done ? "✓" : ""}</span><b>{s.title}</b></div>
-                <p class="muted small">{s.detail}</p>
+                <!-- The why lives in the savings plan (same steps): one click there (audit v19). -->
                 {#if s.gain_cents}<p class="small gain">Gain estimé : {money0(s.gain_cents)} par an</p>{/if}
                 <button class="bridge" onclick={() => openExtra()}>Noter un versement</button>
               </li>
@@ -812,7 +815,11 @@
           </ol>
         {/if}
         <button class="bridge" onclick={() => go("objectifs", "plan")}>Tout ton plan d'épargne, dans l'ordre (Objectifs)</button>
-        {#each ov.advice.notes as n}<p class="small note">{n}</p>{/each}
+        {#if ov.advice.notes.length}
+          <details class="more"><summary>{ov.advice.notes.length} remarque{ov.advice.notes.length > 1 ? "s" : ""} sur ta paie</summary>
+            {#each ov.advice.notes as n}<p class="small note">{n}</p>{/each}
+          </details>
+        {/if}
       </div>
     </section>
 
@@ -1036,7 +1043,6 @@
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .drop-tip { margin-right: 4px; }
-  .intro { max-width: 520px; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .empty { align-items: flex-start; }
   .queue-banner { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }

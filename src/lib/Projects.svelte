@@ -275,9 +275,14 @@
               <button class="bridge" onclick={() => openAccount(s.project.account_id!)}>{s.project.whole_account ? "" : "part de "}{s.account_name}</button>
             {/if}
           </div>
-          {#each s.notes as n}<p class="small {n.level === 'warning' ? 'field-warn' : 'muted'}">{n.text}</p>{/each}
-          {#if s.state !== "atteint"}
-            <details class="small muted"><summary>Où placer cet argent ?</summary>{s.placement}</details>
+          <!-- Warnings stay visible; the rest (measured pace, where to put the money)
+               is one click away (audit v19, R7). -->
+          {#each s.notes.filter((n) => n.level === "warning") as n}<p class="small field-warn">{n.text}</p>{/each}
+          {#if s.state !== "atteint" || s.notes.some((n) => n.level !== "warning")}
+            <details class="more"><summary>{s.state !== "atteint" ? "Où placer cet argent ?" : "Détail"}</summary>
+              {#each s.notes.filter((n) => n.level !== "warning") as n}<p class="small muted">{n.text}</p>{/each}
+              {#if s.state !== "atteint"}<p class="small muted">{s.placement}</p>{/if}
+            </details>
           {/if}
           <div class="actions">
             {#if adding === s.project.id}
