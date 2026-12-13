@@ -246,10 +246,10 @@
   .steps .current button { color: var(--text-primary); border-color: var(--accent); }
   .steps .current span, .steps .done span { background: var(--accent-fill); color: #fff; }
   .stack { display: flex; flex-direction: column; gap: 12px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
   .grow { flex: 1; }
-  .member { display: grid; grid-template-columns: 110px 1fr 170px auto auto; gap: 8px; align-items: center; }
+  .member { display: grid; grid-template-columns: 110px minmax(0, 1fr) 170px auto auto; gap: 8px; align-items: center; }
   .member > :last-child { grid-column: -2; }
   .steps button:disabled { cursor: default; opacity: 0.6; }
   .rel { color: var(--text-secondary); font-size: 13px; }
@@ -266,7 +266,7 @@
   .tile.reco { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .row { grid-template-columns: 1fr; }
-    .member { grid-template-columns: 1fr 1fr; }
+    .row { grid-template-columns: minmax(0, 1fr); }
+    .member { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   }
 </style>

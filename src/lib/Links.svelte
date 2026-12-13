@@ -667,7 +667,7 @@
   .links { display: flex; flex-direction: column; margin-top: 12px; }
   .link {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 14px;
     align-items: center;
     padding: 14px 0;
@@ -696,7 +696,7 @@
   .accounts-toggle { align-self: flex-start; text-decoration: none; color: var(--text-secondary); margin-top: 2px; }
   .remote { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; }
   .remote li {
-    display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center;
     padding: 6px 0; border-top: 1px dashed var(--border);
   }
   .remote li.ignored .rname { color: var(--text-secondary); text-decoration: line-through; }

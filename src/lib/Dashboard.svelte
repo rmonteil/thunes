@@ -728,8 +728,11 @@
   .donut-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   .hint { margin: 8px 0 0; }
   .alloc-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .alloc-list li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; }
-  .alloc-list .num:last-child { min-width: 90px; text-align: right; }
+  .alloc-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+  /* The name keeps at least 9 em; if the card is narrower, the figures go under it. */
+  .alloc-list .name { flex: 1 1 9em; min-width: 0; }
+  .alloc-list .num { margin-left: auto; }
+  .alloc-list .num:last-child { min-width: 90px; text-align: right; margin-left: 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-muted); padding: 8px; border-bottom: 1px solid var(--border); }
   td { padding: 10px 8px; border-bottom: 1px solid var(--border); }
@@ -786,8 +789,9 @@
   @media (max-width: 900px) {
     .grid { grid-template-columns: minmax(0, 1fr); }
   }
-  /* Phone: account, value and 30-day change only; the rest is in the account sheet. */
-  @media (max-width: 640px) {
+  /* Phone and tablet: account, value and 30-day change only; the rest is in the
+     account sheet (9 columns do not fit next to the rail, ≤ 1100 px). */
+  @media (max-width: 1100px) {
     table, tbody { display: block; }
     thead, tbody tr:not(.group) > td:nth-child(2), tbody tr:not(.group) > td:nth-child(n + 5), tr.group .extra { display: none; }
     tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border); }

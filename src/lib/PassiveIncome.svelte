@@ -363,10 +363,10 @@
 
 <style>
   .calendar { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .calendar > li { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: start; }
+  .calendar > li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: start; }
   .cal-month { font-weight: 600; text-transform: capitalize; padding-top: 2px; }
   .calendar ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  .calendar ul li { display: grid; grid-template-columns: 24px 82px 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; }
+  .calendar ul li { display: grid; grid-template-columns: 24px 82px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 13px; }
   .cal-day { color: var(--text-secondary); text-align: right; }
   .cal-kind { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); justify-self: start; }
   .cal-kind.interest { background: color-mix(in srgb, var(--series-1) 18%, transparent); }
@@ -394,8 +394,8 @@
   .progress { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
   .progress i { display: block; height: 100%; background: var(--good); border-radius: 3px; }
   .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; padding: 4px; border-bottom: 1px solid var(--border); }
   td { padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -415,6 +415,6 @@
   .tips li { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .calendar > li { grid-template-columns: 1fr; gap: 4px; }
+    .calendar > li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }
 </style>

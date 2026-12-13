@@ -208,7 +208,7 @@
 
 <style>
   .grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   .card { display: flex; flex-direction: column; gap: 10px; }
   .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   h3 { font-size: 15px; margin: 0; }
@@ -227,14 +227,21 @@
   .muted { color: var(--text-secondary); }
   .up { color: var(--good); }
   .bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-  .bars li { display: grid; grid-template-columns: 120px 1fr auto auto; gap: 10px; align-items: center; }
-  .bars.alloc li { grid-template-columns: minmax(110px, 40%) 1fr 44px; }
+  .bars li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
+  .bars.alloc li { grid-template-columns: minmax(0, 40%) minmax(0, 1fr) 44px; }
   .bars span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--text-muted); border-radius: 4px; }
   .bars.alloc .bar i { background: var(--accent); }
   .bench { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
-  .bench li { display: grid; grid-template-columns: 12px 1fr auto auto 72px; gap: 10px; align-items: center; }
+  .bench li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto 72px; gap: 10px; align-items: center; }
+  /* Phone: name and gain on the first line, value and yearly return under them. */
+  @media (max-width: 640px) {
+    .bench li { grid-template-columns: 12px minmax(0, 1fr) auto; gap: 2px 8px; }
+    .bench li > :nth-child(3) { grid-row: 2; grid-column: 2; }
+    .bench li > :nth-child(4) { grid-row: 1; grid-column: 3; }
+    .bench li > :nth-child(5) { grid-row: 2; grid-column: 3; }
+  }
   .bench li.mine { font-weight: 600; }
   .bench .dot { width: 10px; height: 10px; border-radius: 3px; }
   .bench .dot.dashed { height: 3px; border-radius: 0; }

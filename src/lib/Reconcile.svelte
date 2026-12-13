@@ -284,7 +284,7 @@
   .reco { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin: 2px 0 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }
   .head { display: flex; align-items: center; gap: 6px; }
   .grow { flex: 1; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .grid .field:last-child { grid-column: 1 / -1; }
   .field { display: flex; flex-direction: column; gap: 3px; }
   .field > span:first-child { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -300,7 +300,7 @@
   .list-head .row-actions { flex-wrap: nowrap; }
   .list-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
   .ops { display: flex; flex-direction: column; gap: 1px; max-height: 360px; overflow-y: auto; }
-  .op { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: var(--radius-sm); cursor: pointer; }
+  .op { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: var(--radius-sm); cursor: pointer; }
   .op:hover { background: var(--surface-1); }
   .op.off .op-label, .op.off .num { opacity: 0.6; }
   .op-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

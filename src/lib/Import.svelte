@@ -763,10 +763,10 @@
   .drop:hover, .drop:global(.drop-over) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
   .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .big { font-size: 16px; font-weight: 550; }
-  .howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 8px; }
+  .howto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 8px; }
   .head { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 24px; }
   .target { display: flex; flex-direction: column; gap: 10px; min-width: min(320px, 100%); }
-  .new-account { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .new-account { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .checks li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
   .checks li p { color: var(--text-secondary); margin-top: 2px; }
@@ -805,6 +805,6 @@
   .misread-note { color: var(--bad); font-size: 12px; white-space: normal; margin-top: 2px; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .howto, .new-account { grid-template-columns: 1fr; }
+    .howto, .new-account { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

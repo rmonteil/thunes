@@ -75,4 +75,5 @@
   });
 </script>
 
-<div bind:this={el} style:height style:width="100%"></div>
+<!-- overflow hidden: the hidden ECharts tooltip, left at its last position, must not widen the page. -->
+<div bind:this={el} style:height style:width="100%" style:overflow="hidden"></div>

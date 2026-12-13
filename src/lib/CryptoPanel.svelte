@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import { shownQty } from "./discreet.svelte";
   import DateField from "./DateField.svelte";
   // Global crypto portfolio (all platforms): positions, full history
@@ -544,7 +545,7 @@
       </div>
     {:else}
       <div class="card">
-        <table class="holdings">
+        <table class="holdings" use:cardsPhone>
           <thead>
             <tr><th>Actif</th><th class="right">Quantité</th><th class="right">Cours</th><th class="right">Valeur</th><th>Où</th></tr>
           </thead>
@@ -840,7 +841,7 @@
           plus longtemps en arrière (délai de reprise allongé). Sur impots.gouv.fr : Annexes › cocher « 3916-3916 bis ». Tes portefeuilles personnels
           (Ledger, Metamask…) ne se déclarent pas.
         </p>
-        <table>
+        <table use:cardsPhone>
           <thead><tr><th>Compte</th><th>Organisme</th><th>Ouvert le</th><th>Clos le</th><th>{declYear}</th><th></th></tr></thead>
           <tbody>
             {#each view.platforms.filter((p) => p.platform !== "perso") as p (p.platform)}
@@ -899,7 +900,7 @@
 
 <style>
   .mismatch { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
-  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .kpis > div { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
   .kpis strong { font-size: 20px; }
   .small { font-size: 12px; }
@@ -930,13 +931,13 @@
   .sim p { margin: 8px 0 0; }
   .field.inline { max-width: 260px; }
   .money { position: relative; display: block; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .filters { display: grid; grid-template-columns: 1fr 1fr 140px 1fr; gap: 8px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 140px minmax(0, 1fr); gap: 8px; }
   .txs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .txs li { border-bottom: 1px solid var(--border); }
   .txs li:last-child { border-bottom: none; }
   .txs li.check { background: color-mix(in srgb, var(--warn) 7%, transparent); }
-  .tx-row { display: grid; grid-template-columns: 90px 110px 190px 1fr 90px; gap: 8px; width: 100%; background: none; border: none; text-align: left; padding: 8px 12px; cursor: pointer; font: inherit; color: inherit; align-items: baseline; }
+  .tx-row { display: grid; grid-template-columns: 90px 110px 190px minmax(0, 1fr) 90px; gap: 8px; width: 100%; background: none; border: none; text-align: left; padding: 8px 12px; cursor: pointer; font: inherit; color: inherit; align-items: baseline; }
   .tx-row:hover { background: var(--surface-2); }
   .taxable .k { font-weight: 600; }
   .l { overflow-wrap: anywhere; font-size: 13px; }
@@ -955,18 +956,18 @@
   .copy:hover { border-color: var(--border); background: var(--surface-2); }
   .copy.big { font-size: 16px; font-weight: 600; }
   .ok-box { border-color: var(--good); }
-  .info-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .info-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 10px; }
   .info-form .actions { grid-column: 1 / -1; }
   .disclaimer { margin-top: 4px; }
   .error { color: var(--bad); }
   @media (max-width: 900px) {
-    .kpis { grid-template-columns: 1fr 1fr; }
-    .tx-row { grid-template-columns: 80px 1fr; }
+    .kpis { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .tx-row { grid-template-columns: 80px minmax(0, 1fr); }
   }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .filters { grid-template-columns: 1fr 1fr; }
-    .row, .info-form { grid-template-columns: 1fr; }
+    .filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .row, .info-form { grid-template-columns: minmax(0, 1fr); }
     .holdings th, .holdings td { padding-left: 3px; padding-right: 3px; font-size: 13px; }
   }
 </style>

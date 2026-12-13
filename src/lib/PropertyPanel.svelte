@@ -363,7 +363,7 @@
   .small { font-size: 12px; }
   .good { color: var(--good); }
   .bad { color: var(--bad); }
-  .market { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 14px; font-size: 13px; }
+  .market { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px 14px; font-size: 13px; }
   .note {
     font-size: 12px;
     line-height: 1.5;
@@ -373,8 +373,8 @@
     padding: 8px 10px;
     border-radius: 4px;
   }
-  .add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
-  .item { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 4px 8px; }
+  .add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 4px 8px; }
   .small-btn { padding: 2px 8px; }
   footer { display: flex; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 16px; }
   p { margin: 0; }

@@ -182,7 +182,7 @@
   .pop-head b { flex: 1; text-align: center; font-size: 13px; font-weight: 600; text-transform: capitalize; }
   .pop-head button { border: 0; background: none; color: var(--text-secondary); cursor: pointer; padding: 2px 6px; border-radius: 6px; font: inherit; }
   .pop-head button:hover { background: var(--surface-2); color: var(--text-primary); }
-  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
   .dow { font-size: 11px; color: var(--text-muted); text-align: center; padding: 2px 0; }
   .day { border: 0; background: none; color: var(--text-primary); font: inherit; font-size: 12px; padding: 5px 0; border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
   .day:hover:not(:disabled) { background: var(--surface-2); }

@@ -235,7 +235,7 @@
   .hint { font-size: 13px; }
   .link { margin-left: auto; }
   .empty { margin: 6px 0; }
-  .edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; width: 100%; padding: 6px 0; }
+  .edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; width: 100%; padding: 6px 0; }
   .edit .wide { grid-column: 1 / -1; }
   .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
   .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -243,6 +243,6 @@
   .compact li { padding: 4px 0; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .edit { grid-template-columns: 1fr; }
+    .edit { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

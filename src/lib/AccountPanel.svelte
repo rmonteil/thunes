@@ -1145,7 +1145,7 @@
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   .kind { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
   .value { font-size: 26px; font-weight: 600; margin-top: 6px; }
-  .balances { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; font-size: 12px; }
+  .balances { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 8px; font-size: 12px; }
   .balances > div { display: flex; flex-direction: column; gap: 2px; }
   .balances b { font-size: 16px; }
   .upcoming { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -1153,8 +1153,8 @@
   .upcoming .right { text-align: right; }
   .fx { color: var(--text-secondary); }
   .add { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
-  .add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .add.with-invested .add-grid { grid-template-columns: minmax(132px, 1.2fr) 1fr 1fr; }
+  .add-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .add.with-invested .add-grid { grid-template-columns: minmax(132px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
   .add .btn { align-self: flex-end; }
   .gain { font-size: 13px; margin-top: 4px; }
   .small-note { font-size: 12px; margin-top: 4px; }
@@ -1170,16 +1170,16 @@
   .drop { border: 1px solid var(--warn); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
   .drop .btn { align-self: flex-start; }
   .edit { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
-  .edit .add-grid.three { grid-template-columns: minmax(132px, 1.2fr) 1fr 1fr; }
+  .edit .add-grid.three { grid-template-columns: minmax(132px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
   .edit-actions { display: flex; gap: 8px; align-items: center; }
   .grow { flex: 1; }
   .nowrap { white-space: nowrap; }
   .add-grid > .field > span:first-child { white-space: nowrap; }
-  .row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .estimated .num { font-style: italic; }
   .item {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
     padding: 6px 8px;
@@ -1219,7 +1219,7 @@
   .swatch.dashed { background: none; border-top: 2px dashed var(--text-muted); height: 0; margin-left: 8px; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .add.with-invested .add-grid, .edit .add-grid.three { grid-template-columns: 1fr 1fr; }
+    .add.with-invested .add-grid, .edit .add-grid.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .add.with-invested .add-grid > :first-child, .edit .add-grid.three > :first-child { grid-column: 1 / -1; }
   }
 </style>

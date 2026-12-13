@@ -61,7 +61,7 @@
 </script>
 
 <nav class="side" class:open aria-label="Navigation principale" bind:this={side}>
-  <div class="brand"><img class="logo" src="/logo.svg" alt="" /> Thunes
+  <div class="brand"><img class="logo" src="/logo.svg" alt="" /> <span class="name">Thunes</span>
     <button class="btn ghost close" onclick={onClose} aria-label="Fermer le menu"><Icon name="close" size={18} /></button>
   </div>
   <div class="tools">
@@ -77,7 +77,7 @@
       <button class="item" class:active={isOn(s) && !subs.length} class:open={isOn(s)}
         aria-current={isOn(s) && !subs.length ? "page" : undefined}
         onclick={() => go(s.view, subs.length && !subs.some((x) => x.tab === tabOf(s.view)) ? subs[0].tab : undefined)}>
-        <span class="ico"><Icon name={s.icon} /></span>{s.label}
+        <span class="ico"><Icon name={s.icon} /></span><span class="label">{s.label}</span>
       </button>
       {#each subs as sub (sub.tab)}
         <button class="sub" class:active={subOn(s, sub.tab)} aria-current={subOn(s, sub.tab) ? "page" : undefined}
@@ -97,19 +97,19 @@
 
   {#if hasLinks}
     <button class="item sync" disabled={syncing} onclick={onSync} title="Synchroniser Coinbase, Binance et les banques">
-      <span class="row"><span class="ico" class:spin={syncing}><Icon name="sync" /></span>{syncing ? "Synchronisation…" : "Synchroniser"}</span>
+      <span class="row"><span class="ico" class:spin={syncing}><Icon name="sync" /></span><span class="label">{syncing ? "Synchronisation…" : "Synchroniser"}</span></span>
       {#if lastSync && !syncing}<small>{ago(lastSync)}</small>{/if}
     </button>
   {/if}
   {#if deviceSync.view && deviceSync.view.phase !== "off"}
     <button class="item sync" onclick={() => { go("reglages", "securite"); nav.anchor = "synchro"; }}
       title="Le même coffre sur tes autres appareils, par ta copie synchronisée">
-      <span class="row"><span class="ico"><Icon name={mobile ? "computer" : "phone"} /></span>Autres appareils</span>
+      <span class="row"><span class="ico"><Icon name={mobile ? "computer" : "phone"} /></span><span class="label">Autres appareils</span></span>
       <small class:warn={deviceSync.view.phase === "offline" || deviceSync.view.phase === "conflict"}>{SYNC_STATE[deviceSync.view.phase]}{#if deviceSync.view.phase === "up_to_date" && deviceSync.view.last_sync}{" "}· {syncedAt(deviceSync.view.last_sync)}{/if}</small>
     </button>
   {/if}
   <button class="item" class:active={nav.view === "reglages"} class:open={nav.view === "reglages"} onclick={() => go("reglages")}>
-    <span class="ico"><Icon name="reglages" /></span>Réglages
+    <span class="ico"><Icon name="reglages" /></span><span class="label">Réglages</span>
   </button>
   {#if nav.view === "reglages"}
     {#each SETTINGS.subs as sub (sub.tab)}
@@ -118,7 +118,7 @@
     {/each}
   {/if}
   <button class="item sync" onclick={onLock} title={vaultName ? `Fermer « ${vaultName} » et revenir au choix du coffre` : "Fermer le coffre (mot de passe demandé pour le rouvrir)"}>
-    <span class="row"><span class="ico"><Icon name="lock" /></span>{vaultName ? "Changer de coffre" : "Verrouiller"}</span>
+    <span class="row"><span class="ico"><Icon name="lock" /></span><span class="label">{vaultName ? "Changer de coffre" : "Verrouiller"}</span></span>
     {#if vaultName}<small class="vault-name">Coffre : {vaultName}</small>{/if}
   </button>
   {#if version}<small class="version" title="Version de Thunes installée">Thunes {version}</small>{/if}
@@ -169,12 +169,32 @@
   .spin { animation: spin 900ms linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .close { display: none; margin-left: auto; padding: 4px; }
-  /* Narrow window: drawer over the page (opened by the ☰ button of the main page). */
-  @media (max-width: 1100px) {
+  /* Tablet and small window (641-1100 px): a rail of section icons, always
+     visible, each with a short label under it; the pages of the current section
+     are the tabs under the title (SubNav.svelte). Audit audit-v18-responsive R1. */
+  @media (min-width: 641px) and (max-width: 1100px) {
+    .side { width: 84px; padding: 12px 6px; align-items: stretch; }
+    .brand { justify-content: center; padding: 0 0 12px; }
+    .brand .name, .search span, kbd, .sub, .more, .version, .sync small, .close { display: none !important; }
+    .tools { justify-content: center; }
+    .sections { scrollbar-width: none; }
+    .search { flex: none; justify-content: center; width: 44px; height: 40px; padding: 0; }
+    .item, .sync .row { flex-direction: column; align-items: center; text-align: center; gap: 3px; }
+    .item { padding: 8px 2px; margin-top: 2px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--text-secondary); }
+    .item.open { background: var(--accent-soft); color: var(--text-primary); }
+    .item .label { overflow-wrap: anywhere; hyphens: auto; }
+    .ico { margin: 0; width: auto; }
+    .ico :global(svg) { width: 20px; height: 20px; }
+    .item .ico { color: var(--text-muted); }
+    .item.open .ico { color: var(--accent); }
+  }
+  /* Phone: drawer over the page, opened by « Menu » of the bottom bar (BottomNav.svelte). */
+  @media (max-width: 640px) {
     .side {
-      position: fixed; left: 0; top: 0; bottom: 0; z-index: 35; width: min(280px, 86vw); height: 100dvh;
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 35; width: min(300px, 86vw); height: 100dvh;
       box-shadow: var(--shadow); transform: translateX(-105%); visibility: hidden;
       transition: transform 180ms ease-out, visibility 0s linear 180ms;
+      padding-bottom: calc(12px + env(safe-area-inset-bottom));
     }
     .side.open { transform: none; visibility: visible; transition: transform 180ms ease-out; }
     .close { display: inline-flex; }

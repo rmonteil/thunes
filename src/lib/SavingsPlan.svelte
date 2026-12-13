@@ -103,6 +103,8 @@
   .gain { color: var(--good); font-weight: 600; }
   .actions, .target, .steps .field-warn, .per-box { margin-left: 32px; }
   .actions { display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: baseline; }
+  /* Opened, the explanation takes the whole line instead of a narrow column. */
+  .why[open] { flex: 1 0 100%; }
   .target { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); }
   .target input { width: 56px; height: 28px; text-align: right; padding: 2px 8px; }
   .why summary { cursor: pointer; color: var(--link); list-style: none; }

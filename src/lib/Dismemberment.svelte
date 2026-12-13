@@ -107,7 +107,7 @@
   .dm { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
   h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0; }
   .lead { margin: 0; line-height: 1.5; }
-  .rates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .rates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .rates div { display: flex; flex-direction: column; gap: 2px; }
   .rates b { font-size: 17px; }
   .bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
@@ -116,7 +116,7 @@
   .who { display: inline-flex; align-items: center; gap: 6px; }
   h4 { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
   .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-  .steps li { display: grid; grid-template-columns: 96px 1fr auto; gap: 8px; }
+  .steps li { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 8px; }
   .good { color: var(--good); }
   .warn { color: var(--bad); margin: 0; }
   .note { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); line-height: 1.5; }
@@ -124,6 +124,6 @@
   p.muted { margin: 0; line-height: 1.5; font-size: 12px; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .rates { grid-template-columns: 1fr; }
+    .rates { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

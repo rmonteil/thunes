@@ -192,7 +192,7 @@
 
 <style>
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; }
-  .modal { width: 760px; max-width: 96vw; max-height: 92vh; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
+  .modal { width: min(760px, 100%); max-width: 96vw; max-height: 92vh; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
   .body { overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; min-height: 0; padding-right: 4px; }
   .head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
   .head h2 { margin: 0 0 4px; }
@@ -200,10 +200,10 @@
   .block { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
   legend { font-weight: 600; margin-bottom: 6px; }
   .block p { margin: 0; }
-  .audiences { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .audiences { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .aud { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-primary); cursor: pointer; font: inherit; }
   .aud.on { border-color: var(--accent); background: var(--accent-soft); }
-  .sections { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; }
+  .sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
   .sec { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
   .sec input { margin-top: 3px; }
   .summary { background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -221,6 +221,6 @@
   .foot { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; flex: none; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .audiences, .sections { grid-template-columns: 1fr; }
+    .audiences, .sections { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

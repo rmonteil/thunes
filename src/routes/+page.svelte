@@ -21,6 +21,8 @@
   import Lazy from "$lib/Lazy.svelte";
   import { preloadScreens } from "$lib/lazy";
   import Sidebar from "$lib/Sidebar.svelte";
+  import BottomNav from "$lib/BottomNav.svelte";
+  import SubNav from "$lib/SubNav.svelte";
   import SyncPicker from "$lib/SyncPicker.svelte";
   import AddMenu from "$lib/AddMenu.svelte";
   import Icon from "$lib/Icon.svelte";
@@ -527,8 +529,9 @@
         <!-- Menu button and actions: a bar that stays at the top of the screen
              while scrolling, as soon as the menu is a drawer (≤ 1100 px). -->
         <div class="bar">
-        <button class="btn ghost menu-btn" onclick={() => (menuOpen = true)} aria-expanded={menuOpen} aria-label="Ouvrir le menu" title="Menu">
-          <Icon name="menu" size={20} />
+        <!-- ≤ 1100 px: the menu is the rail or the bottom bar; « Retour » sits here. -->
+        <button class="btn ghost back-btn" class:hidden={!history.stack.length} onclick={back} aria-label="Revenir à la page précédente" title="Revenir à la page précédente">
+          <Icon name="back" size={20} />
         </button>
         <div class="top-actions">
           {#if syncNote}
@@ -550,6 +553,7 @@
         </div>
       </header>
 
+      <SubNav {household} />
       <DeviceSyncBanner />
       {#if error}<p class="error">{error}</p>{/if}
 
@@ -627,6 +631,7 @@
         />
       {/if}
     </main>
+    <BottomNav {household} {menuOpen} onMenu={() => (menuOpen = !menuOpen)} />
     {#if assistant.open && assistantReady()}
       <Lazy screen="assistantPanel" onClose={() => (assistant.open = false)} />
     {/if}
@@ -724,38 +729,41 @@
   h1 { font-size: 24px; margin: 0; }
   .question { margin: 0; color: var(--text-secondary); font-size: 14px; }
   .crumbs { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
-  .menu-btn { display: none; padding: 6px; flex: none; }
+  .back-btn { display: none; padding: 6px; flex: none; }
+  .back-btn.hidden { visibility: hidden; }
   .menu-veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 34; }
   /* Large screens: the content stays at a readable width, centred. */
   @media (min-width: 1800px) {
     main { max-width: 1600px; margin-inline: auto; }
   }
-  /* Tablet, small windows and phones: the menu becomes a drawer opened by the ☰
-     button, and the bar (menu, À faire, +) stays at the top of the screen,
-     under the sheets and windows (z-index 10 and more). */
+  /* Tablet and small windows (≤ 1100 px): the menu is a rail of icons (phone: a
+     bar at the bottom); the bar (Retour, À faire, +) stays at the top of the
+     screen, under the sheets and windows (z-index 10 and more); the section's
+     pages are tabs under the title (SubNav), which replace the breadcrumb.
+     Audit audit-v18-responsive. */
   @media (max-width: 1100px) {
-    .app { grid-template-columns: minmax(0, 1fr); }
-    .menu-btn { display: inline-flex; }
-    main { padding: 0 20px 40px; }
+    .app { grid-template-columns: 84px minmax(0, 1fr); }
+    .back-btn { display: inline-flex; }
+    .crumbs { display: none; }
+    main { padding: 0 20px 40px; gap: 16px; }
     .top { display: contents; }
     .bar {
       position: sticky; top: 0; z-index: 8; order: -1; justify-content: space-between;
-      margin: 0 -20px; padding: 10px 20px; background: var(--bg);
+      margin: 0 -20px; padding: 8px 20px; background: var(--bg);
       border-bottom: 1px solid var(--border);
     }
     .top-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
-    .titles { margin-top: -6px; }
   }
-  /* Phone: almost no margin around the app, titles under the bar, icon-only buttons. */
+  /* Phone: almost no margin around the app, room for the bottom bar, icon-only buttons. */
   @media (max-width: 640px) {
-    main { padding: 0 8px 24px; gap: 12px; }
+    .app { grid-template-columns: minmax(0, 1fr); }
+    main { padding: 0 8px calc(88px + env(safe-area-inset-bottom)); gap: 12px; }
     .bar { margin: 0 -8px; padding: 6px 8px; }
     .top-actions { gap: 4px; }
     .top-actions .wide-only { display: none; }
     .top-actions .btn.primary { padding: 8px 10px; }
-    h1 { font-size: 21px; }
+    h1 { font-size: 20px; }
     .question { font-size: 13px; }
-    .crumbs { flex-wrap: wrap; gap: 6px; }
   }
   .assistant-btn { display: inline-flex; align-items: center; gap: 6px; position: relative; }
   .assistant-btn.on { color: var(--accent); background: var(--accent-soft); }

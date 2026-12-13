@@ -598,20 +598,20 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .lines { display: flex; flex-direction: column; }
   .lines li { border-bottom: 1px solid var(--border); }
-  .line { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; padding: 7px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 7px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .line:hover { background: var(--surface-2); }
   .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .right { text-align: right; }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .gain-row { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; font-size: 13px; align-items: baseline; }
+  .gain-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; font-size: 13px; align-items: baseline; }
   .foot { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
   .foot .muted::first-letter { text-transform: uppercase; }
   .cash-edit { display: flex; gap: 8px; align-items: flex-end; padding: 6px 0; }
   .cash-edit .field { flex: 1; }
   .edit, .add, .preview { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .grid3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .grow { flex: 1; }
   .search { position: relative; }
@@ -634,6 +634,6 @@
   .fxe { display: block; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .grid3 { grid-template-columns: 1fr; }
+    .grid3 { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

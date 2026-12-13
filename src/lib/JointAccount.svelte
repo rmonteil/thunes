@@ -504,7 +504,7 @@
       {#if ov.plans.length === 0 && ov.reviews.length === 0}
         <p class="muted">Enregistre ce mois pour commencer l'historique.</p>
       {:else}
-        <table class="tbl history">
+        <table class="tbl history" use:cardsPhone>
           <thead>
             <tr>
               <th>Mois</th>
@@ -571,7 +571,7 @@
   .row-between { display: flex; justify-content: space-between; gap: 8px; }
   .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
-  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 
   .settings { display: flex; flex-direction: column; gap: 14px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }

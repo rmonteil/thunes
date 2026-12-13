@@ -307,7 +307,7 @@
               <p class="muted small">
                 Ce que chacun a déjà reçu en donation est compté dans sa part, pour que les héritiers soient traités à égalité. <Help entry={SUCCESSION_HELP.civil_recall} />
               </p>
-              <table>
+              <table use:cardsPhone>
                 <thead><tr><th>Donations rapportées</th><th class="num">Déjà reçu de son vivant</th><th class="num">Part s'il n'y avait pas eu de dons</th><th class="num">Reçoit à la succession</th></tr></thead>
                 <tbody>
                   {#each succ.civil_recall as r (r.person_id)}

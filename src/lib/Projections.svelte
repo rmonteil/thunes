@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import Help from "./Help.svelte";
   import { GLOSSARY, HYPOTHESIS_HELP } from "./help";
   import { patchProfile } from "./profile";
@@ -667,7 +668,7 @@
           <div class="card">
             <h3>Comparaison des scénarios (médianes)</h3>
             <Chart option={compareOption} height="240px" />
-            <table class="cmp clickable">
+            <table class="cmp clickable" use:cardsPhone>
               <thead><tr><th>Scénario</th><th class="right">Versements</th><th class="right">Médiane {real ? "(€ d'aujourd'hui)" : ""}</th><th class="right">Nette d'impôts</th>{#if scenarios.some((x) => x.goal_cents)}<th class="right">Objectif</th>{/if}</tr></thead>
               <tbody>
                 {#each results as res, i}
@@ -706,7 +707,7 @@
               {#if detail.pension > 0}<div><span class="muted small">Retraite obligatoire</span><b class="num">{money0(detail.pension)} / mois</b><span class="muted small">nets, euros d'aujourd'hui</span></div>{/if}
             </div>
           {/if}
-          <table class="cmp">
+          <table class="cmp" use:cardsPhone>
             <thead><tr><th>Enveloppe</th><th class="right">Aujourd'hui</th><th class="right">Versements{atHorizon ? "" : " d'ici là"}</th><th class="right" title="Rendement moyen retenu, frais déduits">Rendement net</th><th class="right">Médiane <Help entry={GLOSSARY.mediane_volatile} /></th><th class="right">Impôt estimé</th></tr></thead>
             <tbody>
               {#each detail?.rows ?? [] as k}
@@ -772,12 +773,12 @@
   summary { cursor: pointer; }
   details.section summary { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .section .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-  .contrib { display: grid; grid-template-columns: auto 1fr 110px; gap: 10px; align-items: center; }
-  .contrib.add { grid-template-columns: 1fr; }
+  .contrib { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px; gap: 10px; align-items: center; }
+  .contrib.add { grid-template-columns: minmax(0, 1fr); }
   .contrib.add .input { height: 32px; line-height: 30px; font-size: 13px; }
   .kname { font-size: 13px; }
   .kname small { font-size: 12px; }
-  .assump { display: grid; grid-template-columns: 1fr 86px 86px 28px; gap: 6px; align-items: center; }
+  .assump { display: grid; grid-template-columns: minmax(0, 1fr) 86px 86px 28px; gap: 6px; align-items: center; }
   .tiny { padding: 2px 6px; }
   .results { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .small { font-size: 12px; }

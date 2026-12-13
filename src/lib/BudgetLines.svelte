@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   // Budget › Vue d'ensemble, « Dépenses par poste » card in edit mode: each
   // category's target is entered next to what is actually spent (like YNAB or
   // Monarch), then the planned income. Replaces the « Mon budget » panel (v0.56).
@@ -177,7 +178,7 @@
     </div>
   </div>
 
-  <table class="lines">
+  <table class="lines" use:cardsPhone>
     <thead>
       <tr><th>Poste</th><th class="num">Réel par mois</th><th class="num">Prévu <Help entry={BUDGET_HELP.planned} /></th><th>Unité <Help entry={BUDGET_HELP.unit} /></th><th class="center">Indispensable <Help entry={BUDGET_HELP.essential} /></th></tr>
     </thead>

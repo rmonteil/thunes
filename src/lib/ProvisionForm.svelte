@@ -271,9 +271,9 @@
 
 <style>
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; }
-  .modal { width: 600px; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
+  .modal { width: min(600px, 100%); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--shadow); }
   h2 { margin: 0; display: flex; align-items: center; gap: 6px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
   .opt { font-style: normal; color: var(--text-muted); margin-left: 4px; }
   .preview { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-size: 14px; line-height: 1.5; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
@@ -282,6 +282,6 @@
   .error { color: var(--bad); margin: 0; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .row { grid-template-columns: 1fr; }
+    .row { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
