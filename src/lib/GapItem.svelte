@@ -50,7 +50,7 @@
 </li>
 
 <style>
-  li { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
+  li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
   li:first-child { border-top: none; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-muted); }
   .dot.essentiel { background: var(--bad); }

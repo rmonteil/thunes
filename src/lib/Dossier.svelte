@@ -324,13 +324,13 @@
   .todo ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
   .todo .bridge { text-align: left; }
   .seal { border-top: 1px solid var(--border); padding-top: 12px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; }
   .grid .wide { grid-column: 1 / -1; }
   .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
   .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-  .contact { display: grid; grid-template-columns: 180px 1fr 1fr; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: end; }
+  .contact { display: grid; grid-template-columns: 180px minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: end; }
   .contact-actions { display: flex; gap: 8px; align-items: center; }
-  .contact-line { display: grid; grid-template-columns: 180px 1fr 220px auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .contact-line { display: grid; grid-template-columns: 180px minmax(0, 1fr) 220px auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .contact-line .role { color: var(--text-secondary); font-size: 13px; }
   .contact-line .reach { font-size: 14px; }
   .btn.small { padding: 3px 8px; font-size: 13px; }
@@ -341,9 +341,14 @@
   code { word-break: break-all; }
   .callout.done { display: block; }
   .callout.done p { margin: 0 0 6px; }
-  @media (max-width: 800px) { .contact { grid-template-columns: 1fr 1fr; } .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 800px) { .contact { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .grid { grid-template-columns: minmax(0, 1fr); } }
+  /* Tablet: the role above, name and reach side by side. */
+  @media (max-width: 1100px) {
+    .contact-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; row-gap: 2px; }
+    .contact-line .role { grid-column: 1 / -1; }
+  }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .grid, .contact, .contact-line { grid-template-columns: 1fr; }
+    .grid, .contact, .contact-line { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

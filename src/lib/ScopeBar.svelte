@@ -99,10 +99,18 @@
   .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .group { display: flex; gap: 6px; flex-wrap: wrap; }
   /* Phone: the people stay on one line that scrolls sideways. */
+  /* Phone: people and « Tout le patrimoine ▾ » on one line; the people scroll
+     sideways, with a fade on the edge that says there are more. */
   @media (max-width: 640px) {
-    .bar { gap: 8px; }
-    .group { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; padding-bottom: 2px; }
+    .bar { gap: 6px; flex-wrap: nowrap; }
+    .group {
+      flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+      mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    }
+    .group::-webkit-scrollbar { display: none; }
     .pill { flex: none; }
+    .cats { flex: none; }
   }
   .pill {
     display: inline-flex;

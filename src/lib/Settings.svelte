@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   // Settings: data sources (connections, statements), persons, categories,
   // calculation assumptions, appearance. Everything you configure once.
   import { onMount } from "svelte";
@@ -227,7 +228,7 @@
         <button class="btn" onclick={openImport}>Importer des relevés</button>
       </div>
       {#if coverage.length}
-        <table>
+        <table use:cardsPhone>
           <thead><tr><th>Compte</th><th>Du</th><th>Au</th><th class="right">Opérations</th><th>Source</th></tr></thead>
           <tbody>
             {#each coverage as c (c.account_id)}
@@ -449,6 +450,6 @@
   .theme button.active { background: var(--surface-3); color: var(--text-primary); }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .pw-form { grid-template-columns: 1fr; }
+    .pw-form { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

@@ -112,7 +112,7 @@
   .drawer h2 { font-size: 18px; margin: 0; }
   h3 { font-size: 14px; margin: 0 0 4px; }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
-  .tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .tiles li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 10px; background: var(--surface-2); font-size: 12px; color: var(--text-secondary); text-align: center; }
   .tiles b { font-size: 22px; color: var(--text-primary); }
   .tiles .good b { color: var(--good); }
@@ -130,6 +130,6 @@
   .small { font-size: 12px; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>

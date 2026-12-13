@@ -607,7 +607,7 @@
         </div>
         {#if shownInvoices.length}
           <div class="scroll">
-            <table class="invoices">
+            <table class="invoices" use:cardsPhone>
               <thead><tr><th>N°</th><th>Client</th><th>Date</th><th class="num">HT</th><th class="num">TTC</th><th>État</th></tr></thead>
               <tbody>
                 {#each shownInvoices.slice(0, showAll ? 500 : 12) as i (i.id)}
@@ -900,8 +900,8 @@
   .progress i { display: block; height: 100%; background: var(--accent); }
   .progress i.full { background: var(--bad); }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
   /* Phone: one block per invoice (client and amount, then number, date and state). */
   @media (max-width: 640px) {
     .invoices thead, .invoices td:nth-child(4) { display: none; }
@@ -940,7 +940,7 @@
   .drawer h2 { font-size: 18px; margin: 0; }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
   .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px 16px; }
-  .form.one { grid-template-columns: 1fr; }
+  .form.one { grid-template-columns: minmax(0, 1fr); }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .field > span { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
   .wide { grid-column: 1 / -1; }

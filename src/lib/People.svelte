@@ -1051,6 +1051,7 @@
   .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
   .person {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     text-align: left;
@@ -1065,9 +1066,10 @@
     width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
     border: 1px dashed var(--border); color: var(--text-muted); font-size: 22px; flex-shrink: 0;
   }
-  .who { flex: 1; min-width: 0; }
+  /* Narrow card: the amounts go under the name instead of squeezing it. */
+  .who { flex: 1 1 9em; min-width: 0; }
   .name { font-weight: 600; }
-  .worth { text-align: right; }
+  .worth { text-align: right; margin-left: auto; }
   .note { margin: -8px 0 0; line-height: 1.5; }
   .group-title { margin: 18px 0 10px; font-size: 15px; }
   .group-title:first-of-type { margin-top: 0; }
@@ -1101,35 +1103,35 @@
   .env-meter { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
   .env-meter span { display: block; height: 100%; background: var(--good); }
   @media (max-width: 720px) {
-    .envelopes li { grid-template-columns: 1fr auto; grid-template-areas: "name amount" "meter meter"; }
+    .envelopes li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name amount" "meter meter"; }
   }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .sim { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 12px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .sim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 8px 0 12px; }
   .sim-result { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface-2); border-radius: var(--radius-sm); margin-bottom: 8px; }
   .sim-result div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
   .down { color: var(--bad); }
   .gifts { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
   .gift {
-    width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+    width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
     border: none; background: none; color: inherit; font: inherit; text-align: left; padding: 8px 4px;
     border-bottom: 1px solid var(--border); cursor: pointer;
   }
   .gift:hover { background: var(--surface-2); }
   .what { display: flex; flex-direction: column; }
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; }
-  .modal { width: 560px; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .modal { width: min(560px, 100%); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); font-size: 13px; }
   .actions { display: flex; gap: 8px; }
   .spacer { flex: 1; }
   .color { padding: 2px 4px; }
-  .modal.wide { width: 640px; }
-  .row.three { grid-template-columns: 1fr 1fr 1fr; }
+  .modal.wide { width: min(640px, 100%); }
+  .row.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
   .help { margin: -6px 0 0; line-height: 1.5; }
   .donees { display: flex; flex-direction: column; gap: 6px; }
   .donees-head { display: flex; justify-content: space-between; align-items: baseline; }
   .donees-head .title { font-size: 12px; color: var(--text-secondary); }
-  .donee { display: grid; grid-template-columns: 24px 1fr 92px 130px 24px; gap: 8px; align-items: center; }
+  .donee { display: grid; grid-template-columns: 24px minmax(0, 1fr) 92px 130px 24px; gap: 8px; align-items: center; }
   .donee .pct { display: flex; align-items: center; gap: 4px; }
   .donee .pct em { font-style: normal; color: var(--text-muted); }
   .donee-calc { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 0 4px 32px; }
@@ -1139,6 +1141,6 @@
   p { margin: 0; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .grid, .sim, .row, .row.three { grid-template-columns: 1fr; }
+    .grid, .sim, .row, .row.three { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

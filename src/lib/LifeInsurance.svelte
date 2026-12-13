@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   import SourceLink from "./SourceLink.svelte";
   import DateField from "./DateField.svelte";
   // Life insurance and PER: beneficiary clause and taxation on death (990 I, 757 B).
@@ -501,7 +502,7 @@
         {/if}
 
         {#if est.beneficiaries.length}
-          <table>
+          <table use:cardsPhone>
             <thead>
               <tr>
                 <th>Bénéficiaire</th>
@@ -906,10 +907,10 @@
   .method summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }
   .method ul { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-secondary); line-height: 1.5; display: flex; flex-direction: column; gap: 4px; }
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); display: grid; place-items: center; z-index: 20; }
-  .modal { width: 840px; max-width: 96vw; max-height: 92vh; overflow: auto; box-shadow: var(--shadow); padding-bottom: 0; }
+  .modal { width: min(840px, 100%); max-width: 96vw; max-height: 92vh; overflow: auto; box-shadow: var(--shadow); padding-bottom: 0; }
   .modal-form { display: flex; flex-direction: column; gap: 12px; }
   h2:focus { outline: none; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .tpl-row { display: flex; justify-content: flex-end; margin-top: -4px; }
   .insured.second { border-left: 3px solid var(--accent); padding-left: 12px; background: color-mix(in srgb, var(--surface-2) 50%, transparent); border-radius: var(--radius-sm); }
   .tag { display: inline-block; font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; margin-left: 6px; font-weight: 400; }
@@ -921,7 +922,7 @@
   legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
   .total { font-weight: 400; color: var(--good); margin-left: 6px; font-size: 12px; }
   .total.bad { color: var(--bad); }
-  .ben-row { display: grid; grid-template-columns: 1.3fr 1.2fr 1.4fr 84px 32px; gap: 6px; align-items: center; }
+  .ben-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 1.4fr) 84px 32px; gap: 6px; align-items: center; }
   .heirs { padding: 0 8px; }
   .ben-extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; color: var(--text-secondary); }
   .ben-extra :global(.date-field) { width: 150px; display: inline-block; vertical-align: middle; }
@@ -941,7 +942,7 @@
   }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .row { grid-template-columns: 1fr; }
-    .ben-row { grid-template-columns: 1fr 1fr; }
+    .row { grid-template-columns: minmax(0, 1fr); }
+    .ben-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   }
 </style>

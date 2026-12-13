@@ -69,7 +69,7 @@
   .badge.good { color: var(--good); }
   .badge.bad { color: var(--bad); }
   .compare { display: flex; flex-direction: column; gap: 4px; }
-  .row { display: grid; grid-template-columns: 96px 1fr 84px; gap: 8px; align-items: center; }
+  .row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 84px; gap: 8px; align-items: center; }
   .bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--text-secondary); opacity: 0.55; border-radius: 4px; }
   .bar span.per { background: var(--accent); opacity: 1; }

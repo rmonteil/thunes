@@ -457,7 +457,7 @@
   .bar { height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; }
   .bar div { height: 100%; background: var(--accent); transition: width 150ms; }
   .plain { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .stats div { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
   .stats b { font-size: 22px; font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -480,7 +480,7 @@
   .info .icon { background: var(--text-muted); }
   .warning .icon { background: var(--series-4); }
   .error .icon { background: var(--bad); }
-  .new-account { display: grid; grid-template-columns: 1fr 1fr 1fr 200px; gap: 8px; align-items: end; }
+  .new-account { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 200px; gap: 8px; align-items: end; }
   .hint { padding-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { flex-direction: row; align-items: center; gap: 12px; position: sticky; bottom: 12px; box-shadow: var(--shadow); }
   .accept { display: flex; gap: 8px; align-items: center; color: var(--bad); }
@@ -488,7 +488,7 @@
   .small-btn { padding: 4px 10px; font-size: 12px; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .stats { grid-template-columns: repeat(2, 1fr); }
-    .new-account { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .new-account { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

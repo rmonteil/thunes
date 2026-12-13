@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cardsPhone } from "./cardsPhone";
   // Budget › Opérations permanentes (standing orders): what recurs on a fixed date (rent,
   // salary, subscriptions, insurance, taxes). A single source
   // (thunes_core::standing): the balance forecast reads it first, and the
@@ -138,7 +139,7 @@
       {/if}
 
       <section class="card">
-        <table class="compact list">
+        <table class="compact list" use:cardsPhone>
           <thead><tr><th>Opération</th><th>Rythme</th><th>Prochaine</th><th class="num">Montant</th><th></th></tr></thead>
           <tbody>
             {#each [...active, ...(showInactive ? inactive : [])] as r (r.order.id)}
@@ -186,7 +187,7 @@
   .small { font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .card-head h3 { margin: 0; }
-  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .kpi { display: flex; flex-direction: column; gap: 4px; }
   .kpi b { font-size: 20px; }
   .pos { color: var(--good); }
@@ -210,7 +211,7 @@
   th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 12px; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .kpis { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: minmax(0, 1fr); }
     .card-head, .toolbar { flex-wrap: wrap; }
     /* Suggestions: the label takes the whole width, amount and buttons below. */
     .suggest-card table, .suggest-card tbody { display: block; }

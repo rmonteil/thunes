@@ -346,7 +346,7 @@
     z-index: 20;
   }
   .modal {
-    width: 600px;
+    width: min(600px, 100%);
     max-height: 92vh;
     overflow: auto;
     display: flex;
@@ -354,7 +354,7 @@
     gap: 16px;
     box-shadow: var(--shadow);
   }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .hint { font-size: 12px; line-height: 1.5; }
   .opt { font-style: normal; color: var(--text-muted); margin-left: 4px; }
   .pct { position: relative; display: block; }
@@ -371,6 +371,6 @@
   p { margin: 0; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 640px) {
-    .row { grid-template-columns: 1fr; }
+    .row { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

@@ -1,9 +1,41 @@
-// Action `use:cardsPhone` on a <table>: on a phone (app.css, ≤ 640 px) each row
-// becomes a small card where every figure carries its column title, instead of
-// a wide table to scroll sideways. The titles are copied from the <thead> into
-// a `data-label` attribute of each cell, again whenever the rows change.
+// Action `use:cardsPhone` on a <table>: when the block that holds it is narrow
+// (under CARDS_BELOW px: a phone, a tablet, a side sheet) each row becomes a
+// small card where every figure carries its column title, instead of a wide
+// table to scroll sideways or a first column squeezed to one word (app.css,
+// `.as-cards`). The titles are copied from the <thead> into a `data-label`
+// attribute of each cell, again whenever the rows change.
+export const CARDS_BELOW = 600;
+const MIN_FIRST = 110;
+
 export function cardsPhone(table: HTMLTableElement) {
   table.classList.add("cards-phone");
+  // The width of the block, not of the screen: a table in a 420 px sheet on a
+  // large screen is as narrow as on a phone.
+  const box = table.parentElement;
+  // Cards when the block is narrow, or when the table, laid out normally, would
+  // overflow it or squeeze its first column (names) under MIN_FIRST px.
+  const fit = () => {
+    if (!box || box.clientWidth === 0) return;
+    let cards = box.clientWidth < CARDS_BELOW;
+    if (!cards) {
+      table.classList.remove("as-cards");
+      const first = table.tBodies[0]?.rows[0]?.cells[0];
+      cards = table.offsetWidth > box.clientWidth + 1 || (!!first && first.offsetWidth > 0 && first.offsetWidth < MIN_FIRST);
+    }
+    table.classList.toggle("as-cards", cards);
+  };
+  // Only a change of width matters; the height changes with the layout chosen
+  // (which would loop: "ResizeObserver loop completed with undelivered notifications").
+  let width = -1;
+  const ro = typeof ResizeObserver === "function" && box
+    ? new ResizeObserver(() => {
+        if (box.clientWidth === width) return;
+        width = box.clientWidth;
+        requestAnimationFrame(fit);
+      })
+    : null;
+  ro?.observe(box!);
+  fit();
   const label = () => {
     const heads = table.tHead?.rows[0]?.cells;
     if (!heads) return;
@@ -24,7 +56,7 @@ export function cardsPhone(table: HTMLTableElement) {
     }
   };
   label();
-  const mo = new MutationObserver(label);
+  const mo = new MutationObserver(() => { label(); fit(); });
   mo.observe(table, { childList: true, subtree: true });
-  return { destroy: () => mo.disconnect() };
+  return { destroy: () => { mo.disconnect(); ro?.disconnect(); } };
 }

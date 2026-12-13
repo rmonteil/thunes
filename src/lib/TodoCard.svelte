@@ -84,7 +84,7 @@
   .title { display: flex; flex-direction: column; gap: 2px; }
   h3 { margin: 0; font-size: 15px; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .work { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
+  .work { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
   .work:first-child { border-top: none; }
   .work .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
   .text { min-width: 0; }

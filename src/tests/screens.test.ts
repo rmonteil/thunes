@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import page from "../routes/+page.svelte?raw";
 import sidebar from "../lib/Sidebar.svelte?raw";
+import bottomNav from "../lib/BottomNav.svelte?raw";
+import subNav from "../lib/SubNav.svelte?raw";
 // @ts-expect-error no @types/node in this project (Vitest runs on Node)
 import { readFileSync } from "node:fs";
 // Vitest empties imported CSS files: read the global style sheet from disk.
@@ -41,9 +43,50 @@ describe("every screen size", () => {
     expect(page).toContain("grid-template-columns: 236px minmax(0, 1fr)");
   });
 
-  it("turns the menu into a drawer on narrow windows", () => {
-    expect(page).toContain('class="btn ghost menu-btn"');
-    expect(sidebar).toMatch(/@media \(max-width: 1100px\)[\s\S]*\.side\.open/);
+  it("has three app layouts: full menu, rail of icons, bottom bar", () => {
+    // Audit audit-v18-responsive R1: > 1100 px full menu; 641-1100 px a rail
+    // always visible; ≤ 640 px a bottom bar whose « Menu » opens the drawer.
+    expect(sidebar).toMatch(/@media \(min-width: 641px\) and \(max-width: 1100px\)[\s\S]*\.sub[\s\S]*display: none/);
+    expect(sidebar).toMatch(/@media \(max-width: 640px\)[\s\S]*\.side\.open/);
+    expect(page).toContain("grid-template-columns: 84px minmax(0, 1fr)");
+    expect(page).toMatch(/<BottomNav \{household\} \{menuOpen\}/);
+    expect(bottomNav).toMatch(/@media \(max-width: 640px\)[\s\S]*position: fixed; left: 0; right: 0; bottom: 0;/);
+    // The content and the toasts stay above the bottom bar.
+    expect(page).toMatch(/@media \(max-width: 640px\)[\s\S]*main \{ padding: 0 8px calc\(88px/);
+    expect(appCss).toMatch(/\.toast \{ left: 12px; right: 12px; bottom: calc\(72px/);
+  });
+
+  it("shows the pages of the section as tabs wherever the full menu is hidden", () => {
+    expect(page).toContain("<SubNav {household} />");
+    expect(subNav).toMatch(/\.subnav \{ display: none; \}[\s\S]*@media \(max-width: 1100px\)/);
+    // It replaces the breadcrumb there, and « Retour » moves to the top bar.
+    expect(page).toMatch(/@media \(max-width: 1100px\)[\s\S]*\.crumbs \{ display: none; \}/);
+  });
+
+  it("never lets a grid column grow with its content (min-content blowout)", () => {
+    // `1fr` alone keeps a minimum of « auto »: one long word or a wide table and
+    // the whole page scrolls sideways (Budget › Vue d'ensemble, 0.105). Use minmax(0, 1fr).
+    const all = { ...files, "../routes/+page.svelte": page, "app.css": appCss };
+    const bad = Object.entries(all).flatMap(([f, src]) =>
+      [...src.matchAll(/grid-template-columns:([^;}"]+)/g)]
+        .map((m) => {
+          let v = m[1];
+          for (let prev = ""; prev !== v; ) { prev = v; v = v.replace(/\b(?:min|max|var|calc|clamp)\([^()]*\)/g, "X"); }
+          return v.replace(/minmax\([^()]*\)|fit-content\([^()]*\)/g, "").replace(/repeat\([^,()]+,\s*\)/g, "");
+        })
+        .filter((v) => /(^|[\s,(])\d*\.?\d+fr/.test(v))
+        .map((v) => `${f}: ${v.trim()}`),
+    );
+    expect(bad, "use minmax(0, Nfr)").toEqual([]);
+  });
+
+  it("never gives a block a fixed width wider than a phone", () => {
+    const bad = Object.entries(files).flatMap(([f, src]) =>
+      [...(src.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "").matchAll(/(?:^|[\s;{])width:\s*(\d+)px/g)]
+        .filter((m) => Number(m[1]) > 360)
+        .map((m) => `${f}: ${m[0].trim()}`),
+    );
+    expect(bad, "use width: min(NNNpx, 100%)").toEqual([]);
   });
 
   it("never asks a grid column wider than a phone", () => {
@@ -77,13 +120,21 @@ describe("every screen size", () => {
   });
 
   it("keeps the top bar (menu, À faire, +) on screen while scrolling, under the sheets", () => {
-    expect(page).toMatch(/<div class="bar">[\s\S]*menu-btn[\s\S]*top-actions/);
+    expect(page).toMatch(/<div class="bar">[\s\S]*back-btn[\s\S]*top-actions/);
     expect(page).toMatch(/\.bar \{\s*position: sticky; top: 0; z-index: 8;/);
   });
 
   it("wraps headers and button rows on a phone instead of squeezing the text", () => {
     expect(appCss).toMatch(/@media \(max-width: 640px\)[\s\S]*:is\(\.card-head, \.head, \.toolbar, \.actions/);
     expect(files["../lib/GapItem.svelte"]).toMatch(/@media \(max-width: 640px\)[\s\S]*\.acts \{ grid-column: 2;/);
+  });
+
+  it("touch screens get large enough targets, even for « ? » and text links", () => {
+    expect(appCss).toMatch(/@media \(pointer: coarse\)[\s\S]*\.pill \{ min-height: 36px; \}[\s\S]*\.help, \.bridge, \.link/);
+  });
+
+  it("offers shared layout primitives instead of one responsive rule per screen", () => {
+    for (const c of [".l-grid", ".kpis", ".l-split", ".l-cluster", ".l-row", ".cq"]) expect(appCss).toContain(`${c} {`);
   });
 
   it("labels each figure of a wide table shown as cards on a phone", () => {
