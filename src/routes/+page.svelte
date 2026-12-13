@@ -719,7 +719,7 @@
 
 <style>
   /* minmax(0, 1fr): a wide table scrolls inside its card instead of widening the whole page. */
-  .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+  .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100%; }
   /* Base rules first: the screen-size rules below must come after them to win. */
   main { padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1400px; width: 100%; box-sizing: border-box; min-width: 0; }
   .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }

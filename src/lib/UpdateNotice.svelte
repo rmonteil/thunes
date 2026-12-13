@@ -68,6 +68,6 @@
   @media (max-width: 640px) {
     .long { display: none; }
     .short { display: inline; }
-    .panel { position: fixed; left: 8px; right: 8px; top: 56px; width: auto; max-height: calc(100dvh - 72px); overflow-y: auto; }
+    .panel { position: fixed; left: 8px; right: 8px; top: 56px; bottom: auto; width: auto; max-height: calc(100% - 72px); overflow-y: auto; }
   }
 </style>
