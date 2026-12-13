@@ -255,7 +255,7 @@
 <style>
   /* Over the page, which keeps its width (it used to shift to make room). */
   .assistant-panel {
-    position: fixed; right: 0; top: 0; bottom: 0; height: 100dvh; width: min(440px, 100vw); z-index: 30;
+    position: fixed; right: 0; top: 0; bottom: 0; width: min(440px, 100%); z-index: 30;
     box-sizing: border-box; border-left: 1px solid var(--border); box-shadow: var(--shadow);
     background: var(--surface-1); display: flex; flex-direction: column; min-width: 0;
     animation: slide 160ms ease-out;
