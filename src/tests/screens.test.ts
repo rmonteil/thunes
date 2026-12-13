@@ -97,7 +97,7 @@ describe("every screen size", () => {
   });
 
   it("keeps side sheets within the screen", () => {
-    for (const f of ["../lib/AccountPanel.svelte", "../lib/PropertyPanel.svelte"]) expect(files[f]).toMatch(/width: min\(\d+px, 100vw\)/);
+    for (const f of ["../lib/AccountPanel.svelte", "../lib/PropertyPanel.svelte"]) expect(files[f]).toMatch(/width: min\(\d+px, 100%\)/);
   });
 
   it("never lets a base rule written after a screen-size rule cancel it", () => {
@@ -127,6 +127,15 @@ describe("every screen size", () => {
   it("wraps headers and button rows on a phone instead of squeezing the text", () => {
     expect(appCss).toMatch(/@media \(max-width: 640px\)[\s\S]*:is\(\.card-head, \.head, \.toolbar, \.actions/);
     expect(files["../lib/GapItem.svelte"]).toMatch(/@media \(max-width: 640px\)[\s\S]*\.acts \{ grid-column: 2;/);
+  });
+
+  it("sizes to the screen with %, not 100vw/100dvh (wrong in the Android WebView)", () => {
+    // 0.106.0 on Robin's phone: the unlock card, sized with 100vw, was cut on the
+    // right and the page, min-height 100dvh, scrolled. Fixed windows use % of the
+    // screen, pages % of the body.
+    const all = { ...files, "../routes/+page.svelte": page, "app.css": appCss };
+    const bad = Object.entries(all).flatMap(([f, src]) => [...src.matchAll(/[^\n]*\b100(?:vw|dvh)\b[^\n]*/g)].map((m) => `${f}: ${m[0].trim()}`));
+    expect(bad).toEqual([]);
   });
 
   it("touch screens get large enough targets, even for « ? » and text links", () => {

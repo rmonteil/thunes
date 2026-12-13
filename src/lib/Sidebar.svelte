@@ -10,6 +10,7 @@
   import { work } from "./drafts.svelte";
   import { assistantReady } from "./assistant-state.svelte";
   import { mobile, shortcut } from "./platform";
+  import { viewport } from "./viewport.svelte";
   import { deviceSync, syncedAt } from "./deviceSync.svelte";
 
   const SYNC_STATE: Record<string, string> = {
@@ -111,7 +112,8 @@
   <button class="item" class:active={nav.view === "reglages"} class:open={nav.view === "reglages"} onclick={() => go("reglages")}>
     <span class="ico"><Icon name="reglages" /></span><span class="label">Réglages</span>
   </button>
-  {#if nav.view === "reglages"}
+  <!-- Phone: the drawer is the only way to the settings, so their pages are always listed. -->
+  {#if nav.view === "reglages" || viewport.phone}
     {#each SETTINGS.subs as sub (sub.tab)}
       <button class="sub" class:active={subOn(SETTINGS, sub.tab)} aria-current={subOn(SETTINGS, sub.tab) ? "page" : undefined}
         onclick={() => go("reglages", sub.tab)}><span class="lbl">{sub.label}</span></button>
@@ -191,7 +193,7 @@
   /* Phone: drawer over the page, opened by « Menu » of the bottom bar (BottomNav.svelte). */
   @media (max-width: 640px) {
     .side {
-      position: fixed; left: 0; top: 0; bottom: 0; z-index: 35; width: min(300px, 86vw); height: 100dvh;
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 35; width: min(300px, 86%);
       box-shadow: var(--shadow); transform: translateX(-105%); visibility: hidden;
       transition: transform 180ms ease-out, visibility 0s linear 180ms;
       padding-bottom: calc(12px + env(safe-area-inset-bottom));

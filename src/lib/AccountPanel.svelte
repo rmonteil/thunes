@@ -1123,7 +1123,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(440px, 100vw);
+    width: min(440px, 100%);
     background: var(--surface-1);
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow);

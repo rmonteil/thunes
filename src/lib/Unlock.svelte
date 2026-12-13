@@ -407,22 +407,33 @@
   .eye:hover { background: var(--surface-3); }
   .small { font-size: 12px; margin: 0; }
   .wrap {
-    /* dvh: the visible height (a phone's bars and keyboard excluded), and
-       nothing sticks out sideways: the page only scrolls up and down. */
-    min-height: 100dvh;
+    /* Height of the body (100 %), not a viewport unit: on Android the dvh/vh
+       of the WebView can exceed the visible area, which made the page scroll
+       (0.106.0, Robin's phone). Width: the body's, never a viewport unit. */
+    min-height: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
     overflow-x: clip;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     background: radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent);
   }
   .box {
-    width: min(400px, calc(100vw - 24px));
+    width: min(400px, 100%);
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 14px;
     padding: 32px;
     box-shadow: var(--shadow);
-    margin: 24px 0;
+    overflow-wrap: anywhere;
+  }
+  /* Phone: the card takes the width, with less padding. */
+  @media (max-width: 480px) {
+    .wrap { padding: 8px; }
+    .box { padding: 20px 16px; gap: 12px; }
   }
   .logo { width: 56px; height: 56px; display: block; }
   p { margin: 0; line-height: 1.5; }

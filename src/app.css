@@ -320,7 +320,7 @@ html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: di
 :where(div, section, article, form, details, .card):has(> table:not([data-no-scroll])) { overflow-x: auto; }
 
 /* Any window (form, menu…) fits in the screen, whatever its usual width. */
-.backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer { max-width: calc(100vw - 16px) !important; max-height: 100dvh; overflow-y: auto; overflow-x: hidden; }
+.backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer { max-width: calc(100% - 16px) !important; max-height: 100%; overflow-y: auto; overflow-x: hidden; }
 /* A window taller than the screen scrolls; its parts keep their height instead
    of being squeezed (the search field of « + Ajouter » was 22 px high). */
 :is(.backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer) > * { flex-shrink: 0; }
@@ -330,7 +330,7 @@ html.discreet input[inputmode="decimal"]:not(:focus) { -webkit-text-security: di
   /* Phone: windows open full screen, like native apps. */
   .backdrop, .veil, .drawer-veil { padding: 0 !important; align-items: stretch !important; }
   .backdrop > [role="dialog"], .veil > [role="dialog"], .drawer-veil > .drawer {
-    width: 100vw !important; max-width: 100vw !important; min-height: 100dvh; height: 100dvh; border-radius: 0 !important; margin: 0 !important; padding: 16px !important;
+    width: 100% !important; max-width: 100% !important; min-height: 100%; height: 100%; border-radius: 0 !important; margin: 0 !important; padding: 16px !important;
   }
   .toast { left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); }
   .tabs { overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
