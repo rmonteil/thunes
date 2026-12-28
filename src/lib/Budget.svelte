@@ -28,7 +28,7 @@
   {:else if nav.budgetTab === "permanentes"}
     <StandingOrders {accounts} {version} {onChanged} />
   {:else}
-    <JointAccount {accounts} {persons} {version} onImport={openImport} />
+    <JointAccount {accounts} {persons} {version} onImport={openImport} {onChanged} />
   {/if}
 </div>
 

@@ -924,7 +924,7 @@
               <td class="nowrap">{date(e.due)}</td>
               <td class="acc"><button class="acc-link" onclick={() => openAccount(e.account_id)}>{accountName(e.account_id)}</button></td>
               <td class="label"><span>{e.label}</span> <span class="tag-soon" title={e.late ? "Attendue depuis plus de 3 jours ouvrés et toujours pas vue sur le compte : vérifie auprès de ta banque, ou synchronise." : e.due < e.date ? "Attendue ces derniers jours : un prélèvement met souvent un ou deux jours ouvrés à apparaître." : undefined}>{e.late ? "en retard" : e.due < e.date ? "pas encore passée" : "à venir"}</span>
-                {#if e.standing_id !== null}<button class="note-btn" title="Modifier dans les opérations permanentes" onclick={() => go("budget", "permanentes")}>opération permanente</button>{:else}<button class="note-btn" title="Repérée dans ton historique : garde-la comme opération permanente pour la modifier" onclick={() => go("budget", "permanentes")}>repérée chaque mois</button>{/if}</td>
+                {#if e.joint}<button class="note-btn" title="Montant et jour prévus dans Compte commun" onclick={() => go("budget", "commun")}>compte commun</button>{:else if e.standing_id !== null}<button class="note-btn" title="Modifier dans les opérations permanentes" onclick={() => go("budget", "permanentes")}>opération permanente</button>{:else}<button class="note-btn" title="Repérée dans ton historique : garde-la comme opération permanente pour la modifier" onclick={() => go("budget", "permanentes")}>repérée chaque mois</button>{/if}</td>
               <td class="muted small">{keyLabel(ruleValue(e.category))}</td>
               <td class="num" class:pos={e.amount_cents > 0}>{money(e.amount_cents)}</td>
             </tr>

@@ -10,6 +10,11 @@
 //!   take priority: they replace the detected series they cover and add
 //!   quarterly or yearly payments. A suspended standing order silences its
 //!   series.
+//! - **Joint account**: the transfers planned in « Compte commun » are expected
+//!   on their usual day (`super::joint_transfers`), and leave the account that
+//!   pays them.
+//! - An account **rarely used** has no habits to carry forward: only expected
+//!   transactions count. Each account can override this (`ForecastMode`).
 //! - An **overdraft** is announced as soon as an account would go below zero,
 //!   with the transfer that would avoid it.
 
@@ -19,7 +24,8 @@ use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::Serialize;
 
 use super::categorize::{OpCategory, Operation, label_stem};
-use super::profile::ExpenseKind;
+use super::joint_transfers::{Expected, JointInput, expected};
+use super::profile::{ExpenseKind, ForecastMode};
 use crate::model::{Account, AccountKind, Cents};
 use crate::standing::StandingOrder;
 
@@ -166,6 +172,8 @@ pub struct Event {
     pub due: NaiveDate,
     /// Standing order the payment comes from; absent = detected in the history.
     pub standing_id: Option<i64>,
+    /// Transfer to the joint account, from the plan of « Compte commun ».
+    pub joint: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -188,6 +196,25 @@ pub struct Overdraft {
     pub top_up_cents: Cents,
     /// Largest outflow expected on that day or just before: what tips it over.
     pub cause: Option<String>,
+    /// Everyday spending carried forward weighs in this forecast.
+    pub habits: bool,
+    /// Transfers left out of the forecast, and what to fill in (joint account).
+    pub note: Option<String>,
+}
+
+/// What becomes of an account's past purchases in its forecast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Habits {
+    /// Carried forward, spread over each day.
+    #[serde(rename = "comptees")]
+    Counted,
+    /// Too few of them to be a habit.
+    #[serde(rename = "rares")]
+    Rare,
+    /// Left out by the user.
+    #[serde(rename = "exclues")]
+    Excluded,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -208,6 +235,7 @@ pub struct AccountForecast {
     pub lowest_date: NaiveDate,
     /// Smoothed everyday spending, per month (positive).
     pub everyday_monthly_cents: Cents,
+    pub habits: Habits,
     pub overdraft: Option<Overdraft>,
 }
 
@@ -398,6 +426,7 @@ fn standing_events(
                 late,
                 due,
                 standing_id: Some(so.id),
+                joint: false,
             });
         }
     }
@@ -409,11 +438,23 @@ fn round_up_50(cents: Cents) -> Cents {
     ((cents + step - 1) / step).max(1) * step
 }
 
-/// Forecasts the balance of each current account in scope (`weights` > 0).
-///
-/// `balances`: last known balance of each account (date, cents).
-/// `cats`: category of each transaction (same order as `ops`).
-/// `orders`: standing orders (all of them, suspended ones included).
+/// Everyday purchases are a habit when they fall in at least 2 weeks out of 5,
+/// and in 3 different weeks: a few purchases, or a single busy week, say
+/// nothing about the coming month.
+fn is_habit(days: impl Iterator<Item = NaiveDate>, start: NaiveDate, covered: i64) -> bool {
+    let weeks: HashSet<i64> = days.map(|d| (start - d).num_days() / 7).collect();
+    let total = (covered + 6) / 7;
+    weeks.len() >= 3 && weeks.len() as i64 * 5 >= total * 2
+}
+
+/// What completes the transactions: per-account choices, joint account.
+#[derive(Default)]
+pub struct Extras<'a> {
+    pub modes: HashMap<i64, ForecastMode>,
+    pub joint: Option<&'a JointInput<'a>>,
+}
+
+#[cfg(test)]
 pub fn forecast(
     accounts: &[Account],
     balances: &HashMap<i64, (NaiveDate, Cents)>,
@@ -422,6 +463,99 @@ pub fn forecast(
     weights: &HashMap<i64, f64>,
     orders: &[StandingOrder],
     today: NaiveDate,
+) -> Forecast {
+    forecast_with(
+        accounts,
+        balances,
+        ops,
+        cats,
+        weights,
+        orders,
+        today,
+        &Extras::default(),
+    )
+}
+
+/// Events of the joint account's transfers on account `account_id`: the money
+/// arriving, or leaving the account that pays. Transfers whose departure cannot
+/// be placed go to `untraced` (account, date, amount): they stay neutral in the total.
+fn transfer_events(
+    planned: &Expected,
+    joint_id: i64,
+    account_id: i64,
+    events: &[Event],
+    mine: &[(&Operation, &OpCategory)],
+    known: Known,
+    untraced: &mut Vec<(i64, NaiveDate, Cents)>,
+) -> Vec<Event> {
+    let start = known.start;
+    let mut out = vec![];
+    for t in &planned.transfers {
+        // Passed for more than 10 days, or probably in the balance already.
+        if t.due <= start
+            && ((start - t.due).num_days() > STANDING_WAIT_DAYS as i64 || known.blind(t.due))
+        {
+            continue;
+        }
+        let (date, late) = if t.due <= start {
+            overdue(t.due, start)
+        } else {
+            (t.due, false)
+        };
+        let event = |label: String, amount_cents: Cents| Event {
+            date,
+            account_id,
+            label,
+            amount_cents,
+            category: OpCategory::Internal,
+            late,
+            due: t.due,
+            standing_id: None,
+            joint: true,
+        };
+        if account_id == joint_id {
+            out.push(event(format!("Virement de {}", t.name), t.amount_cents));
+            continue;
+        }
+        let Some(from) = t.from.filter(|f| f.account_id == account_id && !f.settled) else {
+            continue;
+        };
+        // The transfer follows the salary: without a salary seen or expected
+        // there, taking the money out would announce a false overdraft.
+        let near = |d: NaiveDate| (-3..=15).contains(&(t.due - d).num_days());
+        let funded = events
+            .iter()
+            .any(|e| e.amount_cents >= t.amount_cents && near(e.date))
+            || mine
+                .iter()
+                .any(|(o, _)| o.amount_cents >= t.amount_cents && near(o.date));
+        if from.certain && funded {
+            out.push(event(
+                "Virement vers le compte commun".into(),
+                -t.amount_cents,
+            ));
+        } else {
+            untraced.push((account_id, date, t.amount_cents));
+        }
+    }
+    out
+}
+
+/// Forecasts the balance of each current account in scope (`weights` > 0).
+///
+/// `balances`: last known balance of each account (date, cents).
+/// `cats`: category of each transaction (same order as `ops`).
+/// `orders`: standing orders (all of them, suspended ones included).
+#[allow(clippy::too_many_arguments)]
+pub fn forecast_with(
+    accounts: &[Account],
+    balances: &HashMap<i64, (NaiveDate, Cents)>,
+    ops: &[Operation],
+    cats: &[OpCategory],
+    weights: &HashMap<i64, f64>,
+    orders: &[StandingOrder],
+    today: NaiveDate,
+    extras: &Extras,
 ) -> Forecast {
     let month_end_d = month_end(today);
     let horizon = (today + Days::new(30)).max(month_end_d);
@@ -440,6 +574,28 @@ pub fn forecast(
         .filter(|s| !orders.iter().any(|o| o.covers(s)))
         .collect();
     let regular: HashSet<(i64, String, bool)> = series.iter().map(Series::key).collect();
+    let transfers = extras.joint.map(|j| {
+        let from = today - Days::new(STANDING_WAIT_DAYS);
+        (
+            j.account_id,
+            expected(
+                j,
+                accounts,
+                ops,
+                cats,
+                &series,
+                orders,
+                (from, horizon),
+                today,
+            ),
+        )
+    });
+    let is_transfer = |i: usize| {
+        transfers
+            .as_ref()
+            .is_some_and(|t| t.1.replaced.contains(&i))
+    };
+    let mut untraced: Vec<(i64, NaiveDate, Cents)> = vec![];
 
     let mut out = Forecast {
         month_end: Some(month_end_d),
@@ -483,11 +639,16 @@ pub fn forecast(
         let first_op = mine.iter().map(|(o, _)| o.date).min();
         let window_start = start - Days::new(90);
         let covered = first_op.map_or(0, |f| (start - f.max(window_start)).num_days());
-        let everyday_daily = if covered >= 28 {
+        let mode = extras.modes.get(&a.id).copied().unwrap_or_default();
+        let mut habits = Habits::Counted;
+        let everyday_daily = if mode == ForecastMode::PlannedOnly {
+            habits = Habits::Excluded;
+            0.0
+        } else if covered >= 28 {
             // Without taxes (taxe foncière, income tax balance) or large one-off
             // outflows (more than 3 times the median outflow): they don't recur
             // every month and would announce false overdrafts.
-            let outflows: Vec<Cents> = mine
+            let bought: Vec<(NaiveDate, Cents)> = mine
                 .iter()
                 .filter(|(o, c)| {
                     o.amount_cents < 0
@@ -499,23 +660,33 @@ pub fn forecast(
                         && !regular.contains(&(a.id, label_stem(&o.full_label()), false))
                         && !orders.iter().any(|so| so.matches(o))
                 })
-                .map(|(o, _)| -o.amount_cents)
+                .map(|(o, _)| (o.date, -o.amount_cents))
                 .collect();
+            let outflows: Vec<Cents> = bought.iter().map(|b| b.1).collect();
             let limit = if outflows.len() >= 5 {
                 median(outflows.clone()) * ONE_OFF_FACTOR
             } else {
                 Cents::MAX
             };
             let spent: Cents = outflows.iter().filter(|x| **x <= limit).sum();
-            spent as f64 / covered as f64
+            if mode != ForecastMode::Habits
+                && spent > 0
+                && !is_habit(bought.iter().map(|b| b.0), start, covered)
+            {
+                habits = Habits::Rare;
+                0.0
+            } else {
+                spent as f64 / covered as f64
+            }
         } else {
             0.0
         };
 
         let mut events: Vec<Event> = series
             .iter()
-            .filter(|s| s.account_id == a.id)
-            .flat_map(|s| {
+            .enumerate()
+            .filter(|(i, s)| s.account_id == a.id && !is_transfer(*i))
+            .flat_map(|(_, s)| {
                 schedule(s, known, horizon)
                     .into_iter()
                     .map(move |(date, due, late)| Event {
@@ -527,10 +698,23 @@ pub fn forecast(
                         late,
                         due,
                         standing_id: None,
+                        joint: false,
                     })
             })
             .collect();
         events.extend(standing_events(orders, a.id, &mine, known, horizon, today));
+        if let Some((joint_id, planned)) = &transfers {
+            let more = transfer_events(
+                planned,
+                *joint_id,
+                a.id,
+                &events,
+                &mine,
+                known,
+                &mut untraced,
+            );
+            events.extend(more);
+        }
         events.sort_by_key(|e| (e.date, e.amount_cents));
 
         // Day-by-day balance, from the start date to the end of the period.
@@ -562,7 +746,11 @@ pub fn forecast(
             .iter()
             .copied()
             .fold((today, f64::MAX), |m, p| if p.1 < m.1 { p } else { m });
-        let overdraft = points.iter().find(|p| p.1 < -50.0).map(|p| {
+        let announced = points
+            .iter()
+            .find(|p| p.1 < -50.0)
+            .filter(|_| mode != ForecastMode::Muted);
+        let overdraft = announced.map(|p| {
             let cause = events
                 .iter()
                 .filter(|e| e.amount_cents < 0 && e.date <= p.0 && (p.0 - e.date).num_days() <= 3)
@@ -576,6 +764,11 @@ pub fn forecast(
                 lowest_date,
                 top_up_cents: round_up_50(-lowest.round() as Cents),
                 cause,
+                habits: everyday_daily > 0.0,
+                note: transfers
+                    .as_ref()
+                    .filter(|t| t.0 == a.id)
+                    .and_then(|t| t.1.note()),
             }
         });
         let after_upcoming = start_bal
@@ -619,8 +812,24 @@ pub fn forecast(
             },
             lowest_date,
             everyday_monthly_cents: (everyday_daily * 30.4).round() as Cents,
+            habits,
             overdraft,
         });
+    }
+    // A transfer between two tracked accounts doesn't change the total, even
+    // when its departure couldn't be placed on an account.
+    if let Some((joint_id, _)) = &transfers
+        && out.accounts.iter().any(|a| a.account_id == *joint_id)
+    {
+        for (id, date, amount) in &untraced {
+            let w = weights.get(id).copied().unwrap_or(0.0).min(1.0);
+            for (_, v) in total.range_mut(*date..) {
+                *v -= *amount as f64 * w;
+            }
+            if *date <= month_end_d {
+                out.after_upcoming_cents -= (*amount as f64 * w).round() as Cents;
+            }
+        }
     }
     out.daily = total
         .into_iter()
@@ -1019,5 +1228,88 @@ mod tests {
             .collect();
         let ev = run(&old, &balances, "2026-12-08");
         assert_eq!(ev[0].date, d("2027-01-07"));
+    }
+
+    fn run(
+        ops: &[Operation],
+        balance: Cents,
+        mode: ForecastMode,
+        orders: &[StandingOrder],
+    ) -> AccountForecast {
+        let cats = Categorizer::new(&[]).categorize(ops);
+        forecast_with(
+            &[account()],
+            &HashMap::from([(1, (d("2026-12-06"), balance))]),
+            ops,
+            &cats,
+            &HashMap::from([(1, 1.0)]),
+            orders,
+            d("2026-12-06"),
+            &Extras {
+                modes: HashMap::from([(1, mode)]),
+                joint: None,
+            },
+        )
+        .accounts
+        .remove(0)
+    }
+
+    /// Robin's report: an account used now and then was announced overdrawn.
+    #[test]
+    fn rarely_used_account_has_no_habits() {
+        // Three purchases in three months, €120 left.
+        let ops = vec![
+            op("2026-07-01", "CB DECATHLON", -4_000),
+            op("2026-09-20", "CB FNAC", -15_000),
+            op("2026-10-25", "CB SNCF", -12_000),
+            op("2026-11-28", "CB DARTY", -14_000),
+        ];
+        let a = run(&ops, 12_000, ForecastMode::Auto, &[]);
+        assert_eq!((a.habits, a.everyday_monthly_cents), (Habits::Rare, 0));
+        assert!(a.overdraft.is_none());
+        assert_eq!(a.in_30_days_cents, 12_000);
+
+        // One busy week is not a habit either.
+        let mut week = vec![op("2026-07-01", "CB DECATHLON", -4_000)];
+        for day in 10..=17 {
+            week.push(op(&format!("2026-11-{day}"), "CB RESTAURANT", -5_000));
+        }
+        assert_eq!(
+            run(&week, 12_000, ForecastMode::Auto, &[]).habits,
+            Habits::Rare
+        );
+
+        // A known payment above the balance is still announced.
+        let bill = [StandingOrder {
+            id: 1,
+            account_id: 1,
+            label: "Assurance".into(),
+            amount_cents: -30_000,
+            first_date: d("2026-12-15"),
+            ..Default::default()
+        }];
+        let o = run(&ops, 12_000, ForecastMode::Auto, &bill)
+            .overdraft
+            .expect("known payment");
+        assert_eq!((o.date, o.habits), (d("2026-12-15"), false));
+
+        // The user's choice wins, both ways.
+        assert!(
+            run(&ops, 12_000, ForecastMode::Habits, &[])
+                .overdraft
+                .is_some()
+        );
+        assert!(
+            run(&ops, 12_000, ForecastMode::Muted, &bill)
+                .overdraft
+                .is_none()
+        );
+        let regular = history();
+        assert_eq!(
+            run(&regular, 60_000, ForecastMode::Auto, &[]).habits,
+            Habits::Counted
+        );
+        let a = run(&regular, 60_000, ForecastMode::PlannedOnly, &[]);
+        assert_eq!((a.habits, a.everyday_monthly_cents), (Habits::Excluded, 0));
     }
 }

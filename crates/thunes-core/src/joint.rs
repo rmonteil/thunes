@@ -80,6 +80,10 @@ pub struct JointSettings {
     pub cushion_cents: Cents,
     /// Deduct from the transfer what exceeds the cushion on the account.
     pub deduct_balance: bool,
+    /// Day of the month each person makes their transfer, when entered by
+    /// hand (otherwise guessed from past transfers or from their salary).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub transfer_days: BTreeMap<i64, u32>,
 }
 
 impl Default for JointSettings {
@@ -91,6 +95,7 @@ impl Default for JointSettings {
             rounding_cents: 100,
             cushion_cents: 0,
             deduct_balance: false,
+            transfer_days: BTreeMap::new(),
         }
     }
 }
@@ -104,6 +109,11 @@ impl JointSettings {
         }
         if self.cushion_cents < 0 {
             return Err(Error::Invalid("le matelas ne peut pas être négatif".into()));
+        }
+        if self.transfer_days.values().any(|d| !(1..=31).contains(d)) {
+            return Err(Error::Invalid(
+                "le jour du virement doit être compris entre 1 et 31".into(),
+            ));
         }
         Ok(())
     }
@@ -1142,7 +1152,11 @@ mod tests {
         assert_eq!(after.budget_cents, 1_500_00);
         assert_eq!(after.adjusted[0].exceptional_cents, 3_000_00);
         assert!(!after.adjusted[0].capped);
-        assert!(after.factors[0].detail.contains("hors dépenses exceptionnelles"));
+        assert!(
+            after.factors[0]
+                .detail
+                .contains("hors dépenses exceptionnelles")
+        );
         assert!(!after.advice.iter().any(|a| a.contains("novembre 2026")));
     }
 
