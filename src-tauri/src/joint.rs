@@ -43,6 +43,8 @@ pub struct JointOverview {
     plans: Vec<Plan>,
     /// Regular monthly incomes declared in the profile, per person.
     profile_incomes: HashMap<i64, Cents>,
+    /// Usual transfer day of each person, used by the balance forecast.
+    transfer_days: Vec<thunes_core::finance::joint_transfers::TransferDay>,
 }
 
 /// Regular monthly incomes of each person, according to the financial profile.
@@ -180,6 +182,7 @@ fn overview(s: &Store, month: Option<String>) -> Result<JointOverview> {
         reviews: reviews.into_iter().rev().collect(),
         plans: plans.into_iter().rev().collect(),
         profile_incomes: incomes,
+        transfer_days: s.joint_transfer_days(today)?,
     })
 }
 

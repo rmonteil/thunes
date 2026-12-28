@@ -14,7 +14,7 @@
   import Avatar from "./Avatar.svelte";
   import ExceptionalBox from "./ExceptionalBox.svelte";
   import Help from "./Help.svelte";
-  import { EXCEPTIONAL_HELP } from "./help";
+  import { EXCEPTIONAL_HELP, JOINT_HELP } from "./help";
   import { openOperations } from "./nav.svelte";
   import { date, decimalField, money, money0, parseDecimal, shareOf, signedMoney } from "./format";
 
@@ -23,7 +23,8 @@
     persons = [],
     version = 0,
     onImport = () => {},
-  }: { accounts?: Account[]; persons?: Person[]; version?: number; onImport?: () => void } = $props();
+    onChanged = () => {},
+  }: { accounts?: Account[]; persons?: Person[]; version?: number; onImport?: () => void; onChanged?: () => void } = $props();
 
   const MODES: { key: SplitMode; label: string; help: string }[] = [
     { key: "prorata", label: "Au prorata des revenus", help: "Chacun verse la même part de ses revenus : qui gagne 60 % des revenus du foyer paie 60 % du budget." },
@@ -158,6 +159,7 @@
       }
       apply(await api.saveJointPlan(d, ov.recommendation?.budget_cents ?? null));
       error = "";
+      onChanged();
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -169,6 +171,7 @@
     if (!ov?.plan) return;
     try {
       apply(await api.deleteJointPlan(ov.month));
+      onChanged();
     } catch (e) {
       error = errorMessage(e);
     }
@@ -181,6 +184,7 @@
       const p = draft?.participants.find((x) => x.person_id === personId);
       if (p) p.paid = paid;
       await load();
+      onChanged();
     } catch (e) {
       error = errorMessage(e);
     }
@@ -196,6 +200,33 @@
       error = errorMessage(e);
     }
   }
+
+  /** Transfer day entered by hand; empty = guessed again. The entry in progress is kept. */
+  async function setTransferDay(personId: number, input: HTMLInputElement) {
+    if (!ov) return;
+    const text = input.value.trim();
+    const day = Number(text);
+    if (text && !(Number.isInteger(day) && day >= 1 && day <= 31)) {
+      error = "Le jour du virement doit être compris entre 1 et 31.";
+      return;
+    }
+    const s = $state.snapshot(ov.settings) as JointSettings;
+    const days = { ...(s.transfer_days ?? {}) };
+    if (text) days[personId] = day;
+    else delete days[personId];
+    try {
+      await api.saveJointSettings({ ...s, transfer_days: days });
+      const fresh = await api.jointOverview(ov.month);
+      ov.settings = fresh.settings;
+      ov.transfer_days = fresh.transfer_days;
+      if (settings) settings.transfer_days = structuredClone(fresh.settings.transfer_days);
+      error = "";
+      onChanged();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  const dayOf = (id: number) => ov?.transfer_days?.find((d) => d.person_id === id) ?? null;
 
   async function copySummary() {
     if (!preview || !ov) return;
@@ -389,6 +420,24 @@
             <button class="btn ghost tiny" onclick={() => toggleParticipant(h.id)}>+ {h.name}</button>
           {/each}
         </div>
+
+        {#if ov.account}
+          <div class="options">
+            <span class="small">Jour des virements <Help entry={JOINT_HELP.days} /></span>
+            {#each draft.participants as p (p.person_id)}
+              {@const d = dayOf(p.person_id)}
+              <label class="inline-field">
+                {nameOf(p.person_id)}, le
+                <input class="input sm day" inputmode="numeric" maxlength="2" aria-label="Jour du virement de {nameOf(p.person_id)}"
+                  value={d?.source === "saisi" ? d.day : ""} placeholder={d?.day ? String(d.day) : "?"}
+                  onchange={(e) => setTransferDay(p.person_id, e.currentTarget)} />
+                {#if !d?.day}<span class="warn small">jour à indiquer</span>
+                {:else if d.source === "historique"}<span class="muted small">d'habitude</span>
+                {:else if d.source === "salaire"}<span class="muted small">jour du salaire</span>{/if}
+              </label>
+            {/each}
+          </div>
+        {/if}
 
         <div class="options">
           <label class="check">
@@ -618,6 +667,7 @@
   .options { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   .inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
   .inline-field select.input { width: auto; }
+  .input.day { width: 44px; text-align: center; }
 
   .advice { display: flex; flex-direction: column; gap: 12px; }
   .advice h3 { margin: 0; }

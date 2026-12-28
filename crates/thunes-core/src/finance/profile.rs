@@ -235,6 +235,33 @@ pub struct AccountMeta {
     /// community. Used by the estate.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_property: bool,
+    /// Current account: what the balance forecast relies on.
+    #[serde(default, skip_serializing_if = "ForecastMode::is_auto")]
+    pub forecast: ForecastMode,
+}
+
+/// What the forecast of a current account relies on, chosen on its sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ForecastMode {
+    /// Everyday spending carried forward only if the account is used regularly.
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    /// Everyday spending always carried forward.
+    #[serde(rename = "habitudes")]
+    Habits,
+    /// Only expected transactions (direct debits, standing orders, transfers).
+    #[serde(rename = "prevu")]
+    PlannedOnly,
+    /// No overdraft announced on this account; forecast like `Auto`.
+    #[serde(rename = "sans_alerte")]
+    Muted,
+}
+
+impl ForecastMode {
+    pub fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
 }
 
 /// Where monthly savings come from when computing the financial independence date.

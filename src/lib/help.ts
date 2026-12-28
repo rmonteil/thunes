@@ -1674,7 +1674,12 @@ export const FORECAST_HELP = {
   },
   everyday: {
     title: "Dépenses courantes",
-    text: "Moyenne par jour de tes sorties des 90 derniers jours, hors opérations régulières, épargne et virements entre tes comptes. Elles sont étalées sur chaque jour de la prévision.",
+    text: "Moyenne par jour de tes sorties des 90 derniers jours, hors opérations régulières, épargne et virements entre tes comptes. Elles sont étalées sur chaque jour de la prévision. Un compte qui sert rarement n'a pas d'habitudes : ses achats passés ne sont pas prolongés.",
+  },
+  mode: {
+    title: "Prévision et alerte",
+    text: "Automatique : Thunes prolonge tes dépenses habituelles seulement si le compte sert régulièrement (des achats au moins 2 semaines sur 5). Sur un compte peu utilisé, seules les opérations prévues comptent : prélèvements, opérations permanentes, virements. Tu peux forcer l'un ou l'autre, ou ne plus recevoir d'alerte de découvert pour ce compte.",
+    example: "Un compte qui n'a servi qu'à trois achats en trois mois n'annonce pas de découvert, sauf si un prélèvement prévu dépasse son solde.",
   },
   overdraft: {
     title: "Découvert prévu",
@@ -1686,6 +1691,15 @@ export const FORECAST_HELP = {
     text: "Aujourd'hui : le dernier solde connu du compte, plus les opérations passées depuis. Fin du mois : la prévision, avec les opérations attendues (prélèvements, virements, salaire) et tes dépenses courantes habituelles (carte, courses). Au plus bas : le point le plus bas de la prévision dans les 30 prochains jours, celui qui dit s'il y a un risque de découvert. Pour savoir ce que tu peux dépenser, regarde le « vrai disponible » dans Budget › Vue d'ensemble.",
     example: "1 500 € aujourd'hui, loyer de 900 € le 5 et salaire de 2 500 € le 28, environ 1 000 € de courses dans le mois : 2 100 € en fin de mois, 500 € au plus bas le 27.",
     where: "Ajoute tes opérations permanentes dans Budget › Opérations permanentes pour une prévision juste.",
+  },
+} satisfies Record<string, HelpEntry>;
+
+/** Joint account (Budget › Compte commun). */
+export const JOINT_HELP = {
+  days: {
+    title: "Jour des virements",
+    text: "Le jour où l'argent de chacun arrive sur le compte commun. Thunes s'en sert pour prévoir le solde et ne pas annoncer un découvert que vos virements évitent. Vide, il reprend le jour de vos derniers virements, sinon celui où le salaire arrive. Le montant est celui du mois enregistré, sinon celui du dernier mois enregistré (3 mois au plus).",
+    example: "Le 28 : le virement du 28 décembre compte pour janvier. Le 3 : il compte pour le mois en cours.",
   },
 } satisfies Record<string, HelpEntry>;
 

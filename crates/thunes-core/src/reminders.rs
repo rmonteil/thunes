@@ -365,7 +365,7 @@ mod tests {
         let r = report(&[
             "backup",
             "per:2026",
-            "overdraft:3:2026-12-20",
+            "overdraft:3:2026-12",
             "drafts",
             "invoicequeue",
         ]);
@@ -378,11 +378,11 @@ mod tests {
         assert_eq!(ids(&[]).len(), 5);
         assert_eq!(
             ids(&[Family::Work, Family::Backup]),
-            ["per:2026", "overdraft:3:2026-12-20"]
+            ["per:2026", "overdraft:3:2026-12"]
         );
         assert_eq!(
             ids(&[Family::Deadlines]),
-            ["backup", "overdraft:3:2026-12-20", "drafts", "invoicequeue"]
+            ["backup", "overdraft:3:2026-12", "drafts", "invoicequeue"]
         );
     }
 

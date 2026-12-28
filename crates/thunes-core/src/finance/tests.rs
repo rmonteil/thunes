@@ -138,6 +138,7 @@ impl Fixture {
             withholding_monthly_cents: self.withholding,
             line_fees: &BTreeMap::new(),
             standing: &self.standing,
+            joint: None,
         })
     }
 }

@@ -468,8 +468,9 @@
         {#each fc.overdrafts as o (o.account_id)}
           <div class="alert" role="alert">
             <span><b>Découvert probable le {dayLabel(o.date)}</b> sur {o.account_name} : jusqu'à {money0(o.lowest_cents)} le {dayLabel(o.lowest_date)}{o.cause ? `, après « ${o.cause} »` : ""}.
-              Un virement de <b>{money0(o.top_up_cents)}</b> avant le {dayLabel(o.date)} l'éviterait. <Help entry={FORECAST_HELP.overdraft} /></span>
-            <button class="btn small-btn" onclick={() => openAccount(o.account_id)}>Voir le compte</button>
+              Un virement de <b>{money0(o.top_up_cents)}</b> avant le {dayLabel(o.date)} l'éviterait.{o.note ? ` ${o.note}` : ""} <Help entry={FORECAST_HELP.overdraft} /></span>
+            {#if o.note}<button class="btn small-btn" onclick={() => go("budget", "commun")}>Compléter</button>{/if}
+            <button class="btn small-btn" onclick={() => openAccount(o.account_id, "forecast")}>Voir et régler</button>
           </div>
         {/each}
         <div class="fc-grid">
@@ -511,7 +512,7 @@
                 {#each fc.events as e, i (i)}
                   <tr>
                     <td class="nowrap muted small">{dayLabel(e.due)}{e.late ? " (en retard)" : e.due < e.date ? " (pas encore passée)" : ""}</td>
-                    <td class="label">{#if e.standing_id !== null}<button class="linklike" onclick={() => go("budget", "permanentes")}>{e.label}</button>{:else}<button class="linklike" onclick={() => openOperations({ text: e.label })}>{e.label}</button>{/if}
+                    <td class="label">{#if e.joint}<button class="linklike" onclick={() => go("budget", "commun")}>{e.label}</button>{:else if e.standing_id !== null}<button class="linklike" onclick={() => go("budget", "permanentes")}>{e.label}</button>{:else}<button class="linklike" onclick={() => openOperations({ text: e.label })}>{e.label}</button>{/if}
                       {#if fc.accounts.length > 1}<span class="muted small"> · {accountLabel(e.account_id)}</span>{/if}</td>
                     <td class="num" class:pos={e.amount_cents > 0}>{money0(e.amount_cents)}</td>
                   </tr>

@@ -862,6 +862,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         rounding_cents: 1000,
         cushion_cents: 300_00,
         deduct_balance: false,
+        ..Default::default()
     })?;
     // standard beneficiary clause: Léa, failing her Emma, failing her my heirs
     let mut clause = s.life_contract(life_ins.id)?;

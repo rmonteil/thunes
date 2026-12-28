@@ -8,15 +8,34 @@ use chrono::{Months, NaiveDate};
 
 use super::Store;
 use crate::error::Result;
+use crate::finance::categorize::Categorizer;
+use crate::finance::joint_transfers::{JointInput, TransferDay, transfer_days};
 use crate::finance::profile::FinanceProfile;
 use crate::finance::{self, Indicators, Inputs};
+use crate::joint::{JointSettings, Plan};
+use crate::ledger::Attribution;
 use crate::model::Cents;
-use crate::people::Scope;
+use crate::people::{Person, Scope};
 
 impl Store {
     /// Indicators of a scope on a date.
     pub fn indicators(&self, scope: &Scope, today: NaiveDate) -> Result<Indicators> {
         indicators_for(self, scope, today)
+    }
+
+    /// Usual day of each person's transfer to the joint account, as the
+    /// forecast uses it (« Compte commun » screen).
+    pub fn joint_transfer_days(&self, today: NaiveDate) -> Result<Vec<TransferDay>> {
+        let since = today.checked_sub_months(Months::new(7)).unwrap_or(today);
+        let ops = self.operations_since(since)?;
+        let rules = self.finance_profile()?.category_rules;
+        let cats = Categorizer::new(&rules).categorize(&ops);
+        let attribution = self.attribution(&Scope::default())?;
+        let ctx = joint_context(self, &self.list_persons()?)?;
+        Ok(ctx
+            .input(&attribution)
+            .map(|j| transfer_days(&j, &ops, &cats, today))
+            .unwrap_or_default())
     }
 }
 
@@ -65,6 +84,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let line_fees = s.line_fees(today)?;
     let standing = s.list_standing_orders()?;
     let attribution = s.attribution(scope)?;
+    let joint_ctx = joint_context(s, &people)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
         valuations: &valuations,
@@ -89,7 +109,51 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         standing: &standing,
         freelance_due_cents: freelance_due,
         attribution: Some(&attribution),
+        joint: joint_ctx.input(&attribution),
     }))
+}
+
+/// Settings and saved plans of the joint account, for the forecast.
+struct JointContext {
+    settings: JointSettings,
+    plans: Vec<Plan>,
+    names: Vec<(i64, String)>,
+}
+
+impl JointContext {
+    fn input<'a>(&'a self, attribution: &'a Attribution) -> Option<JointInput<'a>> {
+        Some(JointInput {
+            account_id: self.settings.account_id?,
+            persons: &self.names,
+            plans: &self.plans,
+            days: &self.settings.transfer_days,
+            attribution,
+        })
+    }
+}
+
+fn joint_context(s: &Store, people: &[Person]) -> Result<JointContext> {
+    let settings = s.joint_settings()?;
+    let plans = s.joint_plans()?;
+    // Those who fund the account today, and those of the last plan.
+    let mut ids = settings.persons.clone();
+    if let Some(p) = plans.last() {
+        ids.extend(p.contributions.iter().map(|c| c.person_id));
+    }
+    let mut names: Vec<(i64, String)> = vec![];
+    for id in ids {
+        if let Some(p) = people.iter().find(|p| p.id == id)
+            && !names.iter().any(|(n, _)| *n == id)
+        {
+            let first = p.name.split_whitespace().next().unwrap_or(&p.name);
+            names.push((id, first.to_string()));
+        }
+    }
+    Ok(JointContext {
+        settings,
+        plans,
+        names,
+    })
 }
 
 /// Main holder of each account (the first owner).

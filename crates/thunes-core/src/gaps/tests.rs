@@ -624,6 +624,8 @@ fn urssaf_vat_and_overdraft_deadlines() {
         lowest_date: d("2026-12-10"),
         top_up_cents: 350_00,
         cause: Some("LOYER".into()),
+        habits: true,
+        note: None,
     });
     let r = f.run();
     let u = r
@@ -638,7 +640,7 @@ fn urssaf_vat_and_overdraft_deadlines() {
     let o = r
         .gaps
         .iter()
-        .find(|g| g.id == "overdraft:2:2026-12-08")
+        .find(|g| g.id == "overdraft:2:2026-12")
         .expect("expected overdraft");
     assert!(o.why.contains("LOYER"));
     assert_eq!(o.due, Some(d("2026-12-08")));

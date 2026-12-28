@@ -1340,7 +1340,10 @@ export interface AccountMeta {
   interest_rate?: number | null;
   /** Legal community: the account is the holder's own property, outside the community. */
   own_property?: boolean;
+  /** Current account: what the balance forecast relies on (missing: "auto"). */
+  forecast?: ForecastMode;
 }
+export type ForecastMode = "auto" | "habitudes" | "prevu" | "sans_alerte";
 export type MatchKind = "contient" | "commence_par" | "finit_par" | "egal" | "mot_entier";
 export type RuleDirection = "debit" | "credit";
 export interface CategoryRule {
@@ -1490,7 +1493,7 @@ export interface Wealth {
 export type Source = "operations" | "patrimoine" | "budget" | "aucune";
 
 /** Transaction expected in the balance forecast. */
-export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; /** Date when it was expected (before `date` if it hasn't passed yet). */ due: string; standing_id: number | null }
+export interface ForecastEvent { date: string; account_id: number; label: string; amount_cents: number; category: OpCategory; late: boolean; /** Date when it was expected (before `date` if it hasn't passed yet). */ due: string; standing_id: number | null; /** Transfer to the joint account (« Compte commun »). */ joint?: boolean }
 export interface Overdraft {
   account_id: number;
   account_name: string;
@@ -1499,6 +1502,10 @@ export interface Overdraft {
   lowest_date: string;
   top_up_cents: number;
   cause: string | null;
+  /** Everyday spending weighs in this forecast. */
+  habits?: boolean;
+  /** Joint account: transfers left out, and what to fill in. */
+  note?: string | null;
 }
 export interface AccountForecast {
   account_id: number;
@@ -1513,6 +1520,8 @@ export interface AccountForecast {
   lowest_cents: number;
   lowest_date: string;
   everyday_monthly_cents: number;
+  /** Past purchases: carried forward, too rare to be a habit, or left out by the user. */
+  habits?: "comptees" | "rares" | "exclues";
   overdraft: Overdraft | null;
 }
 /** Forecast balance of current accounts: 30 days and end of month. */
@@ -2199,6 +2208,14 @@ export interface JointSettings {
   rounding_cents: number;
   cushion_cents: number;
   deduct_balance: boolean;
+  /** Transfer day entered by hand, per person (missing: guessed). */
+  transfer_days?: Record<string, number>;
+}
+
+export interface TransferDay {
+  person_id: number;
+  day: number | null;
+  source: "saisi" | "historique" | "salaire" | null;
 }
 
 export interface Participant {
@@ -2385,6 +2402,8 @@ export interface JointOverview {
   reviews: MonthReview[];
   plans: JointPlan[];
   profile_incomes: Record<string, number>;
+  /** Usual transfer day of each person, used by the balance forecast. */
+  transfer_days?: TransferDay[];
 }
 
 // ------------------------------------------------------------ what's missing

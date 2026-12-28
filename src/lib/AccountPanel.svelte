@@ -5,7 +5,7 @@
   import Seg from "./Seg.svelte";
   import Tabs from "./Tabs.svelte";
   import { frDate } from "./dates";
-  import { api, errorMessage, type Forecast, type Account, type AccountKind, type AccountMeta, type FeeCost, type FeeEstimate, type Dismemberment as DM, type Union, type Valuation } from "./api";
+  import { api, errorMessage, type Forecast, type ForecastMode, type Account, type AccountKind, type AccountMeta, type FeeCost, type FeeEstimate, type Dismemberment as DM, type Union, type Valuation } from "./api";
   import type { AccountHistory, HistoryMovement, HistoryOrigin, ReconcileOverview, ReconcileStatus } from "./api";
   import Dismemberment from "./Dismemberment.svelte";
   import DocumentList from "./DocumentList.svelte";
@@ -83,6 +83,7 @@
   /** Collapsible sections of the page (opened automatically when a warning points at one of their fields). */
   let updateOpen = $state(false);
   let metaOpen = $state(false);
+  let upcomingOpen = $state(false);
   let historyOpen = $state(false);
   let modeTouched = false;
   function onLines(n: number) {
@@ -112,6 +113,12 @@
   /** Married under the legal community regime: an account can be the spouse's own property (owned before the marriage, received by gift or inheritance). */
   let coupleUnion = $state<Union | null>(null);
   const showOwn = $derived((coupleUnion === "marie_communaute" || coupleUnion === "marie_participation") && !isDebt(account.kind));
+  const FORECAST_MODES: [ForecastMode, string][] = [
+    ["auto", "Automatique"],
+    ["habitudes", "Toujours compter mes dépenses habituelles"],
+    ["prevu", "Seulement les opérations prévues"],
+    ["sans_alerte", "Ne pas m'alerter d'un découvert"],
+  ];
   const showMeta = $derived(showFee || showOpened || showRate || showOwn);
   /** Fees used by the engine (the single estimate, the same as in Mes comptes). */
   let fee = $state<FeeEstimate | null>(null);
@@ -263,7 +270,7 @@
     hasDonation = dm ? (await api.transmissionReport()).donations.some((d) => d.account_id === account.id) : true;
     if (!resetInputs) return;
     coupleUnion = await api.coupleUnion().catch(() => null);
-    if (showMeta) meta = await api.accountMeta(account.id);
+    if (showMeta || account.kind === "compte_courant") meta = await api.accountMeta(account.id);
     loadFee();
     investedTouched = false;
     prefillInvested();
@@ -279,6 +286,7 @@
     if (f === "value" || f === "invested") mode = "value";
     if (["value", "invested", "deposit"].includes(f)) updateOpen = true;
     if (["fee", "opened", "interest_rate"].includes(f)) metaOpen = true;
+    if (f === "forecast") upcomingOpen = true;
     if (f === "history") historyOpen = true;
     if (f.startsWith("reconcile:")) {
       historyOpen = true;
@@ -287,7 +295,7 @@
       return;
     }
     await tick();
-    const el = panel?.querySelector<HTMLInputElement>(`[data-field="${f}"]`);
+    const el = panel?.querySelector<HTMLElement>(`[data-field="${f}"]`);
     if (!el) return;
     el.scrollIntoView({ block: "center" });
     el.focus();
@@ -722,10 +730,11 @@
       {/if}
       {#if fc}
         <div class="balances">
-          <div><span class="muted">Fin du mois <Help entry={FORECAST_HELP.balances} /></span><b class="num" class:down={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b><span class="muted">avec les opérations prévues et tes dépenses courantes</span></div>
+          <div><span class="muted">Fin du mois <Help entry={FORECAST_HELP.balances} /></span><b class="num" class:down={fc.end_of_month_cents < 0}>{money0(fc.end_of_month_cents)}</b><span class="muted">{fc.habits === "rares" || fc.habits === "exclues" ? "avec les opérations prévues" : "avec les opérations prévues et tes dépenses courantes"}</span></div>
           <div><span class="muted">Au plus bas</span><b class="num" class:down={fc.lowest_cents < 0}>{money0(fc.lowest_cents)}</b><span class="muted">le {dayShort(fc.lowest_date)}, sur les 30 prochains jours</span></div>
         </div>
-        {#if fc.overdraft}<div class="stale small-note">⚠ Découvert probable le {dayShort(fc.overdraft.date)} : un virement de {money0(fc.overdraft.top_up_cents)} l'éviterait.</div>{/if}
+        {#if fc.overdraft}<div class="stale small-note">⚠ Découvert probable le {dayShort(fc.overdraft.date)} : un virement de {money0(fc.overdraft.top_up_cents)} l'éviterait.{fc.overdraft.note ? ` ${fc.overdraft.note}` : ""}
+          {#if fc.overdraft.note}<button class="bridge" onclick={() => { onClose(); go("budget", "commun"); }}>Compte commun</button>{/if}</div>{/if}
       {/if}
       {#if reconcilable}
         <div class="small-note">
@@ -754,7 +763,7 @@
   {/if}
 
   {#if fc}
-    <SheetSection title="Opérations à venir" id="upcoming" collapsible open={false} summary={upcoming.length ? `${upcoming.length} d'ici le ${dayShort(upcoming[upcoming.length - 1].date)}` : "aucune"}>
+    <SheetSection title="Opérations à venir" id="upcoming" collapsible bind:open={upcomingOpen} summary={upcoming.length ? `${upcoming.length} d'ici le ${dayShort(upcoming[upcoming.length - 1].date)}` : "aucune"}>
       {#if upcoming.length}
         <table class="upcoming">
           <tbody>
@@ -771,6 +780,14 @@
         <p class="muted small-note">Aucune opération attendue d'ici le {forecast?.horizon_end ? dayShort(forecast.horizon_end) : "mois prochain"}.</p>
       {/if}
       <button class="bridge" onclick={() => { onClose(); go("budget", "permanentes"); }}>Mes opérations permanentes</button>
+      <label class="field">
+        <span>Prévision et alerte <Help entry={FORECAST_HELP.mode} /></span>
+        <select class="input" data-field="forecast" value={meta.forecast ?? "auto"}
+          onchange={(e) => { meta.forecast = e.currentTarget.value as ForecastMode; saveMeta(); }}>
+          {#each FORECAST_MODES as [value, label] (value)}<option {value}>{label}</option>{/each}
+        </select>
+      </label>
+      {#if fc.habits === "rares"}<p class="muted small-note">Compte peu utilisé : tes achats passés ne sont pas prolongés dans la prévision.</p>{/if}
     </SheetSection>
   {/if}
 

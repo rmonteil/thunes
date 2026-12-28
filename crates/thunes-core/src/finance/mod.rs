@@ -12,6 +12,7 @@ pub mod categorize;
 pub mod custom;
 pub mod fee;
 pub mod forecast;
+pub mod joint_transfers;
 pub mod profile;
 pub mod split;
 
@@ -133,6 +134,8 @@ pub struct Inputs<'a> {
     pub freelance_due_cents: Cents,
     /// Who earns what (income counted for its earner, contributions set apart).
     pub attribution: Option<&'a crate::ledger::Attribution>,
+    /// Joint account: transfers to expect from each person (« Compte commun »).
+    pub joint: Option<joint_transfers::JointInput<'a>>,
 }
 
 // ------------------------------------------------------------------ outputs
@@ -2396,7 +2399,13 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
         .filter_map(|t| Some((t.account.id, *t.points.last()?)))
         .collect();
     let cats = categorize::Categorizer::new(&inp.profile.category_rules).categorize(inp.operations);
-    forecast::forecast(
+    let modes = inp
+        .profile
+        .accounts
+        .iter()
+        .map(|(id, m)| (*id, m.forecast))
+        .collect();
+    forecast::forecast_with(
         inp.accounts,
         &balances,
         inp.operations,
@@ -2404,6 +2413,10 @@ fn balance_forecast(inp: &Inputs, tracks: &[Track]) -> forecast::Forecast {
         inp.weights,
         inp.standing,
         inp.today,
+        &forecast::Extras {
+            modes,
+            joint: inp.joint.as_ref(),
+        },
     )
 }
 

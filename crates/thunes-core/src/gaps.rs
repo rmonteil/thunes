@@ -1639,19 +1639,28 @@ pub fn report(inp: &Inputs) -> Report {
     {
         let before = o.date.pred_opt().unwrap_or(o.date);
         c.remind(Some(Gap {
-            id: format!("overdraft:{}:{}", o.account_id, o.date),
+            // By month: the expected day moves with each new transaction, and
+            // « C'est fait » must hold when it does.
+            id: format!("overdraft:{}:{}", o.account_id, o.date.format("%Y-%m")),
             area: Area::Deadlines,
             weight: Weight::Essential,
             title: format!("Découvert prévu le {} sur « {} »", date_label(o.date), o.account_name),
             why: format!(
-                "D'après tes opérations régulières et tes dépenses habituelles, le solde descendrait jusqu'à {} le {}{}. Un virement de {} avant le {} l'éviterait.",
+                "D'après {}, le solde descendrait jusqu'à {} le {}{}. Un virement de {} avant le {} l'éviterait.{}",
+                if o.habits { "tes opérations régulières et tes dépenses habituelles" } else { "les opérations prévues" },
                 crate::salary::euros(o.lowest_cents),
                 date_label(o.lowest_date),
                 o.cause.as_deref().map(|c| format!(" (après « {c} »)")).unwrap_or_default(),
                 crate::salary::euros(o.top_up_cents),
-                date_label(before)
+                date_label(before),
+                o.note.as_deref().map(|n| format!(" {n}")).unwrap_or_default()
             ),
-            fix: Some(Fix::view("budget", Some("flux"), "Voir le solde prévu")),
+            // The account sheet shows the forecast and holds the alert's setting.
+            fix: Some(if o.note.is_some() {
+                Fix::view("budget", Some("commun"), "Compléter le compte commun")
+            } else {
+                Fix::account(o.account_id, "forecast", "Voir et régler")
+            }),
             account_id: Some(o.account_id),
             due: Some(o.date),
         }));
