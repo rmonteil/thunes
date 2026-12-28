@@ -78,13 +78,14 @@ pub fn pace(
     rows: &[OperationRow],
     rules: &[Rule],
     weights: &HashMap<i64, f64>,
+    attribution: Option<&ledger::Attribution>,
     today: NaiveDate,
     budgeted: &[ExpenseKind],
 ) -> Pace {
     let first = first_of(today);
     let prev_first = first_of(first.pred_opt().expect("previous day"));
     let prev_days = days_in(prev_first);
-    let daily = ledger::daily_expenses(rows, rules, weights, prev_first, today);
+    let daily = ledger::daily_expenses(rows, rules, weights, attribution, prev_first, today);
     let current = cumulative(&daily, first, today.day());
     let previous = cumulative(&daily, prev_first, prev_days);
     let same_day = (today.day().min(prev_days) as usize).saturating_sub(1);
@@ -96,6 +97,7 @@ pub fn pace(
             rows,
             rules,
             weights,
+            attribution,
             first,
             today,
             |c| matches!(c, OpCategory::Expense(k) if budgeted.contains(k)),
@@ -167,7 +169,7 @@ mod tests {
             op(6, 1, "2026-12-06", -4_000, FOOD),
         ];
         let w = HashMap::from([(1, 1.0)]);
-        let p = pace(&rows, &[], &w, d("2026-12-08"), &[]);
+        let p = pace(&rows, &[], &w, None, d("2026-12-08"), &[]);
         assert_eq!(p.month, "2026-12");
         assert_eq!(p.previous_month, "2026-11");
         assert_eq!((p.days_in_month, p.today_day), (31, 8));
@@ -194,7 +196,14 @@ mod tests {
             op(3, 1, "2026-12-04", -2_000, OpCategory::Unknown),
         ];
         let w = HashMap::from([(1, 1.0)]);
-        let p = pace(&rows, &[], &w, d("2026-12-05"), &[ExpenseKind::Groceries]);
+        let p = pace(
+            &rows,
+            &[],
+            &w,
+            None,
+            d("2026-12-05"),
+            &[ExpenseKind::Groceries],
+        );
         assert_eq!(p.spent_cents, 88_000);
         // Only groceries are budgeted: rent and unclassified debits are left out.
         assert_eq!(p.budgeted_spent_cents, 6_000);
@@ -208,7 +217,7 @@ mod tests {
             op(2, 2, "2026-03-02", -7_000, FOOD),
         ];
         let w = HashMap::from([(1, 0.5)]);
-        let p = pace(&rows, &[], &w, d("2026-03-31"), &[]);
+        let p = pace(&rows, &[], &w, None, d("2026-03-31"), &[]);
         assert_eq!(p.spent_cents, 5_000);
         assert!(p.previous_empty);
         assert_eq!(p.previous.len(), 28);

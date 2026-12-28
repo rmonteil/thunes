@@ -25,6 +25,7 @@
   import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import Autocomplete from "./Autocomplete.svelte";
   import Help from "./Help.svelte";
+  import JointSplitNote from "./JointSplitNote.svelte";
   import { EXCEPTIONAL_HELP, OPS_HELP, RULE_HELP } from "./help";
   import { MATCH_KINDS, customKey, describeRule, groupsFor, keyLabel, keyToCategory, keyToCustom, ruleGroups, ruleValue, suggestPattern } from "./financeLabels";
   import { date, money, moneyIn, parseEuros } from "./format";
@@ -831,6 +832,7 @@
     {/if}
   </section>
 
+  <JointSplitNote splits={data?.joint_splits} />
   {#if data?.unknown_income_count && !(category === "_aucune" && direction === "credits")}
     <div class="banner" role="note">
       <span>
@@ -991,7 +993,7 @@
                 </select>
                 {#if o.refund}<span class="refund" title="Argent reçu classé dans une dépense : il réduit cette dépense au lieu de compter comme un revenu">remboursement</span>{/if}
                 {#if o.exceptional}<button class="refund exc-badge" title="Dépense exceptionnelle : comptée dans tes dépenses réelles, pas dans tes dépenses habituelles (budget conseillé, épargne de précaution, taux d'épargne). Clique pour la remettre en dépense normale." onclick={() => markExceptional([o.id], false)}>exceptionnelle ✕</button>{/if}
-                {#if o.contribution_from && o.category_key === "inconnu"}<span class="refund" title="Virement d'un membre du foyer (son prénom est dans le libellé) : compté comme un apport du foyer, ni revenu ni dépense. Classe-le autrement si ce n'est pas le cas.">apport du foyer</span>{/if}
+                {#if o.contribution_from && o.category_key === "inconnu"}<span class="refund" title="Virement d'un membre du foyer (reconnu à son prénom dans le libellé ou au montant prévu dans Compte commun) : compté comme un apport du foyer, ni revenu ni dépense. Classe-le autrement si ce n'est pas le cas.">apport du foyer</span>{/if}
               </td>
               <td class="num strong" class:pos={o.amount_cents > 0}>
                 {#if o.native}

@@ -990,7 +990,8 @@ pub fn spending_with(
     let mut unknown_total = 0.0;
     let mut count = 0;
     let mut co_holders = 0.0;
-    let partial = weights.values().any(|w| *w > 0.0 && *w < 1.0);
+    let partial = weights.values().any(|w| *w > 0.0 && *w < 1.0)
+        || attribution.is_some_and(|at| at.splits_joint());
 
     // Covered months: from the first month with transactions to last month.
     let mut m = ops
@@ -1005,17 +1006,22 @@ pub fn spending_with(
 
     for (o, c) in owned.iter().zip(&cat) {
         let w = weights.get(&o.account_id).copied().unwrap_or(0.0);
-        if w <= 0.0 {
+        let flow = crate::ledger::Flow::from(o);
+        let counted = attribution.map_or(w, |at| at.weight(&flow, c, w));
+        let income = matches!(c, OpCategory::Income(_)) && o.amount_cents > 0;
+        // Someone else's account: only a salary earned by the selection.
+        if w <= 0.0 && !(income && counted > 0.0 && weights.contains_key(&o.account_id)) {
             continue;
         }
         count += 1;
-        let mut amount = o.amount_cents as f64 * w;
-        if let (Some(at), OpCategory::Income(_)) = (attribution, c)
-            && o.amount_cents > 0
+        let amount = o.amount_cents as f64 * counted;
+        // The account share still belongs to the selection: the gap goes
+        // between co-holders, as in ledger::overview (not on an account split
+        // by what each person puts in).
+        if let Some(at) = attribution
+            && income
+            && (at.scope.is_empty() || !at.joint.contains_key(&o.account_id))
         {
-            amount = o.amount_cents as f64 * at.income_weight(&o.full_label(), o.account_id, w);
-            // The account share still belongs to the selection: the gap goes
-            // between co-holders, as in ledger::overview.
             co_holders += o.amount_cents as f64 * w - amount;
         }
         let entry = by_month.entry(month_key(o.date)).or_default();
@@ -1024,7 +1030,7 @@ pub fn spending_with(
             && o.amount_cents > 0
             && o.category.is_none()
             && o.splits.is_empty()
-            && attribution.is_some_and(|at| at.named_in(&o.full_label()).is_some())
+            && attribution.is_some_and(|at| at.contributor(&flow).is_some())
         {
             co_holders += amount;
             continue;
@@ -1157,7 +1163,10 @@ pub fn spending_with(
         avg_income_cents: (months.iter().map(|m| m.income_cents as f64).sum::<f64>() / n).round()
             as Cents,
         avg_expense_cents: (total_exp / n).round() as Cents,
-        avg_exceptional_cents: (months.iter().map(|m| m.exceptional_cents as f64).sum::<f64>()
+        avg_exceptional_cents: (months
+            .iter()
+            .map(|m| m.exceptional_cents as f64)
+            .sum::<f64>()
             / n)
             .round() as Cents,
         months,
@@ -1475,6 +1484,7 @@ mod tests {
             ],
             scope: [1].into(),
             sole_owner: [(1, 1)].into(),
+            ..Default::default()
         };
         let s = spending_with(&ops, &w, &[], d("2026-11-15"), 2, Some(&at));
         let oct = s.months.iter().find(|m| m.month == "2026-10").unwrap();

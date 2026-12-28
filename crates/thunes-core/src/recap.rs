@@ -161,6 +161,9 @@ pub struct Totals {
     /// Money put in by the other household members (or given to them, negative):
     /// neither income nor spending, but it counts in what is left.
     pub co_holders_cents: Cents,
+    /// Part of `co_holders_cents` that is one's own money, from an account
+    /// Thunes does not follow.
+    pub from_untracked_cents: Cents,
     /// Income + contributions − expenses.
     pub left_cents: Cents,
     pub rate: Option<f64>,
@@ -234,6 +237,8 @@ pub struct Recap {
     pub budget: Option<BudgetCheck>,
     /// The key points in a few sentences, most important first.
     pub highlights: Vec<String>,
+    /// How the expenses of the joint accounts are counted for the selection.
+    pub joint_splits: Vec<crate::funding::SplitView>,
     /// Enough history to judge what is usual (at least 2 months before).
     pub has_history: bool,
 }
@@ -247,6 +252,7 @@ fn totals(m: &MonthStat) -> Totals {
         income_cents: m.income_cents,
         expense_cents: m.expense_cents,
         co_holders_cents: m.co_holders_cents,
+        from_untracked_cents: m.from_untracked_cents,
         placed_cents: m.savings_cents,
         left_cents: left,
         // On the resources of the month: income plus contributions received.
@@ -381,6 +387,7 @@ pub fn recap(inp: &Inputs) -> Recap {
                 savings_cents: sav,
                 co_holders_cents: recent.iter().map(|m| m.co_holders_cents).sum::<Cents>() / n,
                 by_category: BTreeMap::new(),
+                from_untracked_cents: 0,
             })
         });
         Flows {
@@ -539,6 +546,9 @@ pub fn recap(inp: &Inputs) -> Recap {
                 {
                     continue;
                 }
+                let w = inp
+                    .attribution
+                    .map_or(w, |at| at.weight(&ledger::Flow::from(r), c, w));
                 let amount = -(*cents as f64 * w).round() as Cents;
                 if r.date < from {
                     seen.entry(op_name(r)).or_default().push(amount);
@@ -633,7 +643,12 @@ pub fn recap(inp: &Inputs) -> Recap {
         _ => None,
     };
 
+    let joint_splits = inp
+        .attribution
+        .map(|at| at.split_views(&key))
+        .unwrap_or_default();
     let mut r = Recap {
+        joint_splits,
         month: key,
         label: format!("{} {}", month_name(from), from.year()),
         from,

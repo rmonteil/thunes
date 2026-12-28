@@ -22,7 +22,7 @@ use super::categorize::{OpCategory, Operation};
 use super::forecast::{Series, on_day};
 use super::profile::IncomeKind;
 use crate::joint::{self, Participant, Plan, PlanInput};
-use crate::ledger::Attribution;
+use crate::ledger::{Attribution, Flow};
 use crate::model::{Account, AccountKind, Cents};
 use crate::standing::StandingOrder;
 
@@ -366,7 +366,7 @@ fn salaries(
             **c == OpCategory::Income(IncomeKind::Salary) && o.date > since && o.date <= today
         })
         .filter_map(|(o, _)| Some((o, whole(o).filter(|a| *a > 0)?)))
-        .filter(|(o, _)| inp.attribution.earner_in(&o.full_label(), o.account_id) == Some(person))
+        .filter(|(o, _)| inp.attribution.earner_of(&Flow::from(*o)) == Some(person))
         .map(|(o, amount)| (o.account_id, o.date, amount))
         .collect()
 }
@@ -857,6 +857,7 @@ mod tests {
                 ],
                 scope: HashSet::new(),
                 sole_owner: HashMap::from([(MINE, ROBIN)]),
+                ..Default::default()
             };
             let persons = [(ROBIN, "Robin".to_string()), (LEA, "Léa".to_string())];
             let input = JointInput {

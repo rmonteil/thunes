@@ -20,10 +20,10 @@ pub fn operations_overview(
     let scope = scope.unwrap_or_default();
     let mut filter = filter.unwrap_or_default();
     state.with_reader(|s| {
-        filter.attribution = Some(s.attribution(&scope)?);
         let rows = s.all_operation_rows()?;
         let rules = s.finance_profile()?.category_rules;
-        let weights = s.owner_shares(&scope)?;
+        let (weights, attribution) = s.flows(&scope)?;
+        filter.attribution = Some(attribution);
         let quiet = s.quiet_months()?;
         Ok(ledger::overview(&rows, &rules, &weights, &filter).with_quiet_months(&quiet))
     })

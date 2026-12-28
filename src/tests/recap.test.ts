@@ -47,6 +47,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     calls.push({ cmd, args });
     if (cmd === "monthly_recap") return RECAP;
     if (cmd === "cash_flow") return CASH_FLOW;
+    if (cmd === "list_accounts") return [{ id: 1, name: "Courant" }, { id: 3, name: "Compte joint" }];
     if (cmd === "data_gaps") return { score: 50, checks: 1, gaps: [], dismissed: [] };
     return null;
   }),
@@ -56,6 +57,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("../lib/echarts", () => ({ loadEcharts: () => new Promise(() => {}) }));
 
 import Recap from "../lib/Recap.svelte";
+import { people, scope } from "../lib/scope.svelte";
 import { gaps } from "../lib/gaps.svelte";
 import { history, nav, openRecap } from "../lib/nav.svelte";
 
@@ -115,5 +117,38 @@ describe("monthly recap", () => {
     await settle();
     expect(calls.filter((x) => x.cmd === "cash_flow").at(-1)?.args).toMatchObject({ month: "2026-11", year: true });
     unmount(c);
+  });
+
+  it("says how the joint account is split and lets the earner of a salary be chosen", async () => {
+    people.list = [
+      { id: 1, name: "Robin", relation: "moi", in_household: true, archived: false },
+      { id: 2, name: "Léa", relation: "conjoint", in_household: true, archived: false },
+    ] as any;
+    scope.persons = [1];
+    Object.assign(RECAP, {
+      joint_splits: [{ account_id: 3, month: "2026-11", weight: 0.6, basis: "observed", shares: [{ person_id: 1, paid_cents: 120_000, share: 0.6 }, { person_id: 2, paid_cents: 80_000, share: 0.4 }] }],
+      income_sources: [
+        { account_id: 3, label: "VIR SALAIRE GLOBEX", category_key: "revenu:salaire", amount_cents: 200_000, person_id: null, how: "unknown" },
+        { account_id: 1, label: "VIR SALAIRE ACME", category_key: "revenu:salaire", amount_cents: 300_000, person_id: 1, how: "holder" },
+      ],
+      maybe_joint: [{ account_id: 1, holder_id: 1, others: [2] }],
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    const app = mount(Recap, { target, props: { scope: { persons: [1], categories: [] } } });
+    await settle();
+    const text = target.textContent!.replace(/[\u00a0\u202f]/g, " ");
+    expect(text).toContain("Compte joint : dépenses de novembre 2026 comptées à 60 % pour Robin");
+    expect(text).toContain("Léa 40 % (800 € versés)");
+    expect(text).toContain("est au nom de Robin seulement, mais il reçoit aussi les revenus de Léa");
+    expect(text).toContain("Thunes ne sait pas qui gagne « VIR SALAIRE GLOBEX »");
+    const select = target.querySelector<HTMLSelectElement>('select[aria-label="Qui gagne « VIR SALAIRE GLOBEX »"]')!;
+    select.value = "2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(calls.find((c) => c.cmd === "set_income_earner")?.args).toEqual({ accountId: 3, label: "VIR SALAIRE GLOBEX", personId: 2 });
+    unmount(app);
+    scope.persons = [];
+    people.list = [];
   });
 });

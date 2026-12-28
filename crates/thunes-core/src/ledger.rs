@@ -19,6 +19,7 @@ use crate::finance::categorize::{
 use crate::finance::custom::custom_key;
 use crate::finance::profile::{ExpenseKind, IncomeKind};
 use crate::finance::split::expand_splits;
+use crate::funding::{JointAccount, SplitView};
 use crate::model::Cents;
 use crate::store::OperationRow;
 
@@ -133,8 +134,95 @@ pub struct Attribution {
     pub people: Vec<Earner>,
     /// Selected people (empty = the whole household).
     pub scope: HashSet<i64>,
-    /// Accounts held by a single household member.
+    /// Accounts held by a single household member (never a joint account).
     pub sole_owner: HashMap<i64, i64>,
+    /// Incomes the user gave to someone by hand: (account, [`income_key`]) → person.
+    pub assigned: HashMap<(i64, String), i64>,
+    /// Accounts several members fund, and the split of each month. Only used
+    /// when some people are selected (the whole household needs no split).
+    pub joint: HashMap<i64, JointAccount>,
+    /// Transfers between a member and a joint account ([`Flow::key`]) → person.
+    pub joint_from: HashMap<FlowKey, i64>,
+}
+
+/// What identifies a transaction in both shapes (stored row, [`Operation`]).
+pub type FlowKey = (i64, NaiveDate, Cents, String);
+
+/// The fields of a transaction that say whose money it is.
+#[derive(Debug, Clone, Copy)]
+pub struct Flow<'a> {
+    pub account_id: i64,
+    pub date: NaiveDate,
+    pub label: &'a str,
+    pub counterparty: Option<&'a str>,
+    pub amount_cents: Cents,
+}
+
+impl<'a> From<&'a OperationRow> for Flow<'a> {
+    fn from(r: &'a OperationRow) -> Self {
+        Flow {
+            account_id: r.account_id,
+            date: r.date,
+            label: &r.label,
+            counterparty: r.counterparty.as_deref(),
+            amount_cents: r.amount_cents,
+        }
+    }
+}
+
+impl<'a> From<&'a Operation> for Flow<'a> {
+    fn from(o: &'a Operation) -> Self {
+        Flow {
+            account_id: o.account_id,
+            date: o.date,
+            label: &o.label,
+            counterparty: o.counterparty.as_deref(),
+            amount_cents: o.amount_cents,
+        }
+    }
+}
+
+impl Flow<'_> {
+    /// Label followed by the counterparty.
+    pub fn text(&self) -> String {
+        match self.counterparty {
+            Some(c) => format!("{} {c}", self.label),
+            None => self.label.to_owned(),
+        }
+    }
+
+    pub fn key(&self) -> FlowKey {
+        (
+            self.account_id,
+            self.date,
+            self.amount_cents,
+            self.text().trim().to_owned(),
+        )
+    }
+}
+
+/// An income label without what changes every month (dates, references):
+/// « VIR SALAIRE ACME 11/2026 » → « VIR SALAIRE ACME ».
+pub fn income_key(label: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "JANVIER",
+        "FEVRIER",
+        "MARS",
+        "AVRIL",
+        "MAI",
+        "JUIN",
+        "JUILLET",
+        "AOUT",
+        "SEPTEMBRE",
+        "OCTOBRE",
+        "NOVEMBRE",
+        "DECEMBRE",
+    ];
+    normalize(label)
+        .split(' ')
+        .filter(|w| !w.is_empty() && !w.chars().any(|c| c.is_ascii_digit()) && !MONTHS.contains(w))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -150,13 +238,6 @@ pub struct Earner {
 const NOT_A_NAME: [&str; 8] = ["MOI", "VIR", "CB", "DE", "LA", "LE", "LES", "DES"];
 
 impl Attribution {
-    fn text(r: &OperationRow) -> String {
-        match &r.counterparty {
-            Some(c) => format!("{} {c}", r.label),
-            None => r.label.clone(),
-        }
-    }
-
     fn has_word(text: &str, word: &str) -> bool {
         text.split(|c: char| !c.is_alphanumeric())
             .any(|w| w == word)
@@ -178,6 +259,12 @@ impl Attribution {
     /// person named in the label, otherwise the one whose employer it names,
     /// otherwise the sole holder of the account.
     pub fn earner_in(&self, label: &str, account_id: i64) -> Option<i64> {
+        self.in_label(label)
+            .or_else(|| self.sole_owner.get(&account_id).copied())
+    }
+
+    /// The person a label points to, by first name or by employer.
+    pub fn in_label(&self, label: &str) -> Option<i64> {
         if let Some(p) = self.named_in(label) {
             return Some(p);
         }
@@ -192,25 +279,86 @@ impl Attribution {
         {
             return Some(first.person_id);
         }
-        self.sole_owner.get(&account_id).copied()
+        None
     }
 
-    pub fn earner(&self, r: &OperationRow) -> Option<i64> {
-        self.earner_in(&Self::text(r), r.account_id)
+    /// Who sent an unclassified credit: the member named in the label, or
+    /// found otherwise on a joint account (planned amount).
+    pub fn contributor(&self, f: &Flow) -> Option<i64> {
+        self.named_in(&f.text())
+            .or_else(|| self.joint_from.get(&f.key()).copied())
     }
 
-    /// Weight of an income received on an account weighing `w` in the scope:
-    /// on an account shared with people outside the selection, the income
-    /// belongs in full to whoever earns it.
-    pub fn income_weight(&self, label: &str, account_id: i64, w: f64) -> f64 {
-        if self.scope.is_empty() || w <= 0.0 || w >= 1.0 {
+    /// Who earns an income: the person chosen by hand, otherwise [`Self::earner_in`].
+    pub fn earner_of(&self, f: &Flow) -> Option<i64> {
+        let text = f.text();
+        if !self.assigned.is_empty()
+            && let Some(p) = self.assigned.get(&(f.account_id, income_key(&text)))
+        {
+            return Some(*p);
+        }
+        self.earner_in(&text, f.account_id)
+    }
+
+    /// Part of a transaction that counts for the selected people. `w`: their
+    /// share of the account.
+    ///
+    /// - income belongs in full to whoever earns it, on any account;
+    /// - on a joint account, a transfer from or to a member is theirs: it
+    ///   cancels out with the other leg, so the money put in is never counted
+    ///   on top of the expenses it pays;
+    /// - the rest of a joint account follows what each person puts in that month.
+    pub fn weight(&self, f: &Flow, c: &OpCategory, w: f64) -> f64 {
+        if self.scope.is_empty() {
             return w;
         }
-        match self.earner_in(label, account_id) {
-            Some(p) if self.scope.contains(&p) => 1.0,
-            Some(_) => 0.0,
-            None => w,
+        let of = |p: i64| if self.scope.contains(&p) { 1.0 } else { 0.0 };
+        if matches!(c, OpCategory::Income(_))
+            && f.amount_cents > 0
+            && let Some(p) = self.earner_of(f)
+        {
+            return of(p);
         }
+        let Some(joint) = self.joint.get(&f.account_id) else {
+            return w;
+        };
+        if matches!(c, OpCategory::Internal | OpCategory::Unknown)
+            && let Some(p) = self.joint_from.get(&f.key())
+        {
+            return of(*p);
+        }
+        joint.weight(&month_key(f.date), &self.scope)
+    }
+
+    /// The selected people fund a joint account with someone else.
+    pub fn splits_joint(&self) -> bool {
+        self.joint.values().any(|j| {
+            j.people.iter().any(|p| self.scope.contains(p))
+                && j.people.iter().any(|p| !self.scope.contains(p))
+        })
+    }
+
+    /// How the joint accounts of the selection are split in a month
+    /// (« 2026-11 »), to say it on screen.
+    pub fn split_views(&self, month: &str) -> Vec<SplitView> {
+        let mut out: Vec<SplitView> = self
+            .joint
+            .iter()
+            .filter(|(_, j)| {
+                j.people.iter().any(|p| self.scope.contains(p))
+                    && j.people.iter().any(|p| !self.scope.contains(p))
+            })
+            .filter_map(|(id, j)| {
+                Some(SplitView {
+                    account_id: *id,
+                    month: month.to_owned(),
+                    weight: j.weight(month, &self.scope),
+                    split: j.split(month)?.clone(),
+                })
+            })
+            .collect();
+        out.sort_by_key(|v| v.account_id);
+        out
     }
 
     /// Money received, unclassified, naming a household member: their contribution.
@@ -221,7 +369,7 @@ impl Attribution {
         if !matches!(ps, [(_, OpCategory::Unknown, None)]) {
             return None;
         }
-        self.named_in(&Self::text(r))
+        self.contributor(&Flow::from(r))
     }
 }
 
@@ -295,6 +443,9 @@ pub struct MonthStat {
     /// Money put in by household members (see [`CONTRIBUTION_KEY`]) and the scope
     /// share of transfers between accounts held differently.
     pub co_holders_cents: Cents,
+    /// Part of `co_holders_cents` that is the selected people's own money,
+    /// coming from an account Thunes does not follow.
+    pub from_untracked_cents: Cents,
     /// Expenses by category (key → positive amount).
     pub by_category: BTreeMap<String, Cents>,
 }
@@ -386,6 +537,9 @@ pub struct Overview {
     /// Expenses marked exceptional within `expense_cents` (positive) and how many.
     pub exceptional_cents: Cents,
     pub exceptional_count: usize,
+    /// Joint accounts whose expenses are counted by what each person puts in
+    /// (split of the last month shown), when some people are selected.
+    pub joint_splits: Vec<SplitView>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -447,10 +601,11 @@ pub fn daily_expenses(
     rows: &[OperationRow],
     rules: &[Rule],
     weights: &HashMap<i64, f64>,
+    attribution: Option<&Attribution>,
     from: NaiveDate,
     to: NaiveDate,
 ) -> BTreeMap<NaiveDate, Cents> {
-    daily_expenses_where(rows, rules, weights, from, to, |_| true)
+    daily_expenses_where(rows, rules, weights, attribution, from, to, |_| true)
 }
 
 /// [`daily_expenses`] restricted to the categories `keep` accepts (the
@@ -459,6 +614,7 @@ pub fn daily_expenses_where(
     rows: &[OperationRow],
     rules: &[Rule],
     weights: &HashMap<i64, f64>,
+    attribution: Option<&Attribution>,
     from: NaiveDate,
     to: NaiveDate,
     keep: impl Fn(&OpCategory) -> bool,
@@ -473,6 +629,7 @@ pub fn daily_expenses_where(
             if !keep(&c) {
                 continue;
             }
+            let w = attribution.map_or(w, |at| at.weight(&Flow::from(r), &c, w));
             let part = if w >= 1.0 {
                 a
             } else {
@@ -606,24 +763,28 @@ pub fn overview(
         .collect();
     let at = f.attribution.as_ref();
     let pieces = categorize_pieces_custom(rows, rules);
-    // Income on an account shared with people outside the selection: it
-    // belongs to whoever earns it, not half to each holder.
-    let earned_weight = |r: &OperationRow, w: f64| -> f64 {
-        match at {
-            Some(at) => at.income_weight(&Attribution::text(r), r.account_id, w),
-            None => w,
-        }
-    };
     let part = |r: &OperationRow, cents: Cents, c: &OpCategory| -> Cents {
-        let mut w = weights.get(&r.account_id).copied().unwrap_or(0.0);
-        if matches!(c, OpCategory::Income(_)) && cents > 0 {
-            w = earned_weight(r, w);
-        }
+        let own = weights.get(&r.account_id).copied().unwrap_or(0.0);
+        let w = at.map_or(own, |at| at.weight(&Flow::from(r), c, own));
         if w >= 1.0 {
             cents
         } else {
             (cents as f64 * w).round() as Cents
         }
+    };
+    // A salary paid into someone else's account is still its earner's income.
+    let earned_elsewhere = |r: &OperationRow, ps: &[Piece]| -> bool {
+        r.amount_cents > 0
+            && weights.contains_key(&r.account_id)
+            && at.is_some_and(|at| {
+                !at.scope.is_empty()
+                    && ps
+                        .iter()
+                        .any(|(_, c, _)| matches!(c, OpCategory::Income(_)))
+                    && at
+                        .earner_of(&Flow::from(r))
+                        .is_some_and(|p| at.scope.contains(&p))
+            })
     };
     // Contributions of household members, by transaction id.
     let contributions: HashMap<i64, i64> = match at {
@@ -717,7 +878,7 @@ pub fn overview(
         .iter()
         .zip(&pieces)
         .filter(|(r, ps)| {
-            allowed.contains(&r.account_id)
+            (allowed.contains(&r.account_id) || earned_elsewhere(r, ps))
                 && (accounts.is_empty() || accounts.contains(&r.account_id))
                 && !counted(r, ps).is_empty()
                 && f.from.is_none_or(|d| r.date >= d)
@@ -822,18 +983,20 @@ pub fn overview(
                 o.contributions_cents += v;
                 o.co_holders_cents += v;
                 let from = contributions.get(&r.id).copied();
-                if at.is_some_and(|at| {
+                let own = at.is_some_and(|at| {
                     at.scope.is_empty() || from.is_some_and(|p| at.scope.contains(&p))
-                }) {
-                    o.from_untracked_cents += v;
-                }
-                months
+                });
+                let m = months
                     .entry(month_key(r.date))
                     .or_insert_with(|| MonthStat {
                         month: month_key(r.date),
                         ..Default::default()
-                    })
-                    .co_holders_cents += v;
+                    });
+                m.co_holders_cents += v;
+                if own {
+                    o.from_untracked_cents += v;
+                    m.from_untracked_cents += v;
+                }
                 let e = by_cat.entry(CONTRIBUTION_KEY.to_owned()).or_default();
                 e.0 += v;
                 e.1 += 1;
@@ -843,10 +1006,19 @@ pub fn overview(
             // Income given to its earner on a shared account: the balance still
             // moves by the account share, the gap goes between co-holders
             // (half of Léa's salary on the joint account is Robin's money,
-            // without being his income).
-            if a > 0 && matches!(c, OpCategory::Income(_)) {
+            // without being his income). Not on an account split by what each
+            // person puts in: there, the salary is what its earner put in.
+            if a > 0
+                && matches!(c, OpCategory::Income(_))
+                && !at
+                    .is_some_and(|at| !at.scope.is_empty() && at.joint.contains_key(&r.account_id))
+            {
                 let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
-                let share = if w >= 1.0 { a } else { (a as f64 * w).round() as Cents };
+                let share = if w >= 1.0 {
+                    a
+                } else {
+                    (a as f64 * w).round() as Cents
+                };
                 let gap = share - inc;
                 if gap != 0 {
                     o.co_holders_cents += gap;
@@ -860,7 +1032,7 @@ pub fn overview(
                 }
             }
             if inc > 0 && !matches!(c, OpCategory::Unknown) {
-                let who = at.and_then(|at| at.earner(r));
+                let who = at.and_then(|at| at.earner_of(&Flow::from(*r)));
                 *by_person.entry((who, category_key(&c))).or_default() += inc;
             }
             o.income_cents += inc;
@@ -924,6 +1096,9 @@ pub fn overview(
     }
     o.first = selected.iter().map(|(r, _)| r.date).min();
     o.last = selected.iter().map(|(r, _)| r.date).max();
+    if let (Some(at), Some(d)) = (at, o.last) {
+        o.joint_splits = at.split_views(&month_key(d));
+    }
     // Months without transactions shown at zero so the charts don't lie.
     if let (Some(a), Some(b)) = (o.first, o.last) {
         for m in months_between(a, b) {
@@ -946,7 +1121,8 @@ pub fn overview(
         && f.direction == Direction::All;
     // Only a shared account makes them count: otherwise both legs cancel out
     // (or one is missing, the transfer coming from an untracked account).
-    let partial = weights.values().any(|w| *w > 0.0 && *w < 1.0);
+    let partial =
+        weights.values().any(|w| *w > 0.0 && *w < 1.0) || at.is_some_and(Attribution::splits_joint);
     if plain && partial {
         let mut by_month: BTreeMap<String, f64> = BTreeMap::new();
         for (r, ps) in rows.iter().zip(&pieces) {
@@ -959,6 +1135,7 @@ pub fn overview(
             let w = weights.get(&r.account_id).copied().unwrap_or(0.0);
             for (a, c, _) in ps {
                 if *c == OpCategory::Internal {
+                    let w = at.map_or(w, |at| at.weight(&Flow::from(r), c, w));
                     *by_month.entry(month_key(r.date)).or_default() += *a as f64 * w;
                 }
             }
@@ -1343,6 +1520,7 @@ mod tests {
             ],
             scope: scope.iter().copied().collect(),
             sole_owner: [(1, 1)].into(),
+            ..Default::default()
         };
         let f = Filter {
             limit: Some(0),
@@ -1369,7 +1547,10 @@ mod tests {
         assert_eq!(o.from_untracked_cents, 0);
         // His savings are what his share of the accounts gained: his account
         // +2 000, half of the joint one +1 550.
-        assert_eq!(o.income_cents + o.co_holders_cents - o.expense_cents, 3_550_00);
+        assert_eq!(
+            o.income_cents + o.co_holders_cents - o.expense_cents,
+            3_550_00
+        );
         assert_eq!(
             o.income_by_person,
             vec![PersonIncome {
@@ -1385,7 +1566,10 @@ mod tests {
         // Her own transfer, from her untracked account: half of it on the joint.
         assert_eq!(o.from_untracked_cents, 400_00);
         // Her share of the joint account gained 1 550 €.
-        assert_eq!(o.income_cents + o.co_holders_cents - o.expense_cents, 1_550_00);
+        assert_eq!(
+            o.income_cents + o.co_holders_cents - o.expense_cents,
+            1_550_00
+        );
         // The whole household: both salaries, attributed; the contribution apart.
         let (rows, w, f) = couple(&[]);
         let o = overview(&rows, &[], &w, &f);

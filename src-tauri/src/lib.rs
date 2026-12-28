@@ -983,6 +983,7 @@ pub fn run() {
             finance::finance_indicators,
             recap::monthly_recap,
             recap::cash_flow,
+            recap::set_income_earner,
             recap::spending_pace,
             reconcile::reconcile_overview,
             reconcile::reconcile_month,

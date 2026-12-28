@@ -10,6 +10,7 @@
   } from "./api";
   import Chart from "./Chart.svelte";
   import Help from "./Help.svelte";
+  import JointSplitNote from "./JointSplitNote.svelte";
   import { BUDGET_HELP, EXCEPTIONAL_HELP, FORECAST_HELP, GLOSSARY, PROVISION_HELP } from "./help";
   import BudgetLines from "./BudgetLines.svelte";
   import ExceptionalBox from "./ExceptionalBox.svelte";
@@ -526,6 +527,7 @@
       </section>
     {/if}
 
+    <JointSplitNote splits={ov.joint_splits} />
     <section class="kpis">
       <div class="card kpi">
         <span class="muted">{onePerson ? `Revenus de ${onePerson}` : "Revenus"} <Help entry={BUDGET_HELP.incomes} /></span><b class="pos">{money0(earned)}</b>

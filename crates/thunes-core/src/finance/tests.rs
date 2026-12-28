@@ -121,6 +121,7 @@ impl Fixture {
             operations: &self.operations,
             profile: &self.profile,
             weights: &self.weights,
+            flow_weights: &self.weights,
             persons: &self.persons,
             household: &self.household,
             age: self.age,

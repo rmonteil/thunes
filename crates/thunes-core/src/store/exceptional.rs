@@ -68,14 +68,20 @@ impl Store {
     ) -> Result<Vec<Suggestion>> {
         let rows = self.operation_rows_shared()?;
         let rules = self.finance_profile()?.category_rules;
-        let mut weights = self.owner_shares(scope)?;
+        let (mut weights, attribution) = self.flows(scope)?;
         if let Some(a) = account {
             weights.retain(|id, _| *id == a);
         }
         let state = self.exceptional_state()?;
         let orders = self.list_standing_orders()?;
         Ok(exceptional::suggestions(
-            &rows, &rules, &weights, &orders, &state, today,
+            &rows,
+            &rules,
+            &weights,
+            Some(&attribution),
+            &orders,
+            &state,
+            today,
         ))
     }
 }

@@ -11,8 +11,7 @@ use crate::people::{
 };
 use crate::transmission::{self, Bequest, Donation, DonationKind, GiftDeed, GiftLine, Kinship};
 
-const PERSON_SELECT: &str =
-    "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, family_side, parent_id FROM persons";
+const PERSON_SELECT: &str = "SELECT id, name, relation, birth_date, color, in_household, archived, death_date, parentage, disabled, sibling_exempt, family_side, parent_id FROM persons";
 
 /// The family side is only kept for relatives who have one.
 fn family_side(new: &NewPerson) -> Option<&'static str> {
@@ -101,12 +100,11 @@ fn clean(new: &NewPerson) -> Result<(String, Option<String>)> {
 /// Writes an account's holders within an open transaction.
 fn write_owners(tx: &rusqlite::Transaction<'_>, account_id: i64, owners: &[Owner]) -> Result<()> {
     // The usufruct reversion clause is kept while the account stays dismembered.
-    let reversion: bool = tx
-        .query_row(
-            "SELECT COALESCE(MAX(reversion), 0) FROM account_owners WHERE account_id = ?1",
-            [account_id],
-            |r| r.get(0),
-        )?;
+    let reversion: bool = tx.query_row(
+        "SELECT COALESCE(MAX(reversion), 0) FROM account_owners WHERE account_id = ?1",
+        [account_id],
+        |r| r.get(0),
+    )?;
     let reversion = reversion && owners.iter().any(|o| o.right == Right::Usufruct);
     tx.execute(
         "DELETE FROM account_owners WHERE account_id = ?1",
@@ -210,7 +208,11 @@ impl Store {
                 new.disabled,
                 new.sibling_exempt,
                 if is_me { None } else { family_side(new) },
-                if is_me { None } else { self.checked_parent(Some(id), new)? }
+                if is_me {
+                    None
+                } else {
+                    self.checked_parent(Some(id), new)?
+                }
             ],
         )?;
         self.get_person(id)
@@ -358,7 +360,11 @@ impl Store {
 
     /// Earlier holders of an account, oldest first, each until a date (exclusive).
     pub fn owner_periods(&self, account_id: i64) -> Result<Vec<(chrono::NaiveDate, Vec<Owner>)>> {
-        Ok(self.ownership()?.periods.remove(&account_id).unwrap_or_default())
+        Ok(self
+            .ownership()?
+            .periods
+            .remove(&account_id)
+            .unwrap_or_default())
     }
 
     /// Replaces an account's holders from a date: the holders before it are kept
@@ -571,7 +577,10 @@ impl Store {
                 "DELETE FROM account_owner_periods WHERE account_id = ?1 AND until >= ?2",
                 params![account_id, deed.date.to_string()],
             )?;
-            for o in previous.iter().filter(|_| previous.as_slice() != owners.as_slice()) {
+            for o in previous
+                .iter()
+                .filter(|_| previous.as_slice() != owners.as_slice())
+            {
                 tx.execute(
                     "INSERT INTO account_owner_periods (account_id, until, person_id, share_bp, right)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -617,7 +626,11 @@ impl Store {
         if let Some(a) = b.account_id {
             self.get_account(a)?;
         }
-        let amount = if b.account_id.is_some() { None } else { b.amount_cents };
+        let amount = if b.account_id.is_some() {
+            None
+        } else {
+            b.amount_cents
+        };
         let values = params![
             b.testator_id,
             b.beneficiary_id,
@@ -652,7 +665,11 @@ impl Store {
     }
 
     pub fn delete_bequest(&self, id: i64) -> Result<()> {
-        if self.conn.execute("DELETE FROM bequests WHERE id = ?1", [id])? == 0 {
+        if self
+            .conn
+            .execute("DELETE FROM bequests WHERE id = ?1", [id])?
+            == 0
+        {
             return Err(Error::NotFound);
         }
         Ok(())
@@ -693,8 +710,12 @@ impl Store {
 
     /// Who earns what, for the operations engine: household members, the
     /// employers on their payslips and the accounts each holds alone.
+    ///
+    /// On the joint accounts, it also knows who put in what, so that their
+    /// expenses follow what each person pays (see [`crate::funding`]).
     pub fn attribution(&self, scope: &Scope) -> Result<crate::ledger::Attribution> {
         use crate::finance::categorize::normalize;
+        use crate::funding::JointAccount;
         use crate::ledger::{Attribution, Earner, employer_key};
         let persons: Vec<Person> = self
             .list_persons()?
@@ -727,23 +748,143 @@ impl Store {
             .collect();
         let ownership = self.ownership()?;
         let household: HashSet<i64> = persons.iter().map(|p| p.id).collect();
+        let settings = self.joint_settings()?;
+        let accounts = self.list_accounts()?;
+        let everyone = self.list_persons()?;
+        let today = chrono::Local::now().date_naive();
         let mut sole_owner = HashMap::new();
-        for a in self.list_accounts()? {
-            let owners: Vec<i64> = ownership
+        let mut joint = HashMap::new();
+        for a in &accounts {
+            let mut owners: Vec<i64> = ownership
                 .owners_of(a.id)
                 .iter()
                 .map(|o| o.person_id)
                 .filter(|p| household.contains(p))
                 .collect();
+            // The « Compte commun » screen also says who funds it, even when
+            // the holders of the account were never entered.
+            if settings.account_id == Some(a.id) {
+                for p in &settings.persons {
+                    if household.contains(p) && !owners.contains(p) {
+                        owners.push(*p);
+                    }
+                }
+            }
             if let [only] = owners[..] {
                 sole_owner.insert(a.id, only);
+            } else if owners.len() >= 2 && a.kind == crate::model::AccountKind::CurrentAccount {
+                let share = |of: &[i64]| ownership.share_of(a.id, of, &everyone, today);
+                let outside: Vec<i64> = scope
+                    .persons
+                    .iter()
+                    .copied()
+                    .filter(|p| !owners.contains(p))
+                    .collect();
+                joint.insert(
+                    a.id,
+                    JointAccount {
+                        owned: owners.iter().map(|p| share(&[*p])).collect(),
+                        held: share(&owners),
+                        outside: if outside.is_empty() {
+                            0.0
+                        } else {
+                            share(&outside)
+                        },
+                        people: owners,
+                        months: Default::default(),
+                    },
+                );
             }
         }
-        Ok(Attribution {
+        let mut at = Attribution {
             people,
             scope: scope.persons.iter().copied().collect(),
             sole_owner,
-        })
+            assigned: self
+                .income_earners()?
+                .into_iter()
+                .filter(|x| household.contains(&x.person_id))
+                .map(|x| ((x.account_id, x.key), x.person_id))
+                .collect(),
+            joint,
+            joint_from: HashMap::new(),
+        };
+        if !at.joint.is_empty() {
+            let rows = self.operation_rows_shared()?;
+            let pieces =
+                crate::ledger::categorize_pieces(&rows, &self.finance_profile()?.category_rules);
+            let plans = self.joint_plans()?;
+            crate::funding::fill(
+                &mut at,
+                &rows,
+                &pieces,
+                settings.account_id.map(|id| (id, plans.as_slice())),
+            );
+        }
+        Ok(at)
+    }
+
+    /// Share of each account for income and spending, with who earns and funds
+    /// what. Same as [`Self::owner_shares`] except the joint accounts, whose
+    /// flows follow what each person puts in ([`crate::ledger::Attribution::weight`]
+    /// gives the exact share of each transaction). Accounts outside the chosen
+    /// asset types are absent.
+    pub fn flows(&self, scope: &Scope) -> Result<(HashMap<i64, f64>, crate::ledger::Attribution)> {
+        let at = self.attribution(scope)?;
+        let mut weights = self.owner_shares(scope)?;
+        for a in self.list_accounts()? {
+            if !scope.includes_category(a.kind.category()) {
+                weights.remove(&a.id);
+            }
+        }
+        if !at.scope.is_empty() {
+            let month = crate::recap::month_key(chrono::Local::now().date_naive());
+            for (id, j) in &at.joint {
+                if j.people.iter().any(|p| at.scope.contains(p))
+                    && let Some(w) = weights.get_mut(id)
+                {
+                    // Never zero: a funder sees the account, even in a month
+                    // when the others pay for everything.
+                    *w = j.weight(&month, &at.scope).max(1e-9);
+                }
+            }
+        }
+        Ok((weights, at))
+    }
+
+    /// Earners chosen by hand.
+    pub fn income_earners(&self) -> Result<Vec<crate::earners::Assigned>> {
+        Ok(self
+            .get_setting(crate::earners::SETTINGS_KEY)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default())
+    }
+
+    /// Says who earns the incomes that carry this label on this account
+    /// (`None`: back to what Thunes finds by itself).
+    pub fn set_income_earner(
+        &self,
+        account_id: i64,
+        label: &str,
+        person_id: Option<i64>,
+    ) -> Result<()> {
+        let key = crate::ledger::income_key(label);
+        if key.is_empty() {
+            return Err(Error::Invalid("libellé de revenu vide".into()));
+        }
+        self.get_account(account_id)?;
+        let mut all = self.income_earners()?;
+        all.retain(|x| !(x.account_id == account_id && x.key == key));
+        if let Some(person_id) = person_id {
+            self.get_person(person_id)?;
+            all.push(crate::earners::Assigned {
+                account_id,
+                key,
+                person_id,
+            });
+        }
+        let json = serde_json::to_string(&all).map_err(|e| Error::Invalid(e.to_string()))?;
+        self.set_setting(crate::earners::SETTINGS_KEY, &json)
     }
 
     pub fn owner_shares_at(
@@ -794,18 +935,30 @@ mod tests {
             })
             .unwrap();
         let d = |y| chrono::NaiveDate::from_ymd_opt(y, 1, 1).unwrap();
-        s.set_account_owners(a.id, &[Owner::full(me, FULL_SHARE)]).unwrap();
-        // joint since 2023
-        s.set_account_owners_since(a.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)], d(2023))
+        s.set_account_owners(a.id, &[Owner::full(me, FULL_SHARE)])
             .unwrap();
-        let mine = Scope { persons: vec![me], categories: vec![] };
+        // joint since 2023
+        s.set_account_owners_since(
+            a.id,
+            &[Owner::full(me, 5_000), Owner::full(lea, 5_000)],
+            d(2023),
+        )
+        .unwrap();
+        let mine = Scope {
+            persons: vec![me],
+            categories: vec![],
+        };
         assert_eq!(s.owner_shares_at(&mine, d(2022)).unwrap()[&a.id], 1.0);
         assert_eq!(s.owner_shares_at(&mine, d(2024)).unwrap()[&a.id], 0.5);
         let periods = s.owner_periods(a.id).unwrap();
         assert_eq!(periods, vec![(d(2023), vec![Owner::full(me, FULL_SHARE)])]);
         // the same holders again: nothing to keep
-        s.set_account_owners_since(a.id, &[Owner::full(me, 5_000), Owner::full(lea, 5_000)], d(2025))
-            .unwrap();
+        s.set_account_owners_since(
+            a.id,
+            &[Owner::full(me, 5_000), Owner::full(lea, 5_000)],
+            d(2025),
+        )
+        .unwrap();
         assert_eq!(s.owner_periods(a.id).unwrap().len(), 1);
         s.delete_owner_period(a.id, d(2023)).unwrap();
         assert_eq!(s.owner_shares_at(&mine, d(2022)).unwrap()[&a.id], 0.5);
