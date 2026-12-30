@@ -25,6 +25,7 @@ CI=true pnpm tauri build --debug --no-bundle
 Xvfb :99 -screen 0 2560x1600x24 & DISPLAY=:99 openbox &
 DISPLAY=:99 XDG_DATA_HOME=/tmp/xdg tauri-driver --port 4444 &
 python3 scripts/responsive/audit.py --app target/debug/thunes --shots /tmp/shots
+DISPLAY=:99 python3 scripts/responsive/wheel.py --app target/debug/thunes   # real mouse wheel, needs xdotool
 ```
 
 Faster loop while editing styles: `pnpm dev --port 1420` and `cargo build -p thunes`

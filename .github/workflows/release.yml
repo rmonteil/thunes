@@ -21,16 +21,27 @@ name: Release
 # Android only installs an update signed with the same key: never change it.
 # Without them, the version ships without the Android package.
 #
-# Linux comes first: if the macOS or Windows build fails, the version still
-# ships for Linux (and for whichever system succeeded).
+# Linux comes first: if the Windows build fails, the version still ships for
+# Linux.
+#
+# macOS is built on demand for now: GitHub often has no Mac runner free, and a
+# queued Mac build would hold back every other system. Once a version is out,
+# run this workflow by hand with `macos_version` (e.g. 0.108.1): the Mac files
+# and its latest.json entry are added to that existing release.
+# To build it with the others again, add the macos entry to MATRIX on push.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      macos_version:
+        description: Released version to add the macOS build to (e.g. 0.108.1). Empty for a normal release.
+        default: ""
 
 concurrency:
-  group: publication
+  # A Mac build waiting for a runner never holds back the next release.
+  group: ${{ inputs.macos_version && 'publication-macos' || 'publication' }}
   cancel-in-progress: false
 
 permissions:
@@ -45,16 +56,35 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       skip: ${{ steps.v.outputs.skip }}
+      ref: ${{ steps.v.outputs.ref }}
+      matrix: ${{ steps.v.outputs.matrix }}
     env:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
       HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      MACOS_VERSION: ${{ inputs.macos_version }}
     steps:
       - uses: actions/checkout@v6
       - name: Version to release
         id: v
         run: |
+          LINUX='{"name":"linux","os":"ubuntu-24.04","args":"--bundles deb"}'
+          WINDOWS='{"name":"windows","os":"windows-latest","args":"--bundles nsis"}'
+          MACOS='{"name":"macos","os":"macos-latest","args":"--target universal-apple-darwin --bundles app,dmg"}'
+          if [ -n "$MACOS_VERSION" ]; then
+            [[ "$MACOS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version number."; exit 1; }
+            [ "$HAS_KEY" = "true" ] || { echo "::error::No signing key."; exit 1; }
+            gh release view "v$MACOS_VERSION" --repo "$REPO" > /dev/null || { echo "::error::Version $MACOS_VERSION is not released."; exit 1; }
+            {
+              echo "version=$MACOS_VERSION"
+              echo "ref=v$MACOS_VERSION"
+              echo "matrix=[$MACOS]"
+              echo "skip=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "matrix=[$LINUX,$WINDOWS]" >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
             echo "::notice::No signing key (TAURI_SIGNING_PRIVATE_KEY secret): release skipped."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -71,22 +101,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            os: ubuntu-24.04
-            args: --bundles deb
-          - name: macos
-            os: macos-latest
-            args: --target universal-apple-darwin --bundles app,dmg
-          - name: windows
-            os: windows-latest
-            args: --bundles nsis
+        include: ${{ fromJSON(needs.version.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.version.outputs.ref }}
       - name: Tauri system dependencies
         if: matrix.name == 'linux'
         run: |
@@ -144,7 +167,7 @@ jobs:
 
   android:
     needs: version
-    if: needs.version.outputs.skip == 'false'
+    if: needs.version.outputs.skip == 'false' && !inputs.macos_version
     runs-on: ubuntu-24.04
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' }}
@@ -210,8 +233,8 @@ jobs:
 
   publish:
     needs: [version, build, android]
-    # Publish as soon as the Linux build is ready, even if macOS or Windows failed.
-    if: always() && needs.version.outputs.skip == 'false'
+    # Publish once the builds are over, even if the Windows one failed.
+    if: always() && needs.version.outputs.skip == 'false' && !inputs.macos_version
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
@@ -270,3 +293,28 @@ jobs:
           [ "$REPO" = "$GITHUB_REPOSITORY" ] && TARGET=(--target "$GITHUB_SHA")
           gh release create "v$VERSION" "${FILES[@]}" out/*.sig latest.json \
             --repo "$REPO" "${TARGET[@]}" --title "Thunes $VERSION" --notes "$BODY"
+
+  publish-macos:
+    needs: [version, build]
+    if: inputs.macos_version != ''
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: thunes-macos
+          path: out
+      - name: Add the Mac files to the release
+        run: |
+          MAC="Thunes_${VERSION}_universal.app.tar.gz"
+          gh release download "v$VERSION" --repo "$REPO" --pattern latest.json
+          jq --arg url "https://github.com/$REPO/releases/download/v$VERSION/$MAC" --arg sig "$(cat "out/$MAC.sig")" \
+            '{url: $url, signature: $sig} as $e | .platforms += {"darwin-aarch64-app": $e, "darwin-aarch64": $e, "darwin-x86_64-app": $e, "darwin-x86_64": $e}' \
+            latest.json > new.json
+          mv new.json latest.json
+          cat latest.json
+          # latest.json last: it must never point to files not uploaded yet.
+          gh release upload "v$VERSION" out/* --repo "$REPO" --clobber
+          gh release upload "v$VERSION" latest.json --repo "$REPO" --clobber

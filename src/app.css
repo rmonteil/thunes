@@ -119,11 +119,13 @@ html, body {
   font-family: var(--font);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
-  /* Like a native app: no rubber band or pull-to-refresh past the edges, and
-     no sideways scroll of the whole page (wide content scrolls in its block). */
-  overscroll-behavior: none;
+  /* No sideways scroll of the whole page (wide content scrolls in its block). */
   overflow-x: clip;
 }
+/* Phone app: no rubber band or pull-to-refresh past the edges. Never on
+   desktop: on `html`, WebKitGTK (Ubuntu) then ignores the mouse wheel on every
+   page, while the keyboard still scrolls (0.105.4 to 0.108.0). */
+html.android, html.android body { overscroll-behavior: none; }
 
 h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 

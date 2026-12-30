@@ -156,6 +156,16 @@ describe("every screen size", () => {
   });
 });
 
+describe("page scroll", () => {
+  it("never sets overscroll-behavior on the desktop page: WebKitGTK then ignores the wheel", () => {
+    const bad = rules(appCss)
+      .filter((r) => [...r.props].some((p) => p.startsWith("overscroll-behavior")) && /^(html|body|:root|\*)/.test(r.selector) && !r.selector.startsWith("html.android"))
+      .map((r) => r.selector);
+    expect(bad).toEqual([]);
+    expect(appCss).toMatch(/html\.android, html\.android body \{ overscroll-behavior: none; \}/);
+  });
+});
+
 describe("windows", () => {
   it("styles the backdrop wherever a window uses one", () => {
     // Styles are scoped per component: a window without its own `.backdrop`
