@@ -74,6 +74,7 @@ fn suggests_a_large_never_seen_expense() {
         &rows(),
         &[],
         &all(),
+        None,
         &[],
         &State::default(),
         d("2026-12-03"),
@@ -93,7 +94,15 @@ fn usual_payees_and_small_amounts_are_not_suggested() {
     r.push(row(103, "2026-11-06", "LOYER", -90_000, RENT));
     // €250: under the minimum.
     r.push(row(104, "2026-11-20", "FNAC", -25_000, SHOPPING));
-    let s = suggestions(&r, &[], &all(), &[], &State::default(), d("2026-12-03"));
+    let s = suggestions(
+        &r,
+        &[],
+        &all(),
+        None,
+        &[],
+        &State::default(),
+        d("2026-12-03"),
+    );
     assert_eq!(s.iter().map(|x| x.id).collect::<Vec<_>>(), vec![100]);
 }
 
@@ -101,18 +110,30 @@ fn usual_payees_and_small_amounts_are_not_suggested() {
 fn marked_dismissed_and_out_of_scope_operations_are_left_out() {
     let mut r = rows();
     r[15].exceptional = true;
-    assert!(suggestions(&r, &[], &all(), &[], &State::default(), d("2026-12-03")).is_empty());
+    assert!(
+        suggestions(
+            &r,
+            &[],
+            &all(),
+            None,
+            &[],
+            &State::default(),
+            d("2026-12-03")
+        )
+        .is_empty()
+    );
     let state = State {
         ids: vec![],
         dismissed: vec![100],
     };
-    assert!(suggestions(&rows(), &[], &all(), &[], &state, d("2026-12-03")).is_empty());
+    assert!(suggestions(&rows(), &[], &all(), None, &[], &state, d("2026-12-03")).is_empty());
     let other: HashMap<i64, f64> = [(2, 1.0)].into();
     assert!(
         suggestions(
             &rows(),
             &[],
             &other,
+            None,
             &[],
             &State::default(),
             d("2026-12-03")
@@ -125,6 +146,7 @@ fn marked_dismissed_and_out_of_scope_operations_are_left_out() {
             &rows(),
             &[],
             &all(),
+            None,
             &[],
             &State::default(),
             d("2027-04-03")
@@ -139,7 +161,18 @@ fn needs_some_history() {
         .into_iter()
         .filter(|r| r.date >= d("2026-11-01"))
         .collect();
-    assert!(suggestions(&r, &[], &all(), &[], &State::default(), d("2026-12-03")).is_empty());
+    assert!(
+        suggestions(
+            &r,
+            &[],
+            &all(),
+            None,
+            &[],
+            &State::default(),
+            d("2026-12-03")
+        )
+        .is_empty()
+    );
 }
 
 #[test]

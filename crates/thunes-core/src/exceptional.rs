@@ -100,6 +100,7 @@ pub fn suggestions(
     rows: &[OperationRow],
     rules: &[Rule],
     weights: &HashMap<i64, f64>,
+    attribution: Option<&ledger::Attribution>,
     orders: &[StandingOrder],
     state: &State,
     today: NaiveDate,
@@ -135,6 +136,7 @@ pub fn suggestions(
             ) {
                 continue;
             }
+            let w = attribution.map_or(w, |at| at.weight(&ledger::Flow::from(r), c, w));
             let amount = -(*cents as f64 * w).round() as Cents;
             spent += amount;
             if amount > 0 && !never_exceptional(c) {

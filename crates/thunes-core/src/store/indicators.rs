@@ -47,6 +47,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let operations = s.operations_since(since)?;
     let profile = s.finance_profile()?;
     let weights = s.owner_shares(scope)?;
+    let (flow_weights, attribution) = s.flows(scope)?;
     let people = s.list_persons()?;
     let persons = scope.resolve_persons(&people);
     let household: Vec<i64> = people
@@ -83,7 +84,6 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let withholding = withholding_monthly(s, &profile, &persons, today)?;
     let line_fees = s.line_fees(today)?;
     let standing = s.list_standing_orders()?;
-    let attribution = s.attribution(scope)?;
     let joint_ctx = joint_context(s, &people)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
@@ -92,6 +92,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         operations: &operations,
         profile: &profile,
         weights: &weights,
+        flow_weights: &flow_weights,
         persons: &persons,
         household: &household,
         age,

@@ -93,6 +93,9 @@ pub struct Inputs<'a> {
     pub profile: &'a FinanceProfile,
     /// Weight of each account in the scope (0..1, absent = 0).
     pub weights: &'a HashMap<i64, f64>,
+    /// Same for the operations: a joint account counts by what each person puts
+    /// in, not by who owns it (`Store::flows`).
+    pub flow_weights: &'a HashMap<i64, f64>,
     /// Selected people (already resolved: the household if nothing is chosen).
     pub persons: &'a [i64],
     /// People in the household.
@@ -2476,7 +2479,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
     let budget = budget(inp, &tracks);
     let spending = categorize::spending_with(
         inp.operations,
-        inp.weights,
+        inp.flow_weights,
         &inp.profile.category_rules,
         inp.today,
         12,

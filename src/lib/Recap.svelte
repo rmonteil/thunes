@@ -2,14 +2,17 @@
   // Budget › Bilan du mois: what moved during a month (net worth, expenses,
   // income, savings) and what is out of the ordinary. No computation here: everything comes
   // from the `thunes_core::recap` engine, which reuses the Budget and Patrimoine figures.
-  import { api, errorMessage, type MonthlyRecap, type RecapLine, type Scope } from "./api";
+  import { api, errorMessage, type Account, type IncomeSource, type MonthlyRecap, type RecapLine, type Scope } from "./api";
   import CashFlowSankey from "./CashFlowSankey.svelte";
   import Help from "./Help.svelte";
+  import JointSplitNote from "./JointSplitNote.svelte";
   import { EXCEPTIONAL_HELP, RECAP_HELP } from "./help";
   import { keyLabel } from "./financeLabels";
   import { CATEGORY_LABELS, date, money0, percent, shareOf, signedMoney } from "./format";
   import { dismissGap, gaps } from "./gaps.svelte";
-  import { go, monthRange, nav, openBudgetEditor, openImport, openOperations } from "./nav.svelte";
+  import { go, monthRange, nav, openAccount, openBudgetEditor, openImport, openOperations } from "./nav.svelte";
+
+  import { people } from "./scope.svelte";
 
   let { scope, version = 0 }: { scope: Scope; version?: number } = $props();
 
@@ -35,6 +38,32 @@
       error = errorMessage(e);
     } finally {
       busyExc = false;
+    }
+  }
+
+  // Who earns what: shown when several people share the household.
+  let accounts = $state<Account[]>([]);
+  let busyEarner = $state(false);
+  /** Redraws the flows after a correction made here. */
+  let corrections = $state(0);
+  const members = $derived(people.list.filter((p) => p.in_household && !p.archived));
+  const personName = (id: number | null) => people.list.find((p) => p.id === id)?.name ?? "?";
+  const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "";
+  const sources = $derived(members.length > 1 ? (r?.income_sources ?? []) : []);
+  const unknownEarner = $derived(sources.filter((s) => s.how === "unknown"));
+  $effect(() => {
+    if ((sources.length || r?.maybe_joint?.length) && !accounts.length) api.listAccounts().then((a) => (accounts = a ?? [])).catch(() => {});
+  });
+  async function setEarner(s: IncomeSource, value: string) {
+    busyEarner = true;
+    try {
+      await api.setIncomeEarner(s.account_id, s.label, value ? Number(value) : null);
+      await load();
+      corrections++;
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busyEarner = false;
     }
   }
 
@@ -149,7 +178,7 @@
           <span class="cap">Revenus</span>
           <b class="big num">{money0(f.current.income_cents)}</b>
           {#if iPrev && r.complete}<span class="small" class:up={iPrev.good === true} class:down={iPrev.good === false}>{iPrev.text}</span>{/if}
-          {#if (f.current.co_holders_cents ?? 0) > 0}<button class="bridge small" onclick={() => r && openOperations({ from: r.from, to: r.to, category: "apport" })}>+ {money0(f.current.co_holders_cents)} {scope.persons.length ? "d'apports du foyer" : "venus de comptes non suivis"}</button>{/if}
+          {#if (f.current.co_holders_cents ?? 0) > 0}<button class="bridge small" onclick={() => r && openOperations({ from: r.from, to: r.to, category: "apport" })}>+ {money0(f.current.co_holders_cents)} {scope.persons.length && (f.current.from_untracked_cents ?? 0) < f.current.co_holders_cents ? "d'apports du foyer" : "venus de comptes non suivis"}</button>{/if}
         </div>
         <div class="card kpi">
           <span class="cap">Il te reste</span>
@@ -159,9 +188,14 @@
         </div>
       {/if}
     </section>
+    <JointSplitNote splits={r.joint_splits} />
+    {#each r.maybe_joint ?? [] as m (m.account_id)}
+      <p class="field-warn small">« {accountName(m.account_id)} » est au nom de {personName(m.holder_id)} seulement, mais il reçoit aussi les revenus de {m.others.map(personName).join(", ")}. Si c'est un compte commun, indique ses titulaires : ses dépenses seront partagées.
+        <button class="link" onclick={() => openAccount(m.account_id)}>Ouvrir le compte</button></p>
+    {/each}
 
     {#if f}
-      <CashFlowSankey {scope} month={r.month} {version} />
+      <CashFlowSankey {scope} month={r.month} version={version + corrections} />
     {/if}
 
     {#if f}
@@ -220,7 +254,7 @@
             {/if}
           </div>
 
-          {#if r.incomes.length}
+          {#if r.incomes.length || sources.length}
             <div class="card">
               <h3>Revenus</h3>
               <ul class="ops">
@@ -232,6 +266,28 @@
                   </li>
                 {/each}
               </ul>
+              {#if unknownEarner.length}
+                <p class="field-warn small">Thunes ne sait pas qui gagne {unknownEarner.length > 1 ? `${unknownEarner.length} de ces revenus` : `« ${unknownEarner[0].label} »`} : {scope.persons.length ? "une part en est comptée ici" : "le filtre par personne sera faux"}. Indique-le ci-dessous.</p>
+              {/if}
+              {#if sources.length}
+                <details class="more" open={unknownEarner.length > 0}>
+                  <summary>Qui gagne quoi dans le foyer</summary>
+                  <ul class="ops earners">
+                    {#each sources as s (s.account_id + s.label + s.category_key)}
+                      <li>
+                        <span class="src" title={s.label}>{s.label}</span>
+                        <span class="num">{money0(s.amount_cents)}</span>
+                        <span class="small muted">{accountName(s.account_id)}</span>
+                        <select aria-label="Qui gagne « {s.label} »" disabled={busyEarner} value={s.how === "chosen" ? String(s.person_id) : ""} onchange={(e) => setEarner(s, e.currentTarget.value)}>
+                          <option value="">{s.how === "chosen" ? "Automatique" : s.person_id === null ? "À indiquer" : `${personName(s.person_id)} (automatique)`}</option>
+                          {#each members as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+                        </select>
+                      </li>
+                    {/each}
+                  </ul>
+                  <p>Ton choix vaut pour tous les mois, pour ce libellé sur ce compte.</p>
+                </details>
+              {/if}
             </div>
           {/if}
         </div>
@@ -310,6 +366,8 @@
   .ops li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); row-gap: 2px; column-gap: 8px; }
   .ops li > :nth-child(even) { text-align: right; }
   @media (max-width: 640px) { .ops li > :last-child { grid-column: 1 / -1; } }
+  .src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .earners select { max-width: 100%; justify-self: end; }
   .linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   .linklike:hover { color: var(--link); text-decoration: underline; }
   .linklike.exc { color: var(--link); font-size: 12px; }

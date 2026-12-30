@@ -68,7 +68,7 @@
         return "Capital de crédit remboursé";
       case "from_co_holders":
         // Whole household: only money from members' accounts Thunes doesn't follow.
-        return scope.persons.length ? "Apports du foyer" : "Venus de comptes non suivis";
+        return scope.persons.length && !cf?.own_contributions ? "Apports du foyer" : "Venus de comptes non suivis";
       case "to_co_holders":
         return "Part des co-titulaires";
       case "other_expenses":

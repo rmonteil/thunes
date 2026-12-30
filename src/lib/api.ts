@@ -1089,6 +1089,25 @@ export interface MonthStat {
   by_category: Record<string, number>;
 }
 
+/** Expenses of a joint account counted by what each person puts in (`thunes_core::funding`). */
+export interface JointSplit {
+  account_id: number;
+  month: string;
+  /** Part counted for the selected people (0..1). */
+  weight: number;
+  basis: "observed" | "planned" | "usual" | "ownership";
+  shares: { person_id: number; paid_cents: number; share: number }[];
+}
+/** An income of the month and who earns it (`thunes_core::earners`). */
+export interface IncomeSource {
+  account_id: number;
+  label: string;
+  category_key: string;
+  amount_cents: number;
+  person_id: number | null;
+  how: "chosen" | "label" | "holder" | "unknown";
+}
+
 /** Monthly review (Budget › Bilan du mois), `thunes_core::recap` engine. */
 export interface RecapTotals {
   month: string;
@@ -1097,6 +1116,8 @@ export interface RecapTotals {
   placed_cents: number;
   /** Put in by the other household members (negative: given to them); counted in `left_cents`. */
   co_holders_cents: number;
+  /** Part of it that is one's own money, from an account Thunes does not follow. */
+  from_untracked_cents?: number;
   left_cents: number;
   rate: number | null;
 }
@@ -1142,6 +1163,8 @@ export interface CashFlow {
   income_cents: number;
   expense_cents: number;
   savings_cents: number;
+  /** The contributions are only the selected people's own money. */
+  own_contributions?: boolean;
   nodes: CashFlowNode[];
   per_hundred: string | null;
 }
@@ -1168,6 +1191,11 @@ export interface MonthlyRecap {
   budget: { planned_cents: number; spent_cents: number; over: [string, number][] } | null;
   highlights: string[];
   has_history: boolean;
+  joint_splits?: JointSplit[];
+  /** Incomes of the whole household that month, and who earns them. */
+  income_sources?: IncomeSource[];
+  /** Accounts in one name that receive someone else's income. */
+  maybe_joint?: { account_id: number; holder_id: number; others: number[] }[];
   first_month: string | null;
   current_month: string;
 }
@@ -1220,6 +1248,8 @@ export interface OperationsOverview {
   /** Expenses marked exceptional within `expense_cents` (positive), and how many. */
   exceptional_cents: number;
   exceptional_count: number;
+  /** How the joint accounts are counted for the selected people (last month shown). */
+  joint_splits?: JointSplit[];
 }
 
 /** A recent expense that looks exceptional (to mark, or to dismiss). */
@@ -2792,6 +2822,9 @@ export const api = {
     invoke<number>("save_category_rule", { rule, index, reclassify }),
   financeIndicators: (scope: Scope | null = null) => invoke<Indicators>("finance_indicators", { scope }),
   monthlyRecap: (scope: Scope | null = null, month: string | null = null) => invoke<MonthlyRecap>("monthly_recap", { scope, month }),
+  /** Says who earns the incomes with this label on this account (null: back to automatic). */
+  setIncomeEarner: (accountId: number, label: string, personId: number | null) =>
+    invoke<void>("set_income_earner", { accountId, label, personId }),
   /** Where the money went over a month (or its calendar year with `year`): sankey of Bilan du mois. */
   cashFlow: (scope: Scope | null, month: string, year: boolean) => invoke<CashFlow>("cash_flow", { scope, month, year }),
   /** Spending of the current month, day by day, next to last month's. */

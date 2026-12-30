@@ -5,6 +5,8 @@
 use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use tauri::State;
+use thunes_core::earners;
+use thunes_core::ledger;
 use thunes_core::people::Scope;
 use thunes_core::recap::{self, Recap, Worth};
 use thunes_core::{Error, Result, Store};
@@ -15,6 +17,10 @@ use crate::AppState;
 pub struct RecapView {
     #[serde(flatten)]
     pub recap: Recap,
+    /// Each income of the household that month and who earns it.
+    pub income_sources: Vec<earners::Source>,
+    /// Accounts in one name that receive someone else's income.
+    pub maybe_joint: Vec<earners::MaybeJoint>,
     /// First month with data (transactions or valuations), « 2025-03 ».
     pub first_month: Option<String>,
     /// Current month, « 2026-12 »: we don't go beyond it.
@@ -47,7 +53,7 @@ pub(crate) fn recap_for(
     let to = recap::last_day(month).min(today);
     let rows = s.all_operation_rows()?;
     let profile = s.finance_profile()?;
-    let weights = s.owner_shares(scope)?;
+    let (weights, attribution) = s.flows(scope)?;
     let ind = crate::finance::indicators_for(s, scope, today)?;
     let key = recap::month_key(from);
     // Savings measured from net worth: only if every investment has
@@ -74,8 +80,11 @@ pub(crate) fn recap_for(
         worth_end: worth_at(s, scope, to)?,
         measured_savings_cents: measured,
         planned: &planned,
-        attribution: Some(&s.attribution(scope)?),
+        attribution: Some(&attribution),
     });
+    let pieces = ledger::categorize_pieces(&rows, &profile.category_rules);
+    let income_sources = earners::sources(&rows, &pieces, &attribution, from, to);
+    let maybe_joint = earners::maybe_joint(&rows, &pieces, &attribution, from, to);
     let first_op = rows
         .iter()
         .filter(|r| weights.get(&r.account_id).is_some_and(|w| *w > 0.0))
@@ -93,6 +102,8 @@ pub(crate) fn recap_for(
     };
     Ok(RecapView {
         recap: r,
+        income_sources,
+        maybe_joint,
         first_month: first.map(recap::month_key),
         current_month: recap::month_key(today),
     })
@@ -119,6 +130,18 @@ pub fn monthly_recap(
     state.with_reader(|s| recap_for(s, &scope, month, today))
 }
 
+/// Says who earns the incomes carrying this label on this account (`None`: back
+/// to what Thunes finds by itself), for every month.
+#[tauri::command(async)]
+pub fn set_income_earner(
+    state: State<'_, AppState>,
+    account_id: i64,
+    label: String,
+    person_id: Option<i64>,
+) -> Result<()> {
+    state.with_store(|s| s.set_income_earner(account_id, &label, person_id))
+}
+
 /// Where the money went (sankey of Budget › Bilan du mois), over the month
 /// (« 2026-11 ») or, with `year`, over that month's calendar year, up to today.
 #[tauri::command(async)]
@@ -142,18 +165,18 @@ pub fn cash_flow(
     state.with_reader(|s| {
         let rows = s.operation_rows_shared()?;
         let profile = s.finance_profile()?;
-        let weights = s.owner_shares(&scope)?;
+        let (weights, attribution) = s.flows(&scope)?;
+        let owned = s.owner_shares(&scope)?;
         // Mortgage principal repaid over the period, scope share: savings, not spending.
         let before = from.pred_opt().unwrap_or(from);
         let principal: f64 = s
             .list_properties()?
             .iter()
             .map(|p| {
-                let w = weights.get(&p.account_id).copied().unwrap_or(0.0);
+                let w = owned.get(&p.account_id).copied().unwrap_or(0.0);
                 (p.loan_remaining_cents(before) - p.loan_remaining_cents(to)).max(0) as f64 * w
             })
             .sum();
-        let attribution = s.attribution(&scope)?;
         Ok(thunes_core::cash_flow::cash_flow_with(
             &rows,
             &profile.category_rules,
@@ -179,11 +202,12 @@ pub fn spending_pace(
     state.with_reader(|s| {
         let rows = s.operation_rows_shared()?;
         let profile = s.finance_profile()?;
-        let weights = s.owner_shares(&scope)?;
+        let (weights, attribution) = s.flows(&scope)?;
         Ok(thunes_core::pace::pace(
             &rows,
             &profile.category_rules,
             &weights,
+            Some(&attribution),
             today,
             &budgeted,
         ))
