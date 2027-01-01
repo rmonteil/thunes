@@ -130,7 +130,7 @@
     don_manuel: "Ce don utilise l'abattement.",
   };
   let simResult = $state<GiftPlan | null>(null);
-  /** The law does not say whether the allowance comes before the 6 % of 2027: show both. */
+  /** The 6 % of 2027 ignores the allowance in the law and in the official example; BOFiP has not confirmed: show both. */
   const unsure = (s: GiftSimulation) => s.duties_low_cents !== s.duties_cents;
   const dutiesText = (s: GiftSimulation) =>
     unsure(s) ? `entre ${money0(s.duties_low_cents)} et ${money0(s.duties_cents)}` : money0(s.duties_cents);
@@ -505,7 +505,7 @@
 <svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { editing = null; gift = null; deed = null; } }} />
 
 {#snippet unsureNote()}
-  <p class="field-warn">Don d'argent de 2027 : la loi ne dit pas si l'abattement passe avant le taux de 6 %. Le montant bas le suppose, le montant haut non. Fais confirmer par le notaire ou les impôts. <Help entry={GIFT_HELP.family_cash} /></p>
+  <p class="field-warn">À confirmer. Don d'argent de 2027 : au-delà de l'enveloppe, la loi taxe à 6 % sans citer l'abattement (montant haut, comme l'exemple officiel). Le montant bas suppose qu'il passe avant. <Help entry={GIFT_HELP.family_cash} /></p>
 {/snippet}
 
 {#if error}<p class="error">{error}</p>{/if}
@@ -690,7 +690,7 @@
     {/each}
     <p class="muted small">« Jusqu'à » additionne l'abattement et le don d'argent. Pour donner un bien (maison, titres), seul l'abattement compte.</p>
     {#if unsureCash}
-      <p class="field-warn">En argent, seule l'enveloppe « don d'argent » est sûre en 2027 : au-delà, la loi prévoit 6 % sans dire si l'abattement passe avant. Fais confirmer avant de donner plus. <Help entry={GIFT_HELP.family_cash} /></p>
+      <p class="field-warn">En argent, seule l'enveloppe « don d'argent » est sûre en 2027 : au-delà, la loi taxe à 6 % sans citer l'abattement. À confirmer auprès des impôts ou d'un notaire. <Help entry={GIFT_HELP.family_cash} /></p>
     {/if}
   {:else}
     <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.

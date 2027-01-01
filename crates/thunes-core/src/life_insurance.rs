@@ -452,6 +452,19 @@ pub struct HeirDuty {
     pub allowance_cents: Cents,
     pub exempt: bool,
     pub duties_cents: Cents,
+    /// Duties under the other reading of art. 784 of the CGI, when a past gift is
+    /// involved and the point is not settled (equal to `duties_cents` otherwise):
+    /// - a gift covered by its own allowance (€31,865 for a grandchild, art. 790 B)
+    ///   would leave the inheritance allowance untouched (€1,594 of art. 788 IV, or
+    ///   the represented parent's): art. 784 does not list art. 788;
+    /// - gifts to a represented parent would not reduce the allowance their
+    ///   representatives share (they are not gifts to them);
+    /// - nephews and nieces alone in place of the only brother or sister: the brother
+    ///   and sister scale by representation, or 55 % in their own right.
+    ///
+    /// `duties_cents` keeps the prudent reading; the interface shows both.
+    #[serde(default)]
+    pub duties_low_cents: Cents,
 }
 
 /// A person's estate outside life insurance, if they died on the date.
@@ -869,6 +882,23 @@ pub fn succession_duties(
             fractions.push((b.beneficiary_id, 0.0));
         }
     }
+    // Branches of brothers and sisters among the heirs (alive, or represented). With a
+    // single one, nephews and nieces gain nothing from representation in the division;
+    // whether they then keep the brother-and-sister scale could not be re-read on
+    // BOFiP (BOI-ENR-DMTG-10-50-80) on 01/01/2027: both are worked out, the higher kept.
+    let sibling_branches: std::collections::BTreeSet<i64> = fractions
+        .iter()
+        .filter_map(|(id, _)| {
+            let head = estate
+                .devolution
+                .as_ref()
+                .and_then(|d| d.heirs.iter().find(|h| h.person_id == *id))
+                .and_then(|h| h.represents)
+                .map_or(*id, |(h, _)| h);
+            let q = persons.iter().find(|q| q.id == head)?;
+            (kinship_between(deceased, q) == Kinship::Sibling).then_some(head)
+        })
+        .collect();
     let heirs: Vec<HeirDuty> = fractions
         .iter()
         .filter_map(|(id, f)| {
@@ -900,9 +930,11 @@ pub fn succession_duties(
                 .filter(|d| d.donor_id == deceased.id && d.donee_id == *id)
                 .collect();
             let recalled = recall(&pair, persons, date, CashRoom::default()).taxable;
-            // the represented person's gifts used up part of the allowance they share
-            // (BOI-ENR-DMTG-10-50-50 § 110), but do not push the representatives up the
-            // scale: they are not gifts to them (Cass. com., 8 July 2026, n° 25-13.219)
+            // Prudent reading: the represented person's gifts used up part of the
+            // allowance they share, but do not push the representatives up the scale
+            // (they are not gifts to them: Cass. com., 8 July 2026, n° 25-13.219, read in
+            // commentaries only). Neither point could be re-read on BOFiP or Légifrance
+            // on 01/01/2027: `duties_low_cents` gives the other reading.
             let branch_left = |head: i64| -> Cents {
                 let gifts: Vec<&Donation> = donations
                     .iter()
@@ -917,17 +949,43 @@ pub fn succession_duties(
                 (Some((h, n)), _) => branch_left(h) / Cents::from(n.max(1)),
             };
             let full_allowance = heir_allowance(base, p.disabled);
-            let (allowance, before) = after_gifts(
-                effective_kinship(kinship_between(deceased, p), union),
-                p.disabled,
-                recalled,
-                full_allowance,
-            );
-            let duties = if exempt {
-                0
-            } else {
+            let own = effective_kinship(kinship_between(deceased, p), union);
+            let (allowance, before) = after_gifts(own, p.disabled, recalled, full_allowance);
+            let due = |allowance: Cents| {
                 kinship.duties_cents(before + (share - allowance).max(0))
                     - kinship.duties_cents(before)
+            };
+            // in their own right: 55 % after their own allowance (art. 777 and 779 V)
+            let own_right = (represents.is_some()
+                && kinship == Kinship::Sibling
+                && own == Kinship::NephewNiece
+                && sibling_branches.len() == 1)
+                .then(|| {
+                    let full = heir_allowance(succession_allowance(own), p.disabled);
+                    let (left, before) = after_gifts(own, p.disabled, recalled, full);
+                    let duties = own.duties_cents(before + (share - left).max(0)) - own.duties_cents(before);
+                    (left, duties)
+                });
+            let by_representation = if exempt { 0 } else { due(allowance) };
+            let (allowance, duties) = match own_right {
+                Some((left, d)) if d > by_representation => (left, d),
+                _ => (allowance, by_representation),
+            };
+            // the other reading of art. 784 (see `HeirDuty::duties_low_cents`)
+            let duties_low = if exempt {
+                0
+            } else {
+                let base = match (represents, rights.map_or(0.0, |r| r.represents_share)) {
+                    (None, _) => base,
+                    (Some(_), f) if f > 0.0 => (succession_allowance(kinship) as f64 * f).round() as Cents,
+                    (Some((_, n)), _) => succession_allowance(kinship) / Cents::from(n.max(1)),
+                };
+                let full = heir_allowance(base, p.disabled);
+                // art. 790 B and 790 D allowances are not the one of the inheritance
+                let apart = matches!(own, Kinship::Grandchild | Kinship::GreatGrandchild);
+                due(if apart { full } else { after_gifts(own, p.disabled, recalled, full).0 })
+                    .min(duties)
+                    .min(own_right.map_or(duties, |(_, d)| d))
             };
             // rights scaled by the civil recall (same nature, other amount)
             let legal = estate
@@ -953,6 +1011,7 @@ pub fn succession_duties(
                 allowance_cents: if exempt { 0 } else { allowance },
                 exempt,
                 duties_cents: duties,
+                duties_low_cents: duties_low,
             })
         })
         .collect();
@@ -2689,6 +2748,9 @@ mod tests {
             person(9, Relation::NephewNiece, "1990-01-01"),
             person(10, Relation::NephewNiece, "1992-01-01"),
             person(20, Relation::Cousin, "1980-01-01"),
+            // a living sister: two branches (a single one is an unsettled case, see
+            // `reference_cases_recomputed_by_hand`)
+            person(6, Relation::Sibling, "1964-01-01"),
         ];
         p[1].death_date = Some(d("2020-01-01"));
         p[2].parent_id = Some(7);
@@ -2704,9 +2766,10 @@ mod tests {
         };
         let s = succession_duties(&p[0], &estate, &p, &[], None, date);
         let n = s.heirs.iter().find(|h| h.person_id == 9).unwrap();
-        // 100 000 € each, half of the sibling's 15 932 € allowance, sibling scale
+        // 50 000 € each, half of the sibling's 15 932 € allowance, sibling scale
         assert_eq!(n.allowance_cents, 7_966_00);
-        assert_eq!(n.duties_cents, Kinship::Sibling.duties_cents(100_000_00 - 7_966_00));
+        assert_eq!(n.duties_cents, Kinship::Sibling.duties_cents(50_000_00 - 7_966_00));
+        assert_eq!(n.duties_low_cents, n.duties_cents);
         // a cousin who would inherit is taxed at 55 % after 1 594 €
         let estate = Estate {
             value_cents: 10_000_00,
@@ -2943,10 +3006,16 @@ mod tests {
         };
         // no gift: 50,000 − 1,594 = 48,406
         assert_eq!(run(&[]).duties_cents, 7_875_55);
-        // €31,865 given in 2020 without duties: the brackets start from zero; the gift's
-        // allowance is counted (art. 784), so nothing is left of the €1,594
+        // €31,865 given in 2020 without duties: the brackets start from zero. Prudent
+        // reading: the gift's allowance is counted (art. 784), nothing is left of the
+        // €1,594 → 403.60 + 403.70 + 573.45 + 34,068 × 20 % = 8,194.35. Other reading
+        // (art. 784 does not list art. 788; service-public F35794 does not make the
+        // €1,594 depend on past gifts): 48,406 taxable → 7,875.55. Shown as a range.
         let h = run(&[given(3, "2020-01-01", 31_865_00, Kinship::Grandchild)]);
         assert_eq!((h.allowance_cents, h.duties_cents), (0, 8_194_35));
+        assert_eq!(h.duties_low_cents, 7_875_55);
+        // no past gift, or a child (same allowance in both cases): nothing unsure
+        assert_eq!(run(&[]).duties_low_cents, 7_875_55);
         // €41,865: €10,000 already taxed, the next brackets follow
         let h = run(&[given(3, "2020-01-01", 41_865_00, Kinship::Grandchild)]);
         assert_eq!(
@@ -3030,6 +3099,9 @@ mod tests {
         let h = heir(&s, 8);
         assert_eq!((h.share_cents, h.allowance_cents), (150_000_00, 20_000_00));
         assert_eq!(h.duties_cents, Kinship::DirectLine.duties_cents(130_000_00));
+        // 130,000 taxable: 1,380.75 + 114,068 × 20 % = 24,194.35; if the parent's gifts
+        // are not held against them at all: 100,000 taxable → 18,194.35
+        assert_eq!((h.duties_cents, h.duties_low_cents), (24_194_35, 18_194_35));
     }
 
     #[test]
@@ -3101,5 +3173,74 @@ mod tests {
             .remove(0);
         // 280,000 − 30,500 is below 100,000 + 159,325
         assert_eq!(e.duties_cents, 0);
+    }
+
+    /// Reference cases recomputed by hand from the official scales (service-public
+    /// F35794 and F22414, re-read on 01/01/2027; art. 777, 779, 990 I, 757 B of the CGI).
+    #[test]
+    fn reference_cases_recomputed_by_hand() {
+        let day = d("2027-01-02");
+        let duties = |p: &[Person], value: Cents| {
+            let s = succession_duties(&p[0], &estate_of(p, value, None), p, &[], None, day);
+            s.heirs.iter().map(|h| (h.person_id, h.duties_cents)).collect::<Vec<_>>()
+        };
+        // two children, €800,000 net: 400,000 − 100,000 = 300,000 each
+        // → 403.60 + 403.70 + 573.45 + 284,068 × 20 % = 58,194.35
+        let p = [
+            person(1, Relation::Me, "1950-01-01"),
+            person(3, Relation::Child, "1980-01-01"),
+            person(4, Relation::Child, "1982-01-01"),
+        ];
+        assert_eq!(duties(&p, 800_000_00), [(3, 58_194_35), (4, 58_194_35)]);
+        // a brother alone, €100,000: 100,000 − 15,932 = 84,068
+        // → 24,430 × 35 % + 59,638 × 45 % = 8,550.50 + 26,837.10 = 35,387.60
+        let p = [person(1, Relation::Me, "1950-01-01"), person(6, Relation::Sibling, "1952-01-01")];
+        assert_eq!(duties(&p, 100_000_00), [(6, 35_387_60)]);
+        // a brother and the two children of a sister who died first, €200,000: the
+        // nephews take her half, share her allowance (7,966 each) and her scale
+        // → 50,000 − 7,966 = 42,034 → 8,550.50 + 17,604 × 45 % = 16,472.30 each
+        let mut p = vec![
+            person(1, Relation::Me, "1950-01-01"),
+            person(6, Relation::Sibling, "1952-01-01"),
+            person(7, Relation::Sibling, "1954-01-01"),
+            person(30, Relation::NephewNiece, "1985-01-01"),
+            person(31, Relation::NephewNiece, "1987-01-01"),
+        ];
+        p[2].death_date = Some(d("2020-01-01"));
+        p[3].parent_id = Some(7);
+        p[4].parent_id = Some(7);
+        assert_eq!(duties(&p, 200_000_00), [(6, 35_387_60), (30, 16_472_30), (31, 16_472_30)]);
+        // the brother died too, without children: one branch only. By representation:
+        // 100,000 − 7,966 = 92,034 → 8,550.50 + 67,604 × 45 % = 38,972.30; in their own
+        // right: (100,000 − 7,967) × 55 % = 50,618.15. Unsettled: the higher, and a range.
+        p[1].death_date = Some(d("2019-01-01"));
+        let s = succession_duties(&p[0], &estate_of(&p, 200_000_00, None), &p, &[], None, day);
+        let h = heir(&s, 30);
+        assert_eq!((h.duties_cents, h.duties_low_cents, h.allowance_cents), (50_618_15, 38_972_30, 7_967_00));
+
+        // art. 990 I, premiums before 70: €1,000,000 to one child
+        // → 847,500 taxable: 700,000 × 20 % + 147,500 × 31.25 % = 186,093.75
+        let fam = family();
+        let c = contract(vec![ben(1, 3, Kinship::DirectLine, FULL, Right::FullOwnership)]);
+        let e = estimate(&[input(&c, 1_000_000_00, &[])], &fam, &[], day, &[], &Context::default()).remove(0);
+        assert_eq!(e.duties_cents, 186_093_75);
+        // art. 757 B, €100,000 paid after 70, a child and a nephew by halves, no other
+        // estate: 30,500 shared (15,250 each); the child stays under 100,000; the
+        // nephew: 50,000 − 15,250 − 7,967 = 26,783 × 55 % = 14,730.65
+        let mut old = family();
+        old[0].birth_date = Some(d("1945-06-01"));
+        old.push(person(30, Relation::NephewNiece, "1985-01-01"));
+        let after_70 = |with: Beneficiary| {
+            let mut c = contract(vec![with, ben(1, 30, Kinship::NephewNiece, 5_000, Right::FullOwnership)]);
+            c.premiums_before_70_cents = Some(0);
+            c.premiums_after_70_cents = Some(100_000_00);
+            estimate(&[input(&c, 130_000_00, &[])], &old, &[], day, &[], &Context::default())
+                .remove(0)
+                .duties_cents
+        };
+        assert_eq!(after_70(ben(1, 3, Kinship::DirectLine, 5_000, Right::FullOwnership)), 14_730_65);
+        // with the exempt spouse instead of the child, the nephew has the whole 30,500:
+        // 50,000 − 30,500 − 7,967 = 11,533 × 55 % = 6,343.15
+        assert_eq!(after_70(ben(1, 2, Kinship::Spouse, 5_000, Right::FullOwnership)), 6_343_15);
     }
 }

@@ -2095,6 +2095,8 @@ export interface HeirDuty {
   allowance_cents: number;
   exempt: boolean;
   duties_cents: number;
+  /** Duties under the other reading of the recall of past gifts (same as duties_cents when settled). */
+  duties_low_cents: number;
 }
 export interface SuccessionEstimate {
   deceased_id: number;
