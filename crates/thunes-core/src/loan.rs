@@ -1157,4 +1157,52 @@ mod tests {
             0
         );
     }
+
+    /// Counter-check of 2027-01-01, recomputed outside the engine:
+    /// m = C × i / (1 − (1 + i)^−n) with i = 3.7 % / 12.
+    #[test]
+    fn reference_loan_200k_at_3_7_over_20_years() {
+        let plain = Loan::simple(200_000_00, 3.7, 240, d("2027-01-15"));
+        let rows = plain.schedule();
+        assert_eq!(rows[0].payment_cents, 1_180_58);
+        assert_eq!((rows[0].interest_cents, rows[0].principal_cents), (616_67, 563_91));
+        assert_eq!(plain.total_interest_cents(), 83_338_81);
+        // Insurance at 0.30 % of the borrowed principal: €50 a month, €12,000 in
+        // all; actuarial APR of 240 payments of €1,230.58: 4.2568 %.
+        let mut insured = plain.clone();
+        insured.insurance = Some(Insurance {
+            rate_pct: 0.30,
+            ..Default::default()
+        });
+        let rows = insured.schedule();
+        assert_eq!(rows.iter().map(|r| r.insurance_cents).sum::<Cents>(), 12_000_00);
+        assert!((insured.taeg().unwrap() - 4.2568).abs() < 1e-3);
+        // Partial deferral of 24 months: €616.67 of interest a month, then
+        // €1,269.61 over the 216 months left.
+        let mut partial = plain.clone();
+        partial.deferral = Deferral::Partial;
+        partial.deferral_months = 24;
+        let rows = partial.schedule();
+        assert_eq!((rows[23].payment_cents, rows[23].remaining_cents), (616_67, 200_000_00));
+        assert_eq!(rows[24].payment_cents, 1_269_61);
+        // Total deferral: interest joins the principal once a year (art. 1343-2 of
+        // the Code civil): 200,000 × 1.037² = 215,073.80, then €1,365.30 a month.
+        let mut total = plain.clone();
+        total.deferral = Deferral::Total;
+        total.deferral_months = 24;
+        let rows = total.schedule();
+        assert_eq!(rows[11].remaining_cents, 207_400_04); // 12 × 616.67, rounded each month
+        assert!((rows[23].remaining_cents - 215_073_80).abs() <= 12);
+        assert_eq!(rows[23].payment_cents, 0);
+        assert!((rows[24].payment_cents - 1_365_30).abs() <= 1);
+        // Penalty cap: 6 months of interest on the amount repaid (30,000 × 3.7 % / 2
+        // = 555), or 3 % of the outstanding principal if lower.
+        let sim = simulate_prepayment(&plain, d("2028-01-16"), 30_000_00, true);
+        assert_eq!(sim.penalty_cents, 555_00);
+        let almost_over = Loan::simple(200_000_00, 3.7, 240, d("2007-03-15"));
+        let left = almost_over.remaining_cents(d("2027-01-16"));
+        let sim = simulate_prepayment(&almost_over, d("2027-01-16"), left, true);
+        assert_eq!(sim.penalty_cents, (left as f64 * 0.037 / 2.0).round() as Cents);
+        assert!(sim.penalty_cents < (left as f64 * 0.03) as Cents);
+    }
 }

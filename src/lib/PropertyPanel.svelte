@@ -130,10 +130,16 @@
   const ownGains = $derived(
     (report?.owner_gains ?? []).filter((g) => people.list.find((p) => p.id === g.person_id)?.in_household),
   );
+  /** Usufruct still running with a usufructuary in the household: their own capital gain is not computed. */
+  const ownUsufruct = $derived(
+    !!dm && !dm.ended_on && dm.usufruct_rate > 0 &&
+      dm.usufructuaries.some((u) => !u.death_date && people.list.find((p) => p.id === u.person_id)?.in_household),
+  );
   const personName = (id: number) => people.list.find((p) => p.id === id)?.name ?? "?";
   /** Summaries of the collapsed sections. */
   const gainSummary = $derived.by(() => {
     if (!report) return "";
+    if (ownUsufruct && !ownGains.length) return "non calculée pour un usufruit";
     const gains = ownGains.length ? ownGains.map((g) => g.gain) : [report.gain];
     if (gains.every((g) => g.exempt)) return "exonérée";
     const net = gains.reduce((s, g) => s + g.net_gain_cents, 0);
@@ -265,6 +271,7 @@
           <p class="muted small">
             Bien démembré : le prix de vente se répartit selon le barème fiscal à l'âge actuel de l'usufruitier, et
             chacun calcule sa plus-value sur sa part (prix d'acquisition ventilé au même barème, au jour de l'acte).
+            {#if ownUsufruct}La plus-value de l'usufruitier n'est pas calculée ici.{/if}
           </p>
           {#each ownGains as og (og.person_id)}
             <div class="owner-gain">
@@ -273,6 +280,11 @@
               {@render gainRows(og.gain)}
             </div>
           {/each}
+        {:else if ownUsufruct}
+          <p class="muted small">
+            Tu n'as que l'usufruit de ce bien : Thunes ne calcule pas ta plus-value. À la vente, le notaire partage le prix
+            entre usufruit et nue-propriété, et chacun est imposé sur sa part. <SourceLink id="property_capital_gains" />
+          </p>
         {:else}
           {@render gainRows(report.gain)}
         {/if}
