@@ -6,7 +6,6 @@ use serde::Serialize;
 
 use crate::finance::profile::AccountMeta;
 use crate::model::AccountKind;
-use crate::projection::pel_rate;
 use crate::securities::perf::livret_a_rate;
 
 /// LEP rates with their effective date, since 1996. Source: Banque de France,
@@ -46,6 +45,42 @@ pub const LEP_RATES: &[((i32, u32), f64)] = &[
     ((2025, 8), 0.0270),
     ((2026, 2), 0.0250),
 ];
+
+/// PEL rates by opening month, excluding the State premium (the bank does not pay
+/// it each year). Source: service-public.gouv.fr F16140, read on 01/01/2027. The
+/// page gives nothing before July 1999: the rate must then be entered.
+pub const PEL_RATES: &[((i32, u32), f64)] = &[
+    ((1999, 7), 0.0261),
+    ((2000, 6), 0.0327),
+    ((2003, 8), 0.0250),
+    ((2015, 2), 0.0200),
+    ((2016, 2), 0.0150),
+    ((2016, 8), 0.0100),
+    ((2023, 1), 0.0200),
+    ((2024, 1), 0.0225),
+    ((2025, 1), 0.0175),
+    ((2026, 1), 0.0200),
+    ((2027, 1), 0.0250),
+];
+
+/// PEL opened before July 1999: no official rate at hand, the oldest known one is
+/// shown as assumed until the user enters theirs.
+const PEL_RATE_BEFORE_1999: f64 = 0.0261;
+
+fn pel_rates() -> std::borrow::Cow<'static, [((i32, u32), f64)]> {
+    crate::rules::feed::extend_rates(PEL_RATES, crate::rules::feed::Regulated::Pel)
+}
+
+/// Gross rate of a PEL, fixed at opening for its whole life (`None` before July 1999).
+pub fn pel_rate(opened_on: NaiveDate) -> Option<f64> {
+    let month = (opened_on.year(), opened_on.month());
+    (month >= PEL_RATES[0].0).then(|| table(&pel_rates(), opened_on, PEL_RATE_BEFORE_1999))
+}
+
+/// Rate of the PELs opened at the latest known date.
+pub fn latest_pel_rate() -> f64 {
+    pel_rates().last().map_or(0.0, |(_, r)| *r)
+}
 
 /// Default rate of a bank savings account whose rate is unknown.
 pub const DEFAULT_OTHER_RATE: f64 = 0.01;
@@ -111,8 +146,11 @@ pub fn livret_rate(
                 // A PEL opened since March 2011 becomes an ordinary savings account at
                 // 15 years, paid at the bank's rate (assumed here).
                 Some(o) if pel_expired(o, d) => (DEFAULT_OTHER_RATE, RateSource::Assumed),
-                Some(o) => (pel_rate(o), RateSource::AtOpening),
-                None => (0.02, RateSource::Assumed),
+                Some(o) => match pel_rate(o) {
+                    Some(r) => (r, RateSource::AtOpening),
+                    None => (PEL_RATE_BEFORE_1999, RateSource::Assumed),
+                },
+                None => (latest_pel_rate(), RateSource::Assumed),
             }
         }
         _ => match custom {
@@ -137,11 +175,15 @@ pub fn tax_rate(kind: AccountKind, opened_on: Option<NaiveDate>, d: NaiveDate) -
         // PEL over 15 years old turned ordinary savings account: interest is taxed.
         AccountKind::Pel if opened_on.is_some_and(|o| pel_expired(o, d)) => super::PFU_LIVRET,
         AccountKind::Pel | AccountKind::Cel => {
-            // Before 2018: exempt from income tax (first 12 years of the PEL), social levies only.
-            if opened_on.is_some_and(|o| o < NaiveDate::from_ymd_opt(2018, 1, 1).expect("date")) {
-                0.172
-            } else {
-                super::PFU_PEL
+            let before_2018 = |o: &NaiveDate| o.year() < 2018;
+            match opened_on.filter(before_2018) {
+                // The income-tax exemption of a PEL stops with its 12th year: from
+                // the 13th, 12.8 % is added to the social levies (F16140).
+                Some(o) if kind == AccountKind::Pel && d >= o + chrono::Months::new(144) => {
+                    super::PFU_PEL
+                }
+                Some(_) => super::SOCIAL_LEVIES_172,
+                None => super::PFU_PEL,
             }
         }
         _ => super::PFU_LIVRET,

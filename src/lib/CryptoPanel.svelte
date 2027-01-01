@@ -837,7 +837,7 @@
         <h3>{year && !year.old_regime ? "3" : "1"}. Comptes ouverts à l'étranger (3916-bis)</h3>
         <p class="muted small">
           Chaque compte sur une plateforme établie hors de France se déclare chaque année, même vide ou sans opération. Oubli :
-          750 € d'amende par compte (1 500 € si sa valeur a dépassé 50 000 € dans l'année), et l'administration peut contrôler
+          750 € d'amende par compte (1 500 € si l'ensemble a dépassé 50 000 € dans l'année), et l'administration peut contrôler
           plus longtemps en arrière (délai de reprise allongé). Sur impots.gouv.fr : Annexes › cocher « 3916-3916 bis ». Tes portefeuilles personnels
           (Ledger, Metamask…) ne se déclarent pas.
         </p>
@@ -864,7 +864,7 @@
           <p class="muted small">
             Binance : depuis le 1er juillet 2026, Binance France SAS n'est plus autorisée en France (fin du statut PSAN au 30 juin,
             sans agrément MiCA) et tes cryptos peuvent être conservées par une entité étrangère. Vérifie l'entité dans tes conditions d'utilisation ; dans le doute, déclare le
-            compte : c'est gratuit, l'oubli coûte 750 €.
+            compte : c'est gratuit, l'oubli coûte 750 €, ou 1 500 € si tes comptes crypto à l'étranger ont dépassé 50 000 € dans l'année.
           </p>
         {/if}
         {#if editInfo}
