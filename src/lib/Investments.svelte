@@ -60,7 +60,7 @@
     });
     const series: unknown[] = [
       {
-        name: "Versé", type: "line", step: "end", symbol: "none",
+        name: "Départ et versements", type: "line", step: "end", symbol: "none",
         lineStyle: { width: 0 }, itemStyle: { color: cssVar("var(--surface-3)") },
         areaStyle: { color: cssVar("var(--text-muted)"), opacity: 0.12 },
         data: pts.map((p) => [p.date, p.invested_cents / 100]),
@@ -99,14 +99,14 @@
     <div class="card">
       <h3>Crédits en cours</h3>
       <table use:cardsPhone>
-        <thead><tr><th>Bien</th><th class="right">Mensualité</th><th class="right">Restant dû</th><th class="right">Fin</th></tr></thead>
+        <thead><tr><th>Crédit</th><th class="right">Mensualité</th><th class="right">Restant dû</th><th class="right">Fin</th></tr></thead>
         <tbody>
           {#each ind.debt.loans as l}
             <tr onclick={() => onOpen?.(l.account_id)}>
-              <td>{l.name}<div class="muted small">{l.rate_pct.toLocaleString("fr-FR")} %</div></td>
+              <td>{l.name}{#if l.rate_pct !== null}<div class="muted small">{l.rate_pct.toLocaleString("fr-FR")} %</div>{/if}</td>
               <td class="right num">{money0(l.monthly_cents)}{#if l.interest_cents + l.insurance_cents}<div class="muted small" title="Intérêts et assurance : la part de l'échéance qui ne rembourse pas le capital">dont {money0(l.interest_cents + l.insurance_cents)} de coûts</div>{/if}</td>
               <td class="right num">{money0(l.remaining_cents)}</td>
-              <td class="right">{date(l.end_date)}</td>
+              <td class="right">{l.end_date ? date(l.end_date) : "—"}</td>
             </tr>
           {/each}
         </tbody>
@@ -120,7 +120,10 @@
       <h3>Capacité d'emprunt <Help topic="glossary.endettement" /></h3>
       <p><b class="num">{money0(ind.debt.borrowing_capacity_25y_cents)}</b> sur 25 ans, soit {money0(ind.debt.extra_capacity_monthly_cents ?? 0)} par mois de marge à {pct(ind.debt.assumed_rate, 1)},
         assurance comprise, en restant sous 35 % d'endettement (aujourd'hui {pct(ind.debt.ratio, 1)}).</p>
-      <p class="muted small">Hors apport et frais de notaire. Les banques regardent aussi ton reste à vivre et ton épargne.</p>
+      {#each ind.debt.deferred ?? [] as d}
+        <p class="field-warn small">{d.name} est en différé : {money0(d.monthly_cents)} par mois s'ajouteront à partir du {date(d.from)}. Déjà compté dans cette marge.</p>
+      {/each}
+      <p class="muted small">Taux moyens du marché en {year(`${ind.debt.assumed_rate_as_of}-01`)}. Hors apport et frais de notaire. Les banques regardent aussi ton reste à vivre et ton épargne.</p>
     </div>
   {/if}
 {:else if part === "etablissements"}
@@ -146,20 +149,20 @@
           <h3>Comparé à… <Help topic="glossary.comparaison" /></h3>
           <span class="muted small">Rendement global {pct(r.irr)}/an</span>
         </div>
-        <p class="small">Depuis {year(cmp.since)}, tes {money0(cmp.invested_cents)} versés valent {money0(cmp.value_cents)}. Les mêmes versements, ailleurs :</p>
+        <p class="small">Depuis {year(cmp.since)}, tes {money0(cmp.invested_cents)} (valeur de départ et versements depuis) valent {money0(cmp.value_cents)}. Les mêmes sommes, ailleurs :</p>
         {#if curveOption}<Chart option={curveOption} height="220px" />{/if}
         <ul class="bench">
           <li class="mine"><span class="dot" style:background={SERIES_COLOR.mine}></span><span>Tes placements</span><span class="num muted">{money0(cmp.value_cents)}</span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
           {#each cmp.benchmarks as b (b.code)}
             <li title="Mêmes versements, aux mêmes dates"><span class="dot" class:dashed={b.code === "inflation"} style:background={SERIES_COLOR[b.code]}></span><span>{b.label}</span><span class="num muted">{money0(b.value_cents)}</span><span class="num" class:down={b.value_cents < cmp.invested_cents}>{signed(b.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(b.irr)}/an</span></li>
           {/each}
-          <li class="paid"><span class="dot" style:background="var(--text-muted)" style:opacity="0.35"></span><span>Versé</span><span class="num muted">{money0(cmp.invested_cents)}</span><span></span><span></span></li>
+          <li class="paid"><span class="dot" style:background="var(--text-muted)" style:opacity="0.35"></span><span>Départ et versements</span><span class="num muted">{money0(cmp.invested_cents)}</span><span></span><span></span></li>
         </ul>
         {#each r.accounts.filter((a) => a.compare?.after_tax) as a (a.account_id)}
           <p class="small">{r.accounts.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
         {/each}
         <details class="more"><summary>Comment c'est calculé</summary>
-          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement : c'est pourquoi ce gain diffère de la plus-value latente.</p>
+          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement : et la première valeur connue compte comme un versement : c'est pourquoi ce total diffère du « total versé » de tes comptes.</p>
           {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : {cmp.msci_from ? `cours connus seulement depuis ${year(cmp.msci_from)}, après ton premier versement : comparaison impossible sur toute la durée.` : "cours pas encore téléchargés (ils arrivent avec la connexion internet)."}</p>{/if}
           <p class="muted small">Valeurs avant les impôts dus à la sortie (sauf Livret A, déjà net) : un PEA ou une assurance vie gardés longtemps en paient moins qu'un compte-titres.</p>
         </details>

@@ -407,6 +407,19 @@ pub const IR_RATE: f64 = 0.19;
 /// the LFSS 2026 does not apply to real estate).
 pub const PS_RATE: f64 = 0.172;
 
+/// A share sold for this price or less is exempt (art. 150 U, II-6° of the CGI),
+/// each joint owner having their own threshold.
+pub const SMALL_SALE_CENTS: Cents = 15_000_00;
+
+/// Exemptions Thunes can recognise by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Exemption {
+    #[serde(rename = "residence_principale")]
+    MainResidence,
+    #[serde(rename = "petit_prix")]
+    SmallSale,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CapitalGain {
     /// All values below are for the user's share.
@@ -421,6 +434,8 @@ pub struct CapitalGain {
     pub taxable_gain_cents: Cents,
     pub years_held: u32,
     pub exempt: bool,
+    /// Why there is no tax: main residence, or sale price up to €15,000.
+    pub exemption: Option<Exemption>,
     pub ir_allowance_pct: f64,
     pub ps_allowance_pct: f64,
     pub ir_cents: Cents,
@@ -483,7 +498,6 @@ pub fn surtax(gain_euros: f64) -> f64 {
     .max(0.0)
 }
 
-/// Capital gain if the property were sold on `sale_date` at `market_value_cents` (100% of the property).
 /// Tax on a real estate capital gain (in cents) after `years` full years of
 /// ownership: 19% and 17.2% after allowances, plus the surtax.
 /// Also used for directly held SCPI shares.
@@ -496,9 +510,47 @@ pub fn gain_tax_cents(gain_cents: f64, years: u32) -> f64 {
     base_ir * IR_RATE + base_ps * PS_RATE + surtax(base_ir / 100.0) * 100.0
 }
 
+/// Has the property been owned for more than five years (one day is enough)?
+/// That is the condition of the flat 15% for works, unlike the holding-period
+/// allowance, which counts full years.
+fn owned_over_five_years(from: NaiveDate, to: NaiveDate) -> bool {
+    from.checked_add_months(Months::new(60))
+        .is_some_and(|five| to > five)
+}
+
+/// Capital gain if the property were sold on `sale_date` at `market_value_cents`
+/// (100% of the property), the whole tracked share belonging to one seller.
 pub fn capital_gain(p: &Property, market_value_cents: Cents, sale_date: NaiveDate) -> CapitalGain {
     let share = p.share();
     capital_gain_part(p, market_value_cents, sale_date, share, share, share)
+}
+
+/// Same for several full owners (`shares`, 0..1 of the whole property): each one
+/// has their own €15,000 exemption and €50,000 surtax threshold, spouses included.
+pub fn capital_gain_shared(
+    p: &Property,
+    market_value_cents: Cents,
+    sale_date: NaiveDate,
+    shares: &[f64],
+) -> CapitalGain {
+    let total: f64 = shares.iter().sum();
+    let mut all = capital_gain_part(p, market_value_cents, sale_date, total, total, total);
+    if shares.len() < 2 {
+        return all;
+    }
+    let parts: Vec<_> = shares
+        .iter()
+        .map(|&s| capital_gain_part(p, market_value_cents, sale_date, s, s, s))
+        .collect();
+    let sum = |f: fn(&CapitalGain) -> Cents| parts.iter().map(f).sum::<Cents>();
+    all.ir_cents = sum(|g| g.ir_cents);
+    all.ps_cents = sum(|g| g.ps_cents);
+    all.surtax_cents = sum(|g| g.surtax_cents);
+    all.total_tax_cents = all.ir_cents + all.ps_cents + all.surtax_cents;
+    all.net_gain_cents = all.gross_gain_cents - all.total_tax_cents;
+    all.exempt = parts.iter().all(|g| g.exempt);
+    all.exemption = parts[0].exemption.filter(|_| all.exempt);
+    all
 }
 
 /// Capital gain on a share of the property:
@@ -517,10 +569,30 @@ pub fn capital_gain_part(
     price_fraction: f64,
     fees_fraction: f64,
 ) -> CapitalGain {
+    let scale = |f: f64| (market_value_cents as f64 * f).round() as Cents;
+    seller_gain(
+        p,
+        scale(sale_fraction),
+        scale(fees_fraction),
+        sale_date,
+        price_fraction,
+        fees_fraction,
+    )
+}
+
+/// Same from the seller's own sale price; `full_value` is the full-ownership
+/// value of their share, which the €15,000 exemption looks at.
+fn seller_gain(
+    p: &Property,
+    sale: Cents,
+    full_value: Cents,
+    sale_date: NaiveDate,
+    price_fraction: f64,
+    fees_fraction: f64,
+) -> CapitalGain {
     let scale = |c: Cents, f: f64| (c as f64 * f).round() as Cents;
     let years = full_years(p.purchase_date, sale_date);
 
-    let sale = scale(market_value_cents, sale_fraction);
     let cost = scale(p.purchase_price_cents, price_fraction)
         + scale(
             p.notary_fees_cents + p.agency_fees_cents + p.works_cents,
@@ -536,16 +608,24 @@ pub fn capital_gain_part(
     } else {
         real_fees.max(price * 0.075)
     };
-    // Works: actual, or a flat 15% after 5 years of ownership.
+    // Works: actual, or a flat 15% beyond 5 years of ownership, for buildings only.
     let real_works = p.works_cents as f64 * fees_fraction;
-    let works = if years > 5 {
+    let building = p.property_type != PropertyType::Land;
+    let works = if building && owned_over_five_years(p.purchase_date, sale_date) {
         real_works.max(price * 0.15)
     } else {
         real_works
     };
     let basis = (price + fees + works).round() as Cents;
     let taxable = (sale - basis).max(0);
-    let exempt = p.usage == Usage::MainResidence;
+    let exemption = if p.usage == Usage::MainResidence {
+        Some(Exemption::MainResidence)
+    } else if full_value <= SMALL_SALE_CENTS {
+        Some(Exemption::SmallSale)
+    } else {
+        None
+    };
+    let exempt = exemption.is_some();
     let (ir_a, ps_a) = (ir_allowance(years), ps_allowance(years));
     let (ir, ps, sur) = if exempt || taxable == 0 {
         (0, 0, 0)
@@ -555,7 +635,12 @@ pub fn capital_gain_part(
         (
             (base_ir * IR_RATE).round() as Cents,
             (base_ps * PS_RATE).round() as Cents,
-            (surtax(base_ir / 100.0) * 100.0).round() as Cents,
+            // Building land is outside the surtax; for other land, see the note.
+            if building {
+                (surtax(base_ir / 100.0) * 100.0).round() as Cents
+            } else {
+                0
+            },
         )
     };
     let total_tax = ir + ps + sur;
@@ -567,6 +652,7 @@ pub fn capital_gain_part(
         taxable_gain_cents: taxable,
         years_held: years,
         exempt,
+        exemption,
         ir_allowance_pct: ir_a * 100.0,
         ps_allowance_pct: ps_a * 100.0,
         ir_cents: ir,
@@ -574,6 +660,67 @@ pub fn capital_gain_part(
         surtax_cents: sur,
         total_tax_cents: total_tax,
         net_gain_cents: sale - cost - total_tax,
+    }
+}
+
+/// One seller of a property held in the vault, for a sale in the future.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seller {
+    /// Share held (bare or full ownership), 0..1 of the property.
+    pub share: f64,
+    /// What that share is worth today, 0..1 of the property: lower than `share`
+    /// for a bare owner.
+    pub value_share: f64,
+    /// Share of the purchase price attributed while the usufruct is running.
+    pub price_share: f64,
+}
+
+/// What is needed to tax the sale of a property in a later year: the
+/// projections then show the same tax as the property's page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaleTerms {
+    pub property: Property,
+    pub today: NaiveDate,
+    pub sellers: Vec<Seller>,
+}
+
+impl SaleTerms {
+    pub fn is_main_residence(&self) -> bool {
+        self.property.usage == Usage::MainResidence
+    }
+
+    /// Tax on selling everything `years` from now for `value` cents (all the
+    /// sellers together). `reunited`: the usufruct has ended by then.
+    pub fn tax_cents(&self, value: f64, years: u32, reunited: bool) -> f64 {
+        if value <= 0.0 || self.is_main_residence() {
+            return 0.0;
+        }
+        let date = self
+            .today
+            .checked_add_months(Months::new(12 * years))
+            .unwrap_or(self.today);
+        let held = |s: &Seller| if reunited { s.share } else { s.value_share };
+        let total: f64 = self.sellers.iter().map(held).sum();
+        if total <= 0.0 {
+            return 0.0;
+        }
+        self.sellers
+            .iter()
+            .filter(|s| held(s) > 0.0)
+            .map(|s| {
+                let sale = value * held(s) / total;
+                let price = if reunited { s.share } else { s.price_share };
+                seller_gain(
+                    &self.property,
+                    sale.round() as Cents,
+                    (sale * s.share / held(s)).round() as Cents,
+                    date,
+                    price,
+                    s.share,
+                )
+                .total_tax_cents as f64
+            })
+            .sum()
     }
 }
 
@@ -695,6 +842,16 @@ pub fn report(
         .map(|(i, l)| crate::loan::summary(i, l, today))
         .collect();
     let gain = capital_gain(property, market_value, today);
+    if property.property_type == PropertyType::Land && !gain.exempt {
+        let base = gain.taxable_gain_cents as f64 * (1.0 - gain.ir_allowance_pct / 100.0) / 100.0;
+        let extra = surtax(base).round() as i64;
+        if extra > 0 {
+            notes.push(format!(
+                "Calculé pour un terrain à bâtir. S'il n'est pas constructible, compte environ {} de surtaxe en plus.",
+                crate::salary::euros(extra * 100)
+            ));
+        }
+    }
     if property.usage == Usage::Rental {
         notes.push(
             "Si le bien est loué meublé (LMNP), les amortissements déduits sont réintégrés dans la plus-value depuis 2025 : ce n'est pas pris en compte ici.".into(),
@@ -820,6 +977,102 @@ mod tests {
         assert!((surtax(55_000.0) - (1_100.0 - 250.0)).abs() < 1e-9);
         assert!((surtax(80_000.0) - 1_600.0).abs() < 1e-9);
         assert!((surtax(300_000.0) - 18_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn flat_works_start_the_day_after_five_years() {
+        // Audit of 2027-01-01, point A1.
+        let mut p = property();
+        p.purchase_price_cents = 200_000_00;
+        p.purchase_date = d("2021-06-15");
+        p.notary_fees_cents = 15_000_00;
+        p.agency_fees_cents = 0;
+        p.works_cents = 0;
+        p.share_pct = 100.0;
+        let g = capital_gain(&p, 300_000_00, d("2026-12-31"));
+        assert_eq!(g.tax_basis_cents, 245_000_00);
+        assert_eq!(
+            (g.ir_cents, g.ps_cents, g.surtax_cents, g.total_tax_cents),
+            (10_450_00, 9_460_00, 850_00, 20_760_00)
+        );
+        // Exactly five years: not yet; one day later: yes.
+        let on = |s| capital_gain(&p, 300_000_00, d(s)).tax_basis_cents;
+        assert_eq!(on("2026-06-15"), 215_000_00);
+        assert_eq!(on("2026-06-16"), 245_000_00);
+    }
+
+    #[test]
+    fn small_sales_are_exempt_per_owner() {
+        // Point A2: a €14,000 car park, then €28,000 held by two.
+        let mut p = property();
+        p.property_type = PropertyType::Parking;
+        p.purchase_price_cents = 8_000_00;
+        p.purchase_date = d("2018-03-01");
+        p.notary_fees_cents = 1_000_00;
+        p.agency_fees_cents = 0;
+        p.works_cents = 0;
+        p.share_pct = 100.0;
+        let today = d("2027-01-01");
+        let g = capital_gain(&p, 14_000_00, today);
+        assert_eq!(
+            (g.total_tax_cents, g.exemption),
+            (0, Some(Exemption::SmallSale))
+        );
+        assert!(capital_gain(&p, 15_000_01, today).total_tax_cents > 0);
+        let g = capital_gain_shared(&p, 28_000_00, today, &[0.5, 0.5]);
+        assert_eq!(
+            (g.total_tax_cents, g.exemption),
+            (0, Some(Exemption::SmallSale))
+        );
+        assert!(capital_gain(&p, 28_000_00, today).total_tax_cents > 0);
+    }
+
+    #[test]
+    fn land_has_no_flat_works_nor_surtax() {
+        // Point A3.
+        let mut p = property();
+        p.property_type = PropertyType::Land;
+        p.purchase_price_cents = 100_000_00;
+        p.purchase_date = d("2015-01-10");
+        p.notary_fees_cents = 8_000_00;
+        p.agency_fees_cents = 0;
+        p.works_cents = 0;
+        p.share_pct = 100.0;
+        let today = d("2027-01-01");
+        let g = capital_gain(&p, 300_000_00, today);
+        assert_eq!(g.tax_basis_cents, 108_000_00);
+        assert_eq!(
+            (g.ir_cents, g.ps_cents, g.surtax_cents, g.total_tax_cents),
+            (23_347_20, 29_754_62, 0, 53_101_82)
+        );
+        let r = report(&p, vec![(today, 300_000_00, "manual".into())], None, today);
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.replace('\u{202f}', " ").contains("3 686 € de surtaxe")),
+            "{:?}",
+            r.notes
+        );
+    }
+
+    #[test]
+    fn surtax_threshold_belongs_to_each_owner() {
+        // Point B1: €90,000 taxable for two, €45,000 each.
+        let mut p = property();
+        p.purchase_price_cents = 200_000_00;
+        p.purchase_date = d("2024-01-10");
+        p.notary_fees_cents = 15_000_00;
+        p.agency_fees_cents = 0;
+        p.works_cents = 0;
+        p.share_pct = 100.0;
+        let today = d("2027-01-01");
+        assert_eq!(capital_gain(&p, 305_000_00, today).surtax_cents, 1_800_00);
+        let g = capital_gain_shared(&p, 305_000_00, today, &[0.5, 0.5]);
+        assert_eq!(g.taxable_gain_cents, 90_000_00);
+        assert_eq!(
+            (g.surtax_cents, g.ir_cents, g.ps_cents),
+            (0, 17_100_00, 15_480_00)
+        );
     }
 
     #[test]

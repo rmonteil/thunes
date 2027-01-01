@@ -342,6 +342,21 @@ pub fn dashboard_scoped(
     )
 }
 
+/// Splits a value between people, rounded to the cent, so that the shares always
+/// add up to `total`: the largest share takes the rounding difference.
+fn split(full: Cents, shares: &[(i64, f64)], total: Cents, mut add: impl FnMut(i64, Cents)) {
+    let part = |share: f64| (full as f64 * share).round() as Cents;
+    let gap = total - shares.iter().map(|(_, s)| part(*s)).sum::<Cents>();
+    let largest = shares
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(p, _)| *p);
+    for (p, share) in shares {
+        let fix = if Some(*p) == largest { gap } else { 0 };
+        add(*p, part(*share) + fix);
+    }
+}
+
 fn build(
     accounts: &[Account],
     valuations: &[Valuation],
@@ -441,9 +456,9 @@ fn build(
                 assets += scaled(a);
                 debts += scaled(d);
                 *by_category.entry(s.account.kind.category()).or_insert(0) += v;
-                for (p, share) in shares {
-                    *by_person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
-                }
+                split(full, shares, v, |p, x| {
+                    *by_person.entry(p).or_insert(0) += x
+                });
             }
             by_category.retain(|_, v| *v != 0);
             by_person.retain(|_, v| *v != 0);
@@ -475,9 +490,9 @@ fn build(
     for s in series.iter().filter(|s| s.weight > 0.0) {
         let full = s.full_at(today);
         let value = s.scale(full);
-        for (p, share) in &s.shares {
-            *person.entry(*p).or_insert(0) += (full as f64 * share).round() as Cents;
-        }
+        split(full, &s.shares, value, |p, x| {
+            *person.entry(p).or_insert(0) += x
+        });
         // A closed account (value back to 0) no longer counts in the gain.
         let invested = s
             .invested_at(today)
@@ -549,6 +564,13 @@ fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shares_add_up_to_the_cent() {
+        let mut out = vec![];
+        split(101, &[(1, 0.5), (2, 0.5)], 101, |p, x| out.push((p, x)));
+        assert_eq!(out.iter().map(|x| x.1).sum::<Cents>(), 101);
+    }
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()

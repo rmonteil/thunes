@@ -50,6 +50,21 @@ pub struct PassYear {
     pub status: Status,
 }
 
+/// Average consumer price increase of a year (Insee).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InflationYear {
+    pub year: i32,
+    pub rate: f64,
+}
+
+/// Usual mortgage rates on a month ("YYYY-MM"), for the borrowing capacity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MortgageRates {
+    pub as_of: String,
+    pub rate_20y: f64,
+    pub rate_25y: f64,
+}
+
 /// The published file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Feed {
@@ -64,6 +79,10 @@ pub struct Feed {
     pub livret_a: Vec<RateFrom>,
     #[serde(default)]
     pub lep: Vec<RateFrom>,
+    #[serde(default)]
+    pub inflation: Vec<InflationYear>,
+    #[serde(default)]
+    pub mortgage_rates: Option<MortgageRates>,
 }
 
 impl Feed {
@@ -134,6 +153,24 @@ impl Feed {
         for r in self.livret_a.iter().chain(&self.lep) {
             if r.month().is_none_or(|(y, _)| y < 2000) || !(0.0..=0.10).contains(&r.rate) {
                 return Err(format!("taux de livret invalide ({})", r.from));
+            }
+        }
+        for i in &self.inflation {
+            if !(2000..=2100).contains(&i.year) || !(-0.05..=0.20).contains(&i.rate) {
+                return Err(format!("inflation {} invalide", i.year));
+            }
+        }
+        if let Some(m) = &self.mortgage_rates {
+            let month = RateFrom {
+                from: m.as_of.clone(),
+                rate: 0.0,
+            };
+            if month.month().is_none_or(|(y, _)| y < 2000)
+                || [m.rate_20y, m.rate_25y]
+                    .iter()
+                    .any(|r| !(0.001..=0.15).contains(r))
+            {
+                return Err("taux de crédit immobilier invalides".into());
             }
         }
         Ok(())
@@ -208,6 +245,15 @@ pub(super) fn pass(year: i32) -> Option<(Cents, Status)> {
 
 pub(super) fn latest_pass() -> Option<(i32, Cents)> {
     with(|f| f.pass.iter().map(|p| (p.year, p.cents)).max()).flatten()
+}
+
+/// Inflation of a year published after the release.
+pub fn inflation(year: i32) -> Option<f64> {
+    with(|f| f.inflation.iter().find(|i| i.year == year).map(|i| i.rate)).flatten()
+}
+
+pub(super) fn mortgage_rates() -> Option<MortgageRates> {
+    with(|f| f.mortgage_rates.clone()).flatten()
 }
 
 /// Regulated rate tables completed by the feed: the feed's entries after the
@@ -307,8 +353,19 @@ mod tests {
                 },
             ],
             lep: vec![],
+            inflation: vec![InflationYear {
+                year: 2026,
+                rate: 0.011,
+            }],
+            mortgage_rates: Some(MortgageRates {
+                as_of: "2027-02".into(),
+                rate_20y: 0.036,
+                rate_25y: 0.0365,
+            }),
         })
         .unwrap();
+        assert_eq!(inflation(2026), Some(0.011));
+        assert_eq!(super::super::mortgage_rates().as_of, "2027-02");
         assert_eq!(super::super::income_tax(2025).brackets[0].0, 11_600_00);
         assert_eq!(super::super::income_tax(2026).status, Status::Official);
         assert_eq!(super::super::income_tax(2027).brackets[0].0, 12_000_00);

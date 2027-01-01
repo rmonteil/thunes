@@ -492,6 +492,7 @@ pub fn report(inp: &Inputs) -> Report {
         let (rate_now, rate_source) = livret_rate(a.kind, today, meta);
         let paid = paid_interest(&ops);
         let mut ytd = 0.0;
+        let mut under_way = 0.0;
         let mut this_year = 0.0;
         let mut last_year_est = None;
         for y in first_year..=year {
@@ -536,8 +537,14 @@ pub fn report(inp: &Inputs) -> Report {
                         last_12m[0] += v;
                     }
                     if y == year {
-                        done_year[0] += v;
-                        ytd += v;
+                        // Quinzaine under way: only the days gone by are earned.
+                        let next = next_quinzaine(*s);
+                        let gone = ((today - *s).num_days() as f64
+                            / (next - *s).num_days().max(1) as f64)
+                            .min(1.0);
+                        done_year[0] += v * gone;
+                        ytd += v * gone;
+                        under_way += v * (1.0 - gone);
                     }
                 }
                 by_year.entry(y).or_default()[0] += if y == year && *s > today { 0.0 } else { v };
@@ -557,7 +564,7 @@ pub fn report(inp: &Inputs) -> Report {
                     })
                     .unwrap_or(0.0);
                 by_year.entry(y).or_default()[0] += rest + assumed;
-                this_year = ytd + rest + assumed;
+                this_year = ytd + under_way + rest + assumed;
             }
         }
         let next = current as f64 * rate_now * weight;
@@ -700,7 +707,12 @@ pub fn report(inp: &Inputs) -> Report {
         Source::None => 0.0,
     };
     next_12m[1] = rent_monthly * 12.0;
-    rest_of_year[1] = rent_monthly * months_left as f64;
+    // This month's rent still counts as expected until it is received.
+    let rent_due = rent_source == Source::Operations
+        && !rent_receipts
+            .iter()
+            .any(|r| ym(r.0) == (ty, tm) && r.0 <= today);
+    rest_of_year[1] = rent_monthly * (months_left + i32::from(rent_due)) as f64;
     if rent_source == Source::Budget {
         // The budget also serves as recent history: 12 months at the declared rent.
         for &(y, m) in month_keys.iter().filter(|k| **k <= (ty, tm)).rev().take(12) {
@@ -786,11 +798,12 @@ pub fn report(inp: &Inputs) -> Report {
         years.remove(0);
     }
 
-    // Projection: livrets compounded at today's rate, rents and dividends indexed to inflation.
+    // Projection by calendar year: this year's interest joins the balance on
+    // 31 December, then compounds at today's rate; rents and dividends follow inflation.
     let infl = inp.profile.inflation;
     let mut balances: Vec<(f64, f64)> = livrets
         .iter()
-        .map(|l| (l.balance_cents as f64, l.rate))
+        .map(|l| ((l.balance_cents + l.this_year_cents) as f64, l.rate))
         .collect();
     let mut projection = vec![];
     for i in 1..=PROJECTION_YEARS {
@@ -798,7 +811,7 @@ pub fn report(inp: &Inputs) -> Report {
         for (b, r) in balances.iter_mut() {
             *b *= 1.0 + *r;
         }
-        let g = (1.0 + infl).powi(i - 1);
+        let g = (1.0 + infl).powi(i);
         let s = Split::new(interest, next_12m[1] * g, next_12m[2] * g);
         projection.push(Year {
             year: year + i,
@@ -1070,11 +1083,18 @@ fn tips(
         if gap > 0.0 && inp.profile.withdrawal_rate > 0.0 {
             out.push(tip(
                 format!("Il manque {} par mois pour couvrir tes dépenses", crate::finance::euros(c(gap))),
-                format!(
-                    "Avec la règle des {} retenue pour l'indépendance financière, un patrimoine supplémentaire d'environ {} placé couvrirait l'écart. Ton plan d'épargne calcule quand tu pourrais l'atteindre.",
-                    pct(inp.profile.withdrawal_rate),
-                    crate::finance::euros(c(gap * 12.0 / inp.profile.withdrawal_rate))
-                ),
+                if inp.fire_target_cents > 0 {
+                    format!(
+                        "C'est l'écart en ne vivant que de ces revenus, sans toucher au capital. En acceptant d'y puiser {} par an, ton objectif d'indépendance financière est de {}{}.",
+                        pct(inp.profile.withdrawal_rate),
+                        crate::finance::euros(inp.fire_target_cents),
+                        inp.fire_progress
+                            .map(|p| format!(", atteint à {} %", (p * 100.0).round() as i64))
+                            .unwrap_or_default()
+                    )
+                } else {
+                    "C'est l'écart en ne vivant que de ces revenus, sans toucher au capital. Ton plan d'épargne calcule ce qu'il faudrait en acceptant d'y puiser.".into()
+                },
                 Some("objectifs"),
                 Some("plan"),
             ));

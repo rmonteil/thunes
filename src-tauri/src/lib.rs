@@ -4,6 +4,8 @@ mod assistant;
 mod background;
 mod bilan;
 mod cloud;
+#[cfg(test)]
+mod consistency;
 mod crypto;
 mod declaration;
 mod device_sync;

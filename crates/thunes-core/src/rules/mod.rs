@@ -290,6 +290,20 @@ pub fn per_collectif_match_cap(year: i32) -> Cents {
     pass(year) * 16 / 100
 }
 
+/// Usual mortgage rates over 20 and 25 years, without insurance, and the month they
+/// were read. November 2026: Observatoire Crédit Logement/CSA (3.69 % and 3.72 %)
+/// and brokers, rounded; then the official-rates feed.
+pub fn mortgage_rates() -> feed::MortgageRates {
+    let built_in = feed::MortgageRates {
+        as_of: "2026-11".into(),
+        rate_20y: 0.037,
+        rate_25y: 0.038,
+    };
+    feed::mortgage_rates()
+        .filter(|m| m.as_of > built_in.as_of)
+        .unwrap_or(built_in)
+}
+
 /// A short French sentence telling the user which figures are used, when they
 /// are not the official ones of the year (None when they are).
 pub fn income_tax_note(r: &IncomeTax) -> Option<String> {

@@ -327,6 +327,7 @@
             <button type="button" class="btn ghost small" onclick={() => draft.steps.splice(i, 1)} aria-label="Retirer le palier">✕</button>
           </div>
         {/each}
+        {#if warn.steps}<small class="field-warn">{warn.steps}</small>{/if}
         <button type="button" class="linklike small" onclick={() => draft.steps.push({ months: "", payment: "" })}>+ Ajouter un palier</button>
       </div>
 

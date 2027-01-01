@@ -69,6 +69,31 @@ try {
   unreadable.push(`PASS : ${e.message}`);
 }
 
+// Inflation of last year (Insee, annual average of the consumer price index):
+// published mid-January.
+try {
+  const year = new Date().getFullYear() - 1;
+  const r = await fetch("https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/001764363?lastNObservations=3", { headers: UA });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const xml = await r.text();
+  const index = (y) => Number(xml.match(new RegExp(`TIME_PERIOD="${y}"[^>]*OBS_VALUE="([\\d.]+)"`))?.[1]);
+  const official = Math.round((index(year) / index(year - 1) - 1) * 1000) / 1000;
+  const known = (feed.inflation ?? []).find((i) => i.year === year)?.rate;
+  if (!Number.isFinite(official)) unreadable.push(`Inflation ${year} : pas encore publiée par l'Insee`);
+  else if (known === undefined || Math.abs(known - official) > 1e-9)
+    diffs.push(`Inflation ${year} : ${(official * 100).toFixed(1)} % (Insee, série 001764363), ${known === undefined ? "absente" : `${(known * 100).toFixed(1)} %`} dans ${file}`);
+} catch (e) {
+  unreadable.push(`Inflation : ${e.message}`);
+}
+
+// Mortgage rates: no official page a script can read, only a reminder.
+{
+  const [y, m] = (feed.mortgage_rates?.as_of ?? "2000-01").split("-").map(Number);
+  const now = new Date();
+  const age = (now.getFullYear() - y) * 12 + now.getMonth() + 1 - m;
+  if (age > 4) diffs.push(`Taux de crédit immobilier : relevés il y a ${age} mois, à relire (Observatoire Crédit Logement/CSA, Banque de France) dans ${file}`);
+}
+
 // Brochure of the next income-tax year published: the scale is final.
 try {
   const years = (feed.income_tax ?? []).map((t) => t.income_year);

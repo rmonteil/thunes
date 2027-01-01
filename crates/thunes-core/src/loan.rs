@@ -313,6 +313,11 @@ impl Loan {
         let mut payment: Option<Cents> = None;
         let mut phase = usize::MAX;
         let mut diverged = false;
+        // Total deferral: interest only earns interest once due for a whole year
+        // (art. 1343-2 of the Code civil), so it is computed on this balance,
+        // refreshed every twelve months.
+        let mut capitalized: Option<Cents> = None;
+        let mut previous = self.start_date;
         let mut rows = Vec::with_capacity(n as usize);
         for k in 1..=n {
             if balance <= 0 {
@@ -329,7 +334,15 @@ impl Loan {
                 row
             } else {
                 let date = add_months(self.start_date, k);
-                let interest = (balance as f64 * r).round() as Cents;
+                let base = if k <= deferral && self.deferral == Deferral::Total {
+                    if (k - 1) % 12 == 0 {
+                        capitalized = Some(balance);
+                    }
+                    *capitalized.get_or_insert(balance)
+                } else {
+                    balance
+                };
+                let interest = (base as f64 * r).round() as Cents;
                 let left = n - k + 1;
                 // Current phase: 0 = deferral, 1..=steps, then free amortization.
                 let (this_phase, step_payment) = if k <= deferral {
@@ -386,6 +399,41 @@ impl Loan {
                     remaining_cents: balance,
                 }
             };
+            // The repaid amount stops bearing interest on the day it is repaid,
+            // not at the next instalment.
+            let due: Vec<&Prepayment> = prepays[next_prepay..]
+                .iter()
+                .copied()
+                .take_while(|p| p.date <= row.date)
+                .collect();
+            let period = (row.date - previous).num_days().max(1) as f64;
+            let mut open = before;
+            let mut unearned = 0.0;
+            for p in due {
+                let amount = p.amount_cents.min(open);
+                open -= amount;
+                let days = (row.date - p.date).num_days() as f64;
+                unearned += amount as f64 * r * (days / period).clamp(0.0, 1.0);
+            }
+            let unearned = (unearned.round() as Cents).min(row.interest_cents);
+            if unearned > 0 {
+                row.interest_cents -= unearned;
+                if row.principal_cents < 0 {
+                    // added to the principal, so added a little less
+                    row.principal_cents += unearned;
+                    balance -= unearned;
+                } else if row.principal_cents > 0 && balance > 0 {
+                    // same instalment, more principal in it
+                    let more = unearned.min(balance);
+                    row.principal_cents += more;
+                    row.payment_cents -= unearned - more;
+                    balance -= more;
+                } else {
+                    row.payment_cents -= unearned;
+                }
+                row.remaining_cents = balance;
+            }
+            previous = row.date;
             // Total deferral: interest is not paid but added to the principal.
             if row.principal_cents < 0 {
                 row.payment_cents = 0;
@@ -393,6 +441,7 @@ impl Loan {
             while let Some(p) = prepays.get(next_prepay).filter(|p| p.date <= row.date) {
                 let amount = p.amount_cents.min(balance);
                 balance -= amount;
+                capitalized = capitalized.map(|c| (c - amount).max(0));
                 row.prepaid_cents += amount;
                 row.penalty_cents += p.penalty_cents;
                 row.remaining_cents = balance;
@@ -449,6 +498,19 @@ impl Loan {
         })
     }
 
+    /// While repayment is deferred at `date`: when the full instalments start, and
+    /// how much they will be. Lenders count this future charge today.
+    pub fn after_deferral(&self, date: NaiveDate) -> Option<(NaiveDate, LoanMonth)> {
+        let n = self.deferral_len() as usize;
+        if n == 0 {
+            return None;
+        }
+        let rows = self.schedule();
+        let first = rows.get(n).filter(|r| r.date > date)?;
+        let month = self.month_at(first.date);
+        (month.total_cents() > self.month_at(date).total_cents()).then_some((first.date, month))
+    }
+
     /// Current monthly payment excluding insurance (compatibility: first amortizing
     /// instalment if the loan hasn't started).
     pub fn payment_cents(&self) -> Cents {
@@ -468,9 +530,15 @@ impl Loan {
         self.schedule().iter().map(|r| r.interest_cents).sum()
     }
 
-    /// Annual percentage rate (TAEG): interest, insurance and fees included.
+    /// Annual percentage rate (TAEG): interest, insurance and fees included. It is
+    /// the rate of the offer, which assumes the contract runs to its term: an
+    /// early repayment doesn't change it.
     pub fn taeg(&self) -> Option<f64> {
-        let rows = self.schedule();
+        let rows = Loan {
+            prepayments: vec![],
+            ..self.clone()
+        }
+        .schedule();
         let received = (self.amount_cents - self.fees_cents - self.guarantee_cents) as f64;
         if rows.is_empty() || received <= 0.0 {
             return None;
@@ -918,6 +986,73 @@ mod tests {
     }
 
     #[test]
+    fn taeg_ignores_early_repayments() {
+        // Audit of 2027-01-01, point C1: 4.20 %, and still 4.20 % afterwards.
+        let mut l = Loan::simple(200_000_00, 3.5, 300, d("2026-01-05"));
+        l.fees_cents = 3_400_00;
+        l.insurance = Some(Insurance {
+            rate_pct: 0.30,
+            ..Default::default()
+        });
+        let offer = l.taeg().unwrap();
+        assert!((offer - 4.20).abs() < 0.01, "{offer}");
+        l.prepayments.push(Prepayment {
+            date: d("2028-03-10"),
+            amount_cents: 50_000_00,
+            keep_payment: true,
+            penalty_cents: 875_00,
+        });
+        assert_eq!(l.taeg(), Some(offer));
+    }
+
+    #[test]
+    fn total_deferral_capitalizes_once_a_year() {
+        // Point C2.
+        let mut l = Loan::simple(100_000_00, 2.4, 240, d("2026-01-05"));
+        l.deferral = Deferral::Total;
+        l.deferral_months = 24;
+        let rows = l.schedule();
+        assert_eq!(rows[11].remaining_cents, 102_400_00);
+        assert_eq!(rows[23].remaining_cents, 104_857_60);
+        assert_eq!(rows.last().unwrap().remaining_cents, 0);
+    }
+
+    #[test]
+    fn early_repayment_stops_interest_that_day() {
+        // Point C3: €30,000 repaid on 16/01 on a 3 % loan, next instalment 15/02.
+        let mut l = Loan::simple(200_000_00, 3.0, 240, d("2026-12-15"));
+        let plain = l.schedule();
+        l.prepayments.push(Prepayment {
+            date: d("2027-01-16"),
+            amount_cents: 30_000_00,
+            keep_payment: true,
+            penalty_cents: 0,
+        });
+        let rows = l.schedule();
+        assert_eq!(rows[1].date, d("2027-02-15"));
+        // 30 days out of 31 of 75 €
+        assert_eq!(plain[1].interest_cents - rows[1].interest_cents, 72_58);
+        assert_eq!(plain[1].payment_cents, rows[1].payment_cents);
+        assert_eq!(
+            plain[1].remaining_cents - rows[1].remaining_cents,
+            30_072_58
+        );
+        assert_eq!(rows.last().unwrap().remaining_cents, 0);
+    }
+
+    #[test]
+    fn deferred_loan_announces_its_future_instalment() {
+        // Point B4: €100,000 PTZ over 25 years, 10 of them deferred.
+        let mut l = Loan::simple(100_000_00, 0.0, 300, d("2026-06-05"));
+        l.kind = LoanKind::Ptz;
+        l.deferral = Deferral::Total;
+        l.deferral_months = 120;
+        let (from, month) = l.after_deferral(d("2027-01-01")).unwrap();
+        assert_eq!((from, month.total_cents()), (d("2036-07-05"), 555_56));
+        assert_eq!(l.after_deferral(d("2036-07-05")), None);
+    }
+
+    #[test]
     fn prepayment_shortens_or_lowers() {
         let base = Loan::simple(200_000_00, 3.0, 240, d("2020-01-15"));
         let mut l = base.clone();
@@ -936,7 +1071,11 @@ mod tests {
             base.remaining_cents(d("2025-02-01"))
         );
         let before = base.remaining_cents(d("2025-02-20"));
-        assert_eq!(l.remaining_cents(d("2025-02-20")), before - 30_000_00);
+        // and 26 days out of 31 of interest (75 €) are no longer due
+        assert_eq!(
+            l.remaining_cents(d("2025-02-20")),
+            before - 30_000_00 - 62_90
+        );
         assert!(l.total_interest_cents() < base.total_interest_cents());
 
         l.prepayments[0].keep_payment = false;

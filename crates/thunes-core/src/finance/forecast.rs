@@ -74,7 +74,11 @@ const ONE_OFF_FACTOR: Cents = 3;
 
 fn median(mut v: Vec<i64>) -> i64 {
     v.sort_unstable();
-    if v.is_empty() { 0 } else { v[v.len() / 2] }
+    match v.len() {
+        0 => 0,
+        n if n % 2 == 1 => v[n / 2],
+        n => (v[n / 2 - 1] + v[n / 2]) / 2,
+    }
 }
 
 /// Detects the monthly transactions among `ops` (categories `cats`, in the
@@ -855,6 +859,14 @@ pub fn forecast_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn median_of_an_even_count_is_the_middle_average() {
+        assert_eq!(median(vec![40, 10, 20, 30]), 25);
+        assert_eq!(median(vec![3, 1, 2]), 2);
+        assert_eq!(median(vec![]), 0);
+    }
+
     use crate::finance::categorize::Categorizer;
 
     fn d(s: &str) -> NaiveDate {

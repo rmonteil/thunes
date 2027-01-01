@@ -273,12 +273,12 @@
   const beyondHorizon = $derived(
     r ? retirement.filter((m) => new Date(m.date + "T00:00:00").getFullYear() > thisYear + r.years.length - 1) : [],
   );
-  /** Retirement income (today's euros): pensions already started + withdrawal from the median net worth. */
+  /** Retirement income (today's euros): pensions already started + withdrawal from the median net worth, main home left out. */
   const atRetirement = $derived.by(() => {
     if (!r || retirementMarks.length === 0) return null;
     const year = Math.max(...retirementMarks.map((m) => m.year));
     const k = year - thisYear;
-    const wealth = r.years[Math.min(k, r.years.length - 1)].real[2];
+    const wealth = r.years[Math.min(k, r.years.length - 1)].spendable_real;
     const pensions = retirement
       .filter((m) => new Date(m.date + "T00:00:00").getFullYear() <= year)
       .reduce((a, m) => a + m.monthly_net_cents, 0);
@@ -291,8 +291,9 @@
     const years = r.years.map((p) => String(thisYear + p.year));
     const v = (i: number) => r.years.map((p) => pick(p)[i] / 100);
     const color = cssVar(SCENARIO_COLORS[current % SCENARIO_COLORS.length]);
-    const contributed = r.years.map((p, i) =>
-      real ? p.contributed / 100 / Math.pow(1 + s.inflation, i) : p.contributed / 100,
+    const contributed = r.years.map((p) =>
+      // Each payment at its own date's prices: the starting net worth keeps its amount.
+      real ? p.contributed_real / 100 : p.contributed / 100,
     );
     const band = (name: string, lo: number, hi: number, opacity: number, stack: string) => [
       { name: `${name}-bas`, type: "line", stack, data: v(lo), lineStyle: { opacity: 0 }, symbol: "none", tooltip: { show: false } },
@@ -321,7 +322,7 @@
           const paid = contributed[i] * 100;
           const fees = real ? r.years[i].fees_real : r.years[i].fees_nominal;
           const sep = `<div style="border-top:1px solid ${cssVar("var(--border)")};margin:6px 0"></div>`;
-          return `<div style="min-width:240px"><div style="opacity:.7;margin-bottom:6px">${years[i]} · dans ${i} an${i > 1 ? "s" : ""}</div>${row("Optimiste (9 cas sur 10 en dessous)", p[4])}${row("Médiane", p[2], true)}${row("Prudent (9 cas sur 10 au-dessus)", p[0])}${sep}${row("dont départ et apports", paid)}${row("dont les gains (médiane)", p[2] - paid)}${fees > 0 ? row("Frais payés d'ici là, gains perdus compris", fees) : ""}<div style="opacity:.6;margin-top:6px;font-size:11px">Clique pour le détail par enveloppe</div></div>`;
+          return `<div style="min-width:240px"><div style="opacity:.7;margin-bottom:6px">${years[i]} · dans ${i} an${i > 1 ? "s" : ""}</div>${row("Optimiste (9 cas sur 10 en dessous)", p[4])}${row("Médiane", p[2], true)}${row("Prudent (9 cas sur 10 au-dessus)", p[0])}${sep}${row("dont départ et apports", paid)}${p[2] < paid ? row(real ? "Perte de pouvoir d'achat (médiane)" : "Perte (médiane)", paid - p[2]) : row(real ? "dont les gains, inflation déduite" : "dont les gains (médiane)", p[2] - paid)}${fees > 0 ? row("Frais payés d'ici là, gains perdus compris", fees) : ""}<div style="opacity:.6;margin-top:6px;font-size:11px">Clique pour le détail par enveloppe</div></div>`;
         },
       },
       xAxis: { type: "category", data: years, boundaryGap: false, ...axis() },
@@ -515,6 +516,10 @@
           prudentes, modifiables. Livret A, LDDS, LEP et CEL suivent l'inflation{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""} ;
           un PEL garde le taux de son année d'ouverture ; les frais de chaque compte sont déduits.
         </p>
+        <details class="more"><summary>Inflation et rendements</summary>
+          <p>Les rendements sont donnés inflation comprise. Si tu montes l'inflation sans toucher aux rendements des actions et des fonds, leur gain réel baisse d'autant.</p>
+          <p>Le Livret A est supposé à l'inflation moins 0,3 point, avec 0,5 % au minimum. La vraie formule fait la moyenne de l'inflation et des taux courts entre banques, deux fois par an.</p>
+        </details>
         <div class="assump head-row muted small"><span></span><span>Rendement <Help topic="glossary.rendement" /></span><span>Volatilité <Help topic="glossary.volatilite" /></span><span></span></div>
         {#each editorKinds as k (k)}
           {@const a = assumption(k)}
@@ -604,7 +609,7 @@
             {#each capped as k}
               <p>
                 <strong>{KIND_LABELS[k.kind]} plein vers {thisYear + (k.ceiling_year ?? 0)}</strong>
-                (plafond {money0(ceilings[k.kind] ?? 0)}) : {money0(k.redirected_cents)} versés à la place sur
+                (plafond {money0(ceilings[k.kind] ?? 0)} par personne) : {money0(k.redirected_cents)} versés à la place sur
                 {KIND_LABELS[s.overflow_kind]}.
               </p>
             {/each}
@@ -618,7 +623,7 @@
             En <b>{thisYear + s.horizon_years}</b>, ton patrimoine vaudrait environ <b class="num">{money0(pick(last)[2])}</b>
             {real ? "d'aujourd'hui" : "(euros courants)"}, entre {moneyCompact(pick(last)[0])} et {moneyCompact(pick(last)[4])} dans 8 cas sur 10. <Help topic="glossary.mediane" />
           </p>
-          <p class="muted small">Dont {moneyCompact(real ? last.contributed / Math.pow(1 + s.inflation, s.horizon_years) : last.contributed)} de versements.
+          <p class="muted small">Dont {moneyCompact(r.years[0].contributed)} de patrimoine de départ et {moneyCompact((real ? last.contributed_real : last.contributed) - r.years[0].contributed)} de versements.
             Après impôts, si tout était retiré : {money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)} (fiscalité 2026).</p>
           {#if s.goal_cents}
             <div class="goal">
@@ -651,7 +656,7 @@
               <div><span class="muted small">Retraite obligatoire</span><b class="num">{money0(a.pensions)}</b>
                 <span class="muted small">nets par mois · <button class="bridge" onclick={() => go("objectifs", "retraite")}>détail</button></span></div>
               <div><span class="muted small">Tiré du patrimoine médian</span><b class="num">{money0(a.fromWealth)}</b>
-                <span class="muted small">{shareOf(withdrawalRate)} par an de {moneyCompact(a.wealth)}, sans l'épuiser</span></div>
+                <span class="muted small">{shareOf(withdrawalRate)} par an de {moneyCompact(a.wealth)}, hors résidence principale et avant impôt <Help entry={HYPOTHESIS_HELP.withdrawal_rate} /></span></div>
             </div>
           {/if}
           {#if beyondHorizon.length}
@@ -698,7 +703,7 @@
             <div class="year-sum">
               <div><span class="muted small">Médiane</span><b class="num">{money0(detail.median)}</b></div>
               <div><span class="muted small">dont départ et apports</span><b class="num">{money0(detail.paid)}</b></div>
-              <div><span class="muted small">dont les gains</span><b class="num">{money0(detail.median - detail.paid)}</b></div>
+              <div><span class="muted small">{detail.median < detail.paid ? "perte" : "dont les gains"}</span><b class="num">{money0(Math.abs(detail.median - detail.paid))}</b></div>
               {#if detail.fees > 0}<div><span class="muted small">Frais payés d'ici là</span><b class="num">{money0(detail.fees)}</b><span class="muted small">gains perdus compris</span></div>{/if}
               {#if detail.tax > 0}<div><span class="muted small">Impôt si tout est retiré</span><b class="num">{money0(detail.tax)}</b></div>{/if}
               {#if detail.pension > 0}<div><span class="muted small">Retraite obligatoire</span><b class="num">{money0(detail.pension)} / mois</b><span class="muted small">nets, euros d'aujourd'hui</span></div>{/if}

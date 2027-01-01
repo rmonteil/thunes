@@ -70,7 +70,8 @@
       case "3m":
         return { from: isoDate(new Date(y, m - 3, 1)), to: lastDayPrev };
       case "annee":
-        return { from: `${y}-01-01`, to: null };
+        // The month under way is not a full month: shown apart (« Dépenses du mois »).
+        return { from: `${y}-01-01`, to: m > 0 ? lastDayPrev : null };
       case "annee_prec":
         return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` };
       default:
@@ -83,7 +84,7 @@
       const r = range();
       let found: ExceptionalSuggestion[] | null;
       [ov, ind, standing, found] = await Promise.all([
-        api.operationsOverview(scope, { ...r, limit: 0 }),
+        api.operationsOverview(scope, { ...r, full_months: true, limit: 0 }),
         api.financeIndicators(scope),
         api.standingOverview().catch(() => null),
         api.exceptionalSuggestions(scope).catch(() => []),
@@ -129,13 +130,12 @@
     }, 500);
   });
 
-  const months = $derived(ov ? Math.max(1, ov.months.length) : 1);
+  const months = $derived(Math.max(1, ov?.months_counted ?? ov?.months.length ?? 1));
+  /** Only the month under way: totals to date, nothing to conclude from them. */
+  const inProgress = $derived(ov?.in_progress ?? false);
+  const periodNote = $derived(inProgress ? "depuis le 1er, mois en cours" : months > 1 ? "par mois en moyenne" : "sur un mois");
   /** Principal part of the mortgage instalments debited: savings, not spending. */
-  const loanPrincipal = $derived.by(() => {
-    const paid = ov?.categories.find((c) => c.key === "depense:credit_immo");
-    if (!ov || !ind || !paid || paid.total_cents >= 0) return 0;
-    return Math.min(Math.max(0, ind.budget.loan_principal_monthly_cents), Math.round(-paid.total_cents / months));
-  });
+  const loanPrincipal = $derived(ov?.saved?.loan_principal_cents ?? 0);
   /** Same rule for one month of the chart: principal repaid, capped at the debited instalment. */
   const monthPrincipal = (paid: number | undefined) =>
     paid ? Math.min(Math.max(0, ind?.budget.loan_principal_monthly_cents ?? 0), Math.abs(paid)) : 0;
@@ -145,7 +145,9 @@
   const toSortIn = $derived(ov ? Math.round(ov.unknown_income_cents / months) : 0);
   /** Income actually earned: classified income only. */
   const earned = $derived(ov ? ov.avg_income_cents - toSortIn : 0);
-  const net = $derived(ov ? ov.avg_income_cents + coHolders - ov.avg_expense_cents + loanPrincipal : 0);
+  /** Savings and their rate: computed once, by the engine (`finance::saved`). */
+  const net = $derived(ov?.saved?.net_cents ?? 0);
+  const exceptionalMonthly = $derived(ov ? Math.round((ov.exceptional_cents ?? 0) / months) : 0);
   const personName = (id: number | null) => (id === null ? "commun" : persons.find((p) => p.id === id)?.name ?? "?");
   /** « dont Robin 3 300 € · Léa 2 600 € », when income comes from several people. */
   const byPerson = $derived.by(() => {
@@ -158,9 +160,7 @@
   const fromUntracked = $derived(ov ? Math.round((ov.from_untracked_cents ?? 0) / months) : 0);
   /** What the other members brought in, per month (their transfers, their share of the salaries on a joint account). */
   const fromOthers = $derived(Math.max(0, coHolders) - Math.min(Math.max(0, coHolders), fromUntracked));
-  /** Rate on the resources: income plus contributions (same rule as the engine and the monthly recap). */
-  const rateBase = $derived(ov ? ov.avg_income_cents + Math.max(0, coHolders) : 0);
-  const rate = $derived(rateBase > 0 ? net / rateBase : null);
+  const rate = $derived(ov?.saved?.rate ?? null);
   /** People of the selection with planned income but none seen in the statements: paid on an account Thunes does not follow. */
   const unseenEarners = $derived.by(() => {
     if (!ov || !profile || months < 3) return [] as { id: number; name: string; cents: number }[];
@@ -183,7 +183,9 @@
   const planned = $derived.by(() => {
     const exp: Partial<Record<ExpenseKind, number>> = {};
     let income = 0;
-    for (const l of profile?.expenses ?? []) exp[l.kind] = (exp[l.kind] ?? 0) + monthlyOf(l);
+    // Same share as the actual spending when filtered on one person (the engine's figures).
+    if (ind?.budget.expenses_by_kind) for (const k of ind.budget.expenses_by_kind) exp[k.kind] = (exp[k.kind] ?? 0) + k.amount_cents;
+    else for (const l of profile?.expenses ?? []) exp[l.kind] = (exp[l.kind] ?? 0) + monthlyOf(l);
     // Planned income of the selected people only (the engine's figure, which
     // follows the person filter: a partner's salary is not « mine »).
     income = ind ? ind.budget.income_monthly_cents : (profile?.incomes ?? []).reduce((a, l) => a + monthlyOf(l), 0);
@@ -531,7 +533,7 @@
     <section class="kpis">
       <div class="card kpi">
         <span class="muted">{onePerson ? `Revenus de ${onePerson}` : "Revenus"} <Help entry={BUDGET_HELP.incomes} /></span><b class="pos">{money0(earned)}</b>
-        <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
+        <span class="muted small">{periodNote}{planned.income ? ` · prévu ${money0(planned.income)}` : ""}</span>
         {#if byPerson.length > 1}
           <span class="muted small">dont {byPerson.map((x) => `${x.name} ${money0(x.cents)}`).join(" · ")}</span>
         {/if}
@@ -556,14 +558,14 @@
       </div>
       <div class="card kpi">
         <span class="muted">Dépenses</span><b>{money0(ov.avg_expense_cents)}</b>
-        <span class="muted small">{months > 1 ? "par mois en moyenne" : "ce mois-ci"}{plannedTotal ? ` · prévu ${money0(plannedTotal)}${unplannedSpent ? " sur les postes budgétés" : ""}` : ""}</span>
+        <span class="muted small">{periodNote}{plannedTotal ? ` · prévu ${money0(plannedTotal)}${unplannedSpent ? " sur les postes budgétés" : ""}` : ""}</span>
         {#if (ov.exceptional_cents ?? 0) > 0}
           <span class="muted small">dont <button class="bridge small" onclick={() => openOperations({ exceptional: true, from: r.from, to: r.to })}>{money0(ov.exceptional_cents)} de dépenses exceptionnelles</button>{months > 1 ? ` : ${money0(ov.avg_expense_cents - Math.round(ov.exceptional_cents / months))} par mois d'habitude` : ""} <Help entry={EXCEPTIONAL_HELP.what} /></span>
         {/if}
       </div>
       <div class="card kpi">
         <span class="muted">Épargne <Help entry={GLOSSARY.epargne_periode} /></span><b class:pos={net > 0} class:neg={net < 0}>{money0(net)}</b>
-        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus${coHolders > 0 ? " et apports" : ""}` : "sans revenu mesuré"}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}{coHolders < 0 ? ` · après ${money0(-coHolders)} revenant aux autres titulaires du compte commun` : ""}</span>
+        <span class="muted small">{rate !== null ? `${shareOf(rate)} des revenus${coHolders > 0 ? " et apports" : ""}` : inProgress ? "mois en cours, trop tôt pour un taux" : "sans revenu mesuré"}{exceptionalMonthly > 0 ? ` · après ${money0(exceptionalMonthly)} de dépenses exceptionnelles` : ""}{ov.savings_cents ? ` · dont ${money0(ov.savings_cents / months)} placés` : ""}{loanPrincipal ? ` · dont ${money0(loanPrincipal)} de capital de prêt remboursé` : ""}{coHolders < 0 ? ` · après ${money0(-coHolders)} revenant aux autres titulaires du compte commun` : ""}</span>
       </div>
       <button class="card kpi linkcard" onclick={() => openOperations({ uncategorized: true, from: r.from, to: r.to })} disabled={!toClassifyCount}>
         <span class="muted">Sans catégorie</span><b>{toClassifyCount}</b>
@@ -609,7 +611,7 @@
       <div class="card" id="budget-postes">
         <div class="card-head">
           <h3>Dépenses par poste</h3>
-          <span class="muted small">{months > 1 ? "par mois" : "ce mois-ci"}{hasPlan ? " · réel / prévu" : ""}
+          <span class="muted small">{inProgress ? "ce mois-ci" : "par mois"}{hasPlan ? " · réel / prévu" : ""}{ind?.budget.shared_expense_share != null ? ` · ta part des dépenses communes : ${shareOf(ind.budget.shared_expense_share)}` : ""}
             · <button class="link" onclick={startEdit}>{hasPlan ? "Modifier mon budget" : "Fixer un budget"}</button></span>
         </div>
         <ul class="budget">
@@ -622,7 +624,7 @@
                   capital {money0(ind.budget.loan_principal_monthly_cents)} · intérêts {money0(ind.budget.loan_interest_monthly_cents)}{ind.budget.loan_insurance_monthly_cents ? ` · assurance ${money0(ind.budget.loan_insurance_monthly_cents)}` : ""}
                   {#each ind.budget.loan_account_ids as id, i}<button class="bridge" onclick={() => openAccount(id)}>{ind.budget.loan_account_ids.length > 1 ? `Crédit ${i + 1}` : "Voir le crédit"}</button>{/each}
                 </span>
-                {@const due = ind.budget.loan_principal_monthly_cents + ind.budget.loan_interest_monthly_cents + ind.budget.loan_insurance_monthly_cents}
+                {@const due = ind.budget.auto_loan_monthly_cents || ind.budget.loan_principal_monthly_cents + ind.budget.loan_interest_monthly_cents + ind.budget.loan_insurance_monthly_cents}
                 {#if row.real > due * 1.02 + 100 && due > 0}
                   <span class="field-warn small">{money0(row.real - due)} de plus que l'échéance du tableau ({money0(due)}) : assurance prélevée à part, ou autre crédit classé ici ?
                     <button class="bridge" onclick={() => openCat(row.key)}>Voir les opérations</button></span>

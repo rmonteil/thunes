@@ -183,7 +183,7 @@
         <div class="card kpi">
           <span class="cap">Il te reste</span>
           <b class="big num" class:down={f.current.left_cents < 0}>{money0(f.current.left_cents)}</b>
-          <span class="small muted">{f.current.rate !== null ? `${shareOf(f.current.rate)} de tes revenus${(f.current.co_holders_cents ?? 0) > 0 ? " et apports" : ""}` : "revenus − dépenses"}{(f.current.co_holders_cents ?? 0) < 0 ? ` · après ${money0(-f.current.co_holders_cents)} revenant aux autres titulaires` : ""}{f.current.placed_cents > 0 ? ` · dont ${money0(f.current.placed_cents)} placés` : ""}</span>
+          <span class="small muted">{f.current.rate !== null ? `${shareOf(f.current.rate)} mis de côté${(f.current.principal_cents ?? 0) > 0 ? `, avec ${money0(f.current.principal_cents ?? 0)} de crédit remboursé` : ""}` : r.complete ? "revenus − dépenses" : "mois en cours"}{(f.current.co_holders_cents ?? 0) < 0 ? ` · après ${money0(-f.current.co_holders_cents)} revenant aux autres titulaires` : ""}{f.current.placed_cents > 0 ? ` · dont ${money0(f.current.placed_cents)} placés` : ""}</span>
           {#if f.previous?.rate != null && f.current.rate !== null && r.complete}<span class="small muted">{shareOf(f.previous.rate)} en {prevName}</span>{/if}
         </div>
       {/if}
@@ -302,9 +302,13 @@
         </div>
         {#if r.worth.savings_cents !== null && r.worth.market_cents !== null}
           <p class="small split">
-            <span>Ton épargne (versements et crédits remboursés) : <b class="num">{signedMoney(r.worth.savings_cents)}</b></span>
+            <span>Placé et crédits remboursés : <b class="num">{signedMoney(r.worth.savings_cents)}</b></span>
+            {#if (r.worth.received_cents ?? 0) > 0}<span>Reçu par donation ou succession : <b class="num">{signedMoney(r.worth.received_cents ?? 0)}</b></span>{/if}
             <span>Marchés, cryptos et biens : <b class="num" class:up={r.worth.market_cents > 0} class:down={r.worth.market_cents < 0}>{signedMoney(r.worth.market_cents)}</b></span>
           </p>
+          {#if r.worth.savings_by_operations_cents != null}
+            <p class="small muted">Tes relevés montrent {money0(r.worth.savings_by_operations_cents)} mis de côté. L'écart vient souvent d'un autre crédit remboursé, d'un versement depuis un compte non suivi ou d'un décalage de fin de mois.</p>
+          {/if}
         {/if}
         <table class="compact worth">
           <tbody>

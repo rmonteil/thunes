@@ -298,6 +298,7 @@ mod tests {
                 rate: 0.015,
             }],
             lep: vec![],
+            ..Default::default()
         })
         .unwrap();
         let now = snapshot(today);

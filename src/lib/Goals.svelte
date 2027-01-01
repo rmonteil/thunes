@@ -89,7 +89,7 @@
       </div>
       <p class="lead">
         {#if (f.progress ?? 0) >= 1}
-          <b>C'est atteint</b> : ton patrimoine peut couvrir tes dépenses indéfiniment selon la règle des {pct(f.withdrawal_rate, 1)}.
+          <b>C'est atteint</b> : ton patrimoine peut couvrir tes dépenses selon la règle des {pct(f.withdrawal_rate, 1)}, avec une forte probabilité de tenir 30 ans.
         {:else if f.months_to_fire !== null && f.fire_date}
           Tu pourrais vivre de ton patrimoine vers <b>{date(f.fire_date)}</b>{f.fire_age ? `, à ${f.fire_age} ans` : ""}, dans {yearsMonths(f.months_to_fire)}.
         {:else}

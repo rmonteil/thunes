@@ -1158,6 +1158,21 @@ pub fn guide(inp: &Inputs) -> Guide {
                 Some(Link::Passive),
             );
             if diff > 0 && charges as f64 > rents as f64 * 0.3 {
+                let interest: Cents = inp
+                    .rentals
+                    .iter()
+                    .map(|r| r.interest_cents + r.insurance_cents)
+                    .sum();
+                // Loss: the gain below only counts the tax avoided this year.
+                let deficit = if charges > rents {
+                    format!(
+                        " Tes charges dépassent même tes loyers de {} : la part due à l'emprunt ({}) se déduit de tes loyers des 10 années suivantes ; celle due aux autres charges se déduit de tes autres revenus, jusqu'à 10 700 € par an.",
+                        euros(charges - rents),
+                        euros((interest - rents).max(0))
+                    )
+                } else {
+                    String::new()
+                };
                 let gain =
                     e.map(|e| e.saving(diff) + (diff as f64 * LAND_SOCIAL_RATE).round() as Cents);
                 b.push(
@@ -1167,7 +1182,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                     "2044",
                     "Loyers : le régime réel serait plus intéressant",
                     format!(
-                        "Tes intérêts et ton assurance d'emprunt, plus le forfait de 20 € de frais de gestion ({}), dépassent déjà les 30 % du micro-foncier ({}). Au réel (déclaration 2044), tu ajoutes aussi la taxe foncière et les travaux. Attention : ce choix t'engage pour 3 ans.",
+                        "Tes intérêts et ton assurance d'emprunt, plus le forfait de 20 € de frais de gestion ({}), dépassent déjà les 30 % du micro-foncier ({}). Au réel (déclaration 2044), tu ajoutes aussi la taxe foncière et les travaux.{deficit} Attention : ce choix t'engage pour 3 ans.",
                         euros(charges),
                         euros(rents - micro_taxable)
                     ),
@@ -2056,6 +2071,15 @@ mod tests {
             "{:?}",
             r.gain_cents
         );
+        // €11,000 of interest and insurance for €9,600 of rent: a loss of €1,420
+        // (with the €20 flat fee), carried over.
+        inp.rentals[0].interest_cents = 10_700_00;
+        let detail = item(&guide(&inp), "foncier_option_reel")
+            .unwrap()
+            .detail
+            .replace('\u{202f}', " ");
+        assert!(detail.contains("1 420 €"), "{detail}");
+        assert!(detail.contains("10 années suivantes"), "{detail}");
         inp.rents_cents = 20_000_00;
         assert_eq!(
             item(&guide(&inp), "foncier_reel").unwrap().group,

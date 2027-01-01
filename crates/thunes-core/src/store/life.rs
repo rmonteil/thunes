@@ -265,7 +265,10 @@ impl Store {
             rates: self
                 .list_accounts()?
                 .iter()
-                .map(|a| (a.id, crate::projection::expected_rate(a.kind, meta.get(&a.id))))
+                .map(|a| {
+                    let rate = crate::projection::expected_rate(a.kind, meta.get(&a.id), from);
+                    (a.id, rate)
+                })
                 .collect(),
         })
     }

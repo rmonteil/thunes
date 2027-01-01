@@ -2,17 +2,17 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Local, Months};
+use chrono::Local;
 use serde::Serialize;
 use tauri::State;
 use thunes_core::model::AccountKind;
 use thunes_core::people::Scope;
 use thunes_core::projection::{self, Assumption, Position, Projection, Scenario};
+use thunes_core::store::projections::SCENARIOS_KEY;
 use thunes_core::{Error, Result};
 
 use crate::AppState;
 
-const SCENARIOS_KEY: &str = "projection.scenarios";
 /// Simulated paths: enough for stable percentiles, computation < 100 ms.
 const PATHS: u32 = 3_000;
 
@@ -73,13 +73,8 @@ fn retirement_markers(s: &thunes_core::Store, scope: &Scope) -> Result<Vec<Retir
 /// Projections and applied everywhere: a scenario that kept its own
 /// (`inflation_custom`, before v0.56) takes the general assumption again.
 fn load_scenarios(s: &thunes_core::Store, reference: f64) -> Result<Vec<Scenario>> {
-    let Some(json) = s.get_setting(SCENARIOS_KEY)? else {
-        return Ok(vec![]);
-    };
-    let raw: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
-    Ok(raw
+    Ok(s.scenarios()?
         .into_iter()
-        .filter_map(|v| serde_json::from_value::<Scenario>(v).ok())
         .map(|sc| with_reference(sc, reference))
         .collect())
 }
@@ -112,7 +107,7 @@ fn fix_full_livret(mut sc: Scenario, livret_a_room_cents: i64) -> Scenario {
 /// schedule), first fill what remains under the Livret A ceiling
 /// (spread over a year), then go to the overflow account (life insurance by
 /// default). An already full Livret A receives nothing.
-fn default_scenario(
+pub(crate) fn default_scenario(
     monthly_savings_cents: i64,
     livret_a_room_cents: i64,
     per_exit_tmi: f64,
@@ -147,71 +142,6 @@ fn default_scenario(
     }
 }
 
-/// Current net worth of the scope, account by account (active accounts, non-zero value).
-fn positions(store: &thunes_core::Store, scope: &Scope) -> Result<Vec<Position>> {
-    let today = Local::now().date_naive();
-    let db = store.dashboard(scope, today)?;
-    let profile = store.finance_profile()?;
-    let properties = store.list_properties()?;
-    let ownership = store.ownership()?;
-    let persons = store.list_persons()?;
-    let selected = scope.resolve_persons(&persons);
-    let line_fees = store.line_fees(today)?;
-    Ok(db
-        .accounts
-        .iter()
-        .filter(|a| !a.account.archived && a.value_cents != 0)
-        .map(|a| {
-            let meta = profile.accounts.get(&a.account.id);
-            let age_years = meta
-                .and_then(|m| m.opened_on)
-                .map(|o| (today - o).num_days().max(0) as f64 / 365.25);
-            let annual_fee =
-                thunes_core::finance::fee::for_account(&a.account, &profile, &line_fees).rate;
-            // Real estate: gross value and outstanding principal, prorated to the share owned.
-            let loan = properties
-                .iter()
-                .find(|p| p.account_id == a.account.id)
-                .filter(|p| !p.loans.is_empty());
-            let (value_cents, debt_by_year) = match loan {
-                Some(prop) => {
-                    // Actual amortization schedule: deferral, tiers, early repayments.
-                    let debt_at = |y: u32| {
-                        let d = today
-                            .checked_add_months(Months::new(12 * y))
-                            .unwrap_or(today);
-                        (prop.loan_remaining_cents(d) as f64 * a.weight).round() as i64
-                    };
-                    let debts: Vec<i64> = (0..=60).map(debt_at).collect();
-                    (a.value_cents + debts[0], debts)
-                }
-                None => (a.value_cents, vec![]),
-            };
-            Position {
-                kind: a.account.kind,
-                value_cents,
-                // Tax basis: the amount paid in when known, otherwise the current value.
-                invested_cents: a.invested_cents,
-                age_years,
-                annual_fee,
-                debt_by_year,
-                fixed_rate: match (a.account.kind, meta.and_then(|m| m.opened_on)) {
-                    (AccountKind::Pel, Some(o)) => Some(projection::pel_rate(o)),
-                    _ => None,
-                },
-                // Dismembered asset: the nue-propriété (bare ownership) grows with the usufructuary's age.
-                share_outlook: ownership.share_outlook(
-                    a.account.id,
-                    &selected,
-                    &persons,
-                    today,
-                    60,
-                ),
-            }
-        })
-        .collect())
-}
-
 #[tauri::command(async)]
 pub fn projection_context(
     state: State<'_, AppState>,
@@ -233,14 +163,18 @@ pub fn projection_context(
         } else {
             0
         };
-        let positions = positions(s, &scope)?;
-        let livret_a: i64 = positions
+        let positions = s.projection_positions(&scope, today)?;
+        // Each Livret A has its own ceiling.
+        let livrets: Vec<i64> = positions
             .iter()
             .filter(|p| p.kind == AccountKind::LivretA)
-            .map(|p| p.value_cents)
-            .sum();
-        let room =
-            projection::deposit_ceiling_cents(AccountKind::LivretA).map_or(0, |c| c - livret_a);
+            .filter_map(|p| p.room_cents)
+            .collect();
+        let room = if livrets.is_empty() {
+            projection::deposit_ceiling_cents(AccountKind::LivretA).unwrap_or(0)
+        } else {
+            livrets.iter().sum()
+        };
         let current_tmi = tax.as_ref().map(|t| t.marginal_rate);
         let scenarios: Vec<Scenario> = scenarios
             .into_iter()
@@ -302,7 +236,7 @@ pub async fn run_projections(
     let scope = scope.unwrap_or_default();
     let (positions, reference, couple) = state.with_store(|s| {
         Ok((
-            positions(s, &scope)?,
+            s.projection_positions(&scope, Local::now().date_naive())?,
             s.finance_profile()?.inflation,
             married_couple(s)?,
         ))

@@ -35,6 +35,7 @@ mod life;
 mod operations;
 mod people;
 mod photos;
+pub mod projections;
 mod projects;
 mod reconcile;
 mod retirement;
@@ -1318,7 +1319,32 @@ impl Store {
         history.reverse();
         let mut report = realestate::report(&p, history, index, today);
         report.owner_gains = self.dismembered_gains(&p, report.market_value_cents, today)?;
+        if report.owner_gains.is_empty() {
+            report.gain = realestate::capital_gain_shared(
+                &p,
+                report.market_value_cents,
+                today,
+                &self.holder_shares(&p)?,
+            );
+        }
         Ok(report)
+    }
+
+    /// Share of the property (0..1) of each tracked owner, to assess their tax
+    /// thresholds one by one.
+    pub fn holder_shares(&self, p: &Property) -> Result<Vec<f64>> {
+        let owners: Vec<f64> = self
+            .ownership()?
+            .owners_of(p.account_id)
+            .iter()
+            .filter(|o| o.right != crate::people::Right::Usufruct)
+            .map(|o| f64::from(o.share_bp) / f64::from(crate::people::FULL_SHARE))
+            .collect();
+        Ok(if owners.is_empty() {
+            vec![p.share()]
+        } else {
+            owners
+        })
     }
 
     /// Sale of a property whose usufruit is still running: each tracked nu-propriétaire

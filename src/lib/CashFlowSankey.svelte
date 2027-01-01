@@ -145,7 +145,7 @@
         {
           type: "sankey",
           // Phone: narrower margins, name and amount on two lines, long names cut.
-          left: viewport.phone ? 112 : 220,
+          left: viewport.phone ? 112 : 250,
           right: viewport.phone ? 118 : 260,
           top: 34,
           bottom: 8,

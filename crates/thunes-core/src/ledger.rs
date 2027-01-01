@@ -110,6 +110,12 @@ pub struct Filter {
     pub offset: usize,
     /// Number of rows returned (default 200).
     pub limit: Option<usize>,
+    /// Starts at the first month the history fully covers: for averages.
+    pub full_months: bool,
+    /// Current day (set by the backend): its month is not over, so it doesn't
+    /// count in the averages.
+    #[serde(skip)]
+    pub today: Option<NaiveDate>,
     /// Who earns what (set by the backend, never sent by the screens).
     #[serde(skip)]
     pub attribution: Option<Attribution>,
@@ -497,8 +503,15 @@ pub struct Overview {
     pub first: Option<NaiveDate>,
     pub last: Option<NaiveDate>,
     pub months: Vec<MonthStat>,
+    /// Averages over the complete months only ([`Self::months_counted`]).
     pub avg_income_cents: Cents,
     pub avg_expense_cents: Cents,
+    pub months_counted: usize,
+    /// No complete month: the averages are the totals to date, no conclusion to
+    /// draw from them yet.
+    pub in_progress: bool,
+    /// What was put aside, per month (whole scope only, set by [`crate::store`]).
+    pub saved: Option<crate::finance::Saved>,
     pub categories: Vec<CategoryStat>,
     pub top_counterparties: Vec<CounterpartyStat>,
     pub largest_expenses: Vec<LedgerOp>,
@@ -831,6 +844,31 @@ pub fn overview(
                 .1 += 1;
         }
     }
+    // Averages start at the first month fully covered, if there is a later one.
+    let current = f.today.map(|d| d.with_day(1).unwrap_or(d));
+    let full_from = cov
+        .values()
+        .map(|c| c.0)
+        .min()
+        .map(crate::finance::categorize::first_full_month)
+        .filter(|d| {
+            let end = match (f.to, current) {
+                (Some(t), Some(c)) => t.min(c.pred_opt().unwrap_or(c)),
+                (t, c) => t.or(c).unwrap_or(NaiveDate::MAX),
+            };
+            *d <= end
+        });
+    let raised;
+    let f = match full_from.filter(|d| f.full_months && f.from.is_none_or(|x| *d > x)) {
+        Some(d) => {
+            raised = Filter {
+                from: Some(d),
+                ..f.clone()
+            };
+            &raised
+        }
+        None => f,
+    };
     let coverage = cov
         .into_iter()
         .map(
@@ -1164,10 +1202,29 @@ pub fn overview(
             income_cents,
         })
         .collect();
-    let n = months.len().max(1) as i64;
-    o.avg_co_holders_cents = o.co_holders_cents / n;
-    o.avg_income_cents = o.income_cents / n;
-    o.avg_expense_cents = o.expense_cents / n;
+    // The month in progress and a month the history only partly covers don't count.
+    let counted_month = |m: &MonthStat| {
+        current.is_none_or(|c| m.month < month_key(c))
+            && full_from.is_none_or(|d| m.month >= month_key(d))
+    };
+    let complete: Vec<&MonthStat> = months.values().filter(|m| counted_month(m)).collect();
+    o.months_counted = complete.len();
+    o.in_progress = complete.is_empty() && !months.is_empty();
+    let n = if complete.is_empty() {
+        1
+    } else {
+        complete.len() as i64
+    };
+    let average = |get: fn(&MonthStat) -> Cents, total: Cents| -> Cents {
+        if complete.is_empty() {
+            return total;
+        }
+        (complete.iter().map(|m| get(m)).sum::<Cents>() as f64 / n as f64).round() as Cents
+    };
+    o.avg_co_holders_cents = average(|m| m.co_holders_cents, o.co_holders_cents);
+    o.avg_income_cents = average(|m| m.income_cents, o.income_cents);
+    o.avg_expense_cents = average(|m| m.expense_cents, o.expense_cents);
+    drop(complete);
     o.months = months.into_values().collect();
     o.unknown_share = if o.expense_cents > 0 {
         unknown_expense as f64 / o.expense_cents as f64
@@ -1175,6 +1232,12 @@ pub fn overview(
         0.0
     };
 
+    // By category, the totals cover every month shown: so does their average.
+    let n = if o.months_counted > 0 {
+        o.months.len().max(1) as i64
+    } else {
+        n
+    };
     let mut categories: Vec<CategoryStat> = by_cat
         .into_iter()
         .map(|(key, (total, count))| CategoryStat {
@@ -1693,7 +1756,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["2026-09", "2026-10", "2026-11", "2026-12"]
         );
-        assert_eq!(all.avg_expense_cents, (90000 + 12050 + 2000) / 4);
+        // The history starts mid-September: averages begin in October.
+        assert_eq!(all.months_counted, 3);
+        assert_eq!(all.avg_expense_cents, 34_683);
         assert_eq!(all.coverage.len(), 2);
         assert_eq!(all.coverage[0].gaps, ["2026-11"]);
         assert_eq!(all.largest_expenses[0].row.id, 2);

@@ -950,6 +950,21 @@ pub(crate) fn label_stem(label: &str) -> String {
         .join(" ")
 }
 
+/// A history that starts later than this in a month doesn't cover it: counting
+/// that month as a full one would lower every average.
+const FULL_MONTH_LAST_START: u32 = 7;
+
+/// First month fully covered by a history starting on `first`.
+pub fn first_full_month(first: NaiveDate) -> NaiveDate {
+    let month = first.with_day(1).unwrap_or(first);
+    if first.day() <= FULL_MONTH_LAST_START {
+        return month;
+    }
+    month
+        .checked_add_months(chrono::Months::new(1))
+        .unwrap_or(month)
+}
+
 /// Analysis of current-account flows over the last `months` full months.
 /// `weights`: share of each account within the scope (absent = 0).
 pub fn spending(
@@ -976,6 +991,16 @@ pub fn spending_with(
     let start = first_of_month
         .checked_sub_months(chrono::Months::new(months))
         .unwrap_or(first_of_month);
+    // The month the history starts in is often partial: not counted, unless there
+    // is nothing else yet.
+    let start = ops
+        .iter()
+        .filter(|o| weights.get(&o.account_id).is_some_and(|w| *w > 0.0))
+        .map(|o| o.date)
+        .min()
+        .map(first_full_month)
+        .filter(|d| *d > start && *d < first_of_month)
+        .unwrap_or(start);
     let ops: Vec<&Operation> = ops
         .iter()
         .filter(|o| o.date >= start && o.date < first_of_month)
@@ -1014,7 +1039,9 @@ pub fn spending_with(
             continue;
         }
         count += 1;
-        let amount = o.amount_cents as f64 * counted;
+        // Rounded transaction by transaction, like the operations engine: the two
+        // totals are the same to the cent.
+        let amount = (o.amount_cents as f64 * counted).round();
         // The account share still belongs to the selection: the gap goes
         // between co-holders, as in ledger::overview (not on an account split
         // by what each person puts in).
@@ -1046,7 +1073,7 @@ pub fn spending_with(
         match *c {
             // Transfers between accounts held differently: only a shared
             // account makes them count (otherwise both legs cancel out or one is missing).
-            OpCategory::Internal if partial => co_holders += amount,
+            OpCategory::Internal if partial => co_holders += o.amount_cents as f64 * counted,
             OpCategory::Internal => {}
             OpCategory::Savings => entry.2 -= amount,
             OpCategory::Income(k) if amount > 0.0 => {

@@ -86,6 +86,10 @@ fn month_end(d: NaiveDate) -> NaiveDate {
         .unwrap_or(d)
 }
 
+/// Beyond this difference between declared and observed income, the PDF says so:
+/// its two ratios are then measured on very different bases.
+const INCOME_GAP: f64 = 0.2;
+
 /// Net worth at month end (at most 10 years), from the history.
 fn monthly_history(points: &[(NaiveDate, Cents)], today: NaiveDate) -> Vec<(NaiveDate, Cents)> {
     let Some(first) = points.iter().map(|p| p.0).min() else {
@@ -266,6 +270,7 @@ impl Store {
 
             // Negative balance: a loan or an overdraft, on the liabilities side.
             if s.value_cents < 0 || (a.kind == AccountKind::Credit && s.full_value_cents < 0) {
+                let credit_line = ind.debt.loans.iter().find(|l| l.account_id == a.id);
                 debts.push(DebtRow {
                     label: a.name.clone(),
                     nature: if a.kind == AccountKind::Credit {
@@ -279,9 +284,9 @@ impl Store {
                     },
                     borrowed_cents: None,
                     rate_pct: None,
-                    monthly_cents: None,
+                    monthly_cents: credit_line.map(|l| l.monthly_cents).filter(|m| *m > 0),
                     start_date: meta.get(&a.id).and_then(|m| m.opened_on),
-                    end_date: None,
+                    end_date: credit_line.and_then(|l| l.end_date),
                     remaining_cents: -s.full_value_cents,
                     counted_cents: -s.value_cents,
                     insurance: String::new(),
@@ -393,6 +398,28 @@ impl Store {
             (idx > 0).then(|| ind.wealth.net_cents - points[idx - 1].1)
         });
 
+        // A property received is neither savings nor a market effect: told apart.
+        let owned = self.owner_shares(scope)?;
+        let received_12m_cents: f64 = today
+            .checked_sub_months(Months::new(12))
+            .map(|from| {
+                self.list_properties().map(|l| {
+                    l.iter()
+                        .filter(|p| {
+                            p.acquisition.is_free()
+                                && p.purchase_date > from
+                                && p.purchase_date <= today
+                        })
+                        .map(|p| {
+                            (p.purchase_price_cents - p.loan_amount_cents()).max(0) as f64
+                                * owned.get(&p.account_id).copied().unwrap_or(0.0)
+                        })
+                        .sum()
+                })
+            })
+            .transpose()?
+            .unwrap_or(0.0);
+
         // Scope and family.
         let selected = scope.resolve_persons(&persons);
         let household: Vec<&crate::people::Person> = persons
@@ -464,6 +491,13 @@ impl Store {
             || notice.is_some())
         .then(|| Budget {
             income_monthly_cents: income,
+            contributions_monthly_cents: sv.contributions_monthly_cents,
+            savings_base_cents: sv.income_monthly_cents + sv.contributions_monthly_cents,
+            debt_income_monthly_cents: ind.debt.income_monthly_cents,
+            declared_income_gap_cents: Some(ind.budget.income_monthly_cents)
+                .filter(|d| *d > 0 && income > 0)
+                .filter(|d| (d - income).abs() as f64 > INCOME_GAP * income as f64),
+            exceptional_monthly_cents: sv.exceptional_monthly_cents,
             expenses_monthly_cents: ind.expenses.monthly_cents,
             expenses_source: match ind.expenses.source {
                 Source::Operations => "dépenses réelles, d'après les opérations".into(),
@@ -546,6 +580,7 @@ impl Store {
                 real_estate_net_cents: w.real_estate_net_cents,
                 financial_net_cents: w.financial_cents,
                 change_12m_cents,
+                received_12m_cents: received_12m_cents.round() as Cents,
             },
             by_category,
             by_person,
