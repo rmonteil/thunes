@@ -418,12 +418,6 @@ pub fn per_collectif_match_cap(year: i32) -> Cents {
     pass(year) * 16 / 100
 }
 
-/// Yearly cap of the income-tax exemption on invested intéressement or
-/// participation: 75 % of the PASS (€36,675 in 2027, service-public F2140, F2141).
-pub fn profit_sharing_cap(year: i32) -> Cents {
-    pass(year) * 75 / 100
-}
-
 /// A short French sentence telling the user which figures are used, when they
 /// are not the official ones of the year (None when they are).
 pub fn income_tax_note(r: &IncomeTax) -> Option<String> {
@@ -544,6 +538,5 @@ mod tests {
         assert_eq!(per_bounds(2027), (4_806_00, 38_448_00));
         assert_eq!(pee_match_cap(2027), 3_912_00);
         assert_eq!(per_collectif_match_cap(2027), 7_824_00);
-        assert_eq!(profit_sharing_cap(2027), 36_675_00);
     }
 }

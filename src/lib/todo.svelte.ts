@@ -7,7 +7,7 @@
 //   3. À compléter (to complete): missing data.
 // Transactions "À revoir" (to review) are not included: that is the state of a list, with its
 // counter on "Opérations" in the menu. Advice stays in the Santé (health)
-// card ("Conseils") on the home screen.
+// card ("Repères") on the home screen.
 import type { DataGap, PendingWork } from "./api";
 import { gaps } from "./gaps.svelte";
 import { work } from "./drafts.svelte";

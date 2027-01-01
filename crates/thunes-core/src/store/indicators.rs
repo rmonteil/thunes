@@ -11,11 +11,11 @@ use crate::error::Result;
 use crate::finance::categorize::Categorizer;
 use crate::finance::joint_transfers::{JointInput, TransferDay, transfer_days};
 use crate::finance::profile::FinanceProfile;
-use crate::finance::{self, Indicators, Inputs};
+use crate::finance::{self, HouseholdFacts, Indicators, Inputs};
 use crate::joint::{JointSettings, Plan};
 use crate::ledger::Attribution;
 use crate::model::Cents;
-use crate::people::{Person, Relation, Scope};
+use crate::people::{Person, Relation, Right, Scope};
 
 impl Store {
     /// Indicators of a scope on a date.
@@ -105,6 +105,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let line_fees = s.line_fees(today)?;
     let standing = s.list_standing_orders()?;
     let joint_ctx = joint_context(s, &people)?;
+    let household_facts = household_facts(s, &accounts, &people, me, today)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
         valuations: &valuations,
@@ -134,6 +135,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         freelance_due_cents: freelance_due,
         attribution: Some(&attribution),
         joint: joint_ctx.input(&attribution),
+        household_facts: &household_facts,
     }))
 }
 
@@ -178,6 +180,53 @@ fn joint_context(s: &Store, people: &[Person]) -> Result<JointContext> {
         plans,
         names,
     })
+}
+
+/// Holders of each account and tax households. A minor child of the household
+/// files with "Moi"; an adult one is presumed attached until 25 (studies) for the
+/// PEA ceiling only.
+fn household_facts(
+    s: &Store,
+    accounts: &[crate::model::Account],
+    people: &[Person],
+    me: i64,
+    today: NaiveDate,
+) -> Result<HouseholdFacts> {
+    let ownership = s.ownership()?;
+    let joint = s.joint_taxation()?;
+    let mut facts = HouseholdFacts {
+        joint_household: joint.then_some(me),
+        cash: s.securities_cash()?,
+        ..Default::default()
+    };
+    for a in accounts {
+        let owners = ownership.owners_of(a.id);
+        let usufruct = owners.iter().any(|o| o.right == Right::Usufruct);
+        facts.owners.insert(
+            a.id,
+            owners
+                .iter()
+                .filter(|o| !usufruct || o.right != Right::BareOwnership)
+                .map(|o| o.person_id)
+                .collect(),
+        );
+    }
+    for p in people.iter().filter(|p| p.in_household && !p.archived) {
+        let age = p.age_at(today);
+        match p.relation {
+            Relation::Spouse if joint => {
+                facts.tax_household.insert(p.id, me);
+            }
+            Relation::Child if age.is_some_and(|a| a < 18) => {
+                facts.tax_household.insert(p.id, me);
+            }
+            Relation::Child if age.is_some_and(|a| a < 25) => {
+                facts.attached_children.insert(p.id);
+            }
+            _ => {}
+        }
+    }
+    Ok(facts)
 }
 
 /// Main holder of each account (the first owner).

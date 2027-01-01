@@ -5,8 +5,9 @@
   import { onMount } from "svelte";
   import {
     api, errorMessage,
-    type Account, type AccountKind, type VaultInfo, type FinanceProfile, type Indicators, type OperationsOverview, type Person,
+    type Account, type AccountKind, type VaultInfo, type FinanceProfile, type Indicators, type OperationsOverview, type Person, type Territory,
   } from "./api";
+  import { patchProfile } from "./profile";
   import Investments from "./Investments.svelte";
   import UsagePicker from "./UsagePicker.svelte";
   import { detectUsages, saveUsages, usages } from "./usages.svelte";
@@ -16,10 +17,13 @@
     import CustomCategoryForm from "./CustomCategoryForm.svelte";
   import { customCats, refreshCustomCats } from "./customCategories.svelte";
   import Help from "./Help.svelte";
-  import { CUSTOM_CAT_HELP, RULE_HELP, USAGE_HELP, VAULTS_HELP } from "./help";
+  import { CUSTOM_CAT_HELP, RULE_HELP, TERRITORY_HELP, USAGE_HELP, VAULTS_HELP } from "./help";
   import { categoryLabel, customKey } from "./financeLabels";
   import { date, money0 } from "./format";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
+
+  let territory = $state<Territory>("metropole");
+  onMount(() => void api.financeProfile().then((p) => (territory = p?.territory ?? "metropole")).catch(() => {}));
 
   // Backup and password: without them, a disk failure wipes everything.
   let lastBackup = $state<string | null>(null);
@@ -303,6 +307,13 @@
         Afficher quand même toutes les pages dans le menu
         <Help entry={{ text: `Une page apparaît aussi d'elle-même dès qu'elle sert : Mes cryptos avec un compte crypto, Immobilier avec un bien ou un crédit, Compte commun avec un compte à plusieurs titulaires, Factures avec une facture. La recherche (${shortcut("Ctrl+K")}) trouve toujours toutes les pages.` }} />
       </label>
+      <label class="field territory"><span>Tu habites <Help entry={TERRITORY_HELP} /></span>
+        <select class="input" value={territory} onchange={(e) => { territory = e.currentTarget.value as Territory; patchProfile({ territory }).catch(() => {}); }}>
+          <option value="metropole">En métropole</option>
+          <option value="antilles_reunion">En Guadeloupe, en Martinique ou à La Réunion</option>
+          <option value="guyane_mayotte">En Guyane ou à Mayotte</option>
+        </select>
+      </label>
     </section>
     <section class="card" id="apparence">
       <h3>Affichage</h3>
@@ -401,6 +412,7 @@
 </div>
 
 <style>
+  .territory { max-width: 360px; }
   .vault-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
   .vault-form .field { flex: 1; min-width: 220px; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }

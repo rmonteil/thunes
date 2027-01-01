@@ -227,6 +227,21 @@ fn dividends_from_notices_are_not_counted_twice() {
     assert_eq!(year(&r, 2026).done_cents, 115_00);
 }
 
+/// SCPI distributions are received gross and taxed as rental income.
+#[test]
+fn scpi_distributions_are_taxed_like_rents() {
+    let mut f = F::new("2026-06-30");
+    f.account(3, AccountKind::CurrentAccount);
+    f.op(
+        op(3, "2026-04-10", "VIR SCPI PIERRE T1", 100_00),
+        OpCategory::Income(IncomeKind::Dividends),
+    );
+    f.tmi = 0.30;
+    let r = f.run();
+    assert_eq!(r.next_12m.dividends_cents, 100_00);
+    assert_eq!(r.next_12m_after_tax.dividends_cents, 52_80);
+}
+
 #[test]
 fn rents_from_operations_then_budget() {
     let mut f = F::new("2026-06-30");
@@ -325,7 +340,7 @@ fn regulated_rates() {
     };
     assert_eq!(
         livret_rate(AccountKind::Pel, d("2026-01-01"), Some(&meta)),
-        (0.035, RateSource::AtOpening)
+        (0.025, RateSource::AtOpening)
     );
     let recent = crate::finance::profile::AccountMeta {
         opened_on: Some(d("2011-06-01")),
@@ -342,7 +357,7 @@ fn regulated_rates() {
     );
     assert_eq!(
         rates::tax_rate(AccountKind::Pel, Some(d("2011-06-01")), d("2026-05-01")),
-        0.172
+        PFU_PEL
     );
     assert_eq!(
         livret_rate(AccountKind::OtherSavingsAccount, d("2026-01-01"), None),
@@ -356,6 +371,48 @@ fn regulated_rates() {
         rates::tax_rate(AccountKind::Lep, None, d("2026-01-01")),
         0.0
     );
+}
+
+/// Official rates excluding the State premium (F16140) and the examples of the
+/// professional audit of 01/01/2027.
+#[test]
+fn pel_rates_by_opening_date() {
+    use rates::pel_rate;
+    for (opened, rate) in [
+        ("1999-07-01", 0.0261),
+        ("2000-06-01", 0.0327),
+        ("2003-07-31", 0.0327),
+        ("2008-03-01", 0.025),
+        ("2015-01-31", 0.025),
+        ("2015-02-01", 0.02),
+        ("2016-03-01", 0.015),
+        ("2020-05-01", 0.01),
+        ("2023-06-01", 0.02),
+        ("2024-03-01", 0.0225),
+        ("2025-03-01", 0.0175),
+        ("2026-12-31", 0.02),
+        ("2027-01-05", 0.025),
+    ] {
+        assert_eq!(pel_rate(d(opened)), Some(rate), "{opened}");
+    }
+    assert_eq!(pel_rate(d("1999-06-30")), None);
+    let interest = |balance: f64, opened| balance * pel_rate(d(opened)).unwrap();
+    assert_eq!(interest(10_000.0, "2027-01-05"), 250.0);
+    assert_eq!(interest(30_000.0, "2008-03-01"), 750.0);
+}
+
+/// PEL opened before 2018: income tax from the 13th year.
+#[test]
+fn old_pel_pays_income_tax_after_twelve_years() {
+    let tax = |opened, on| {
+        let interest = 40_000.0 * rates::pel_rate(d(opened)).unwrap();
+        interest * rates::tax_rate(AccountKind::Pel, Some(d(opened)), d(on))
+    };
+    assert!((tax("2009-04-01", "2027-01-01") - 300.0).abs() < 1e-9);
+    assert!((tax("2009-04-01", "2021-03-31") - 172.0).abs() < 1e-9);
+    assert!((tax("2009-04-01", "2021-04-01") - 300.0).abs() < 1e-9);
+    // No such limit for a CEL.
+    assert_eq!(rates::tax_rate(AccountKind::Cel, Some(d("2009-04-01")), d("2027-01-01")), 0.172);
 }
 
 #[test]

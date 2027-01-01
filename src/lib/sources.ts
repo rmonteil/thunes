@@ -39,13 +39,28 @@ export const SOURCES = {
   // Regulated savings
   livret_a: { label: "Livret A : plafond et taux", site: SP, url: sp("F2365") },
   ldds: { label: "LDDS : plafond et taux", site: SP, url: sp("F2368") },
-  lep: { label: "LEP : plafond, taux, anciens taux, revenus à ne pas dépasser", site: SP, url: sp("F2367") },
+  lep: { label: "LEP : plafond, taux, anciens taux, revenus à ne pas dépasser", site: SP, url: sp("F2367"), checked: "01/01/2027" },
   livret_jeune: { label: "Livret jeune : plafond", site: SP, url: sp("F2904") },
-  pel: { label: "PEL : plafond, taux selon la date d'ouverture, fiscalité", site: SP, url: sp("F16140") },
+  pel: { label: "PEL : plafond, taux selon la date d'ouverture, fiscalité", site: SP, url: sp("F16140"), checked: "01/01/2027" },
   cel: { label: "CEL : plafond, taux, fiscalité", site: SP, url: sp("F16136") },
-  fgdr: { label: "Garantie des dépôts : 100 000 € par banque", site: "garantiedesdepots.fr", url: "https://www.garantiedesdepots.fr/fr" },
+  fgdr: { label: "Garantie des dépôts : 100 000 € par banque", site: "garantiedesdepots.fr", url: "https://www.garantiedesdepots.fr/fr", checked: "01/01/2027" },
+  fgdr_accounts: {
+    label: "Garantie des dépôts : par personne et par banque, compte joint partagé, livrets garantis par l'État à part",
+    site: "garantiedesdepots.fr",
+    url: "https://www.garantiedesdepots.fr/fr/connaitre-mes-garanties/je-detiens-des-comptes-et-des-livrets-bancaires-quelles-sont-mes-garanties",
+    checked: "01/01/2027",
+  },
+  fgdr_securities: {
+    label: "Garantie des titres : 70 000 € par personne et par établissement",
+    site: "garantiedesdepots.fr",
+    url: "https://www.garantiedesdepots.fr/fr/connaitre-mes-garanties/je-possede-des-titres",
+    checked: "01/01/2027",
+  },
+  employee_savings: { label: "Plan d'épargne entreprise (PEE) : abondement, blocage, cas de déblocage", site: SP, url: sp("F2142"), checked: "01/01/2027" },
+  profit_sharing: { label: "Intéressement et participation : exonération et déblocage", site: SP, url: sp("F2140"), checked: "01/01/2027" },
+  securities_sale: { label: "Vente de titres : flat tax ou barème, moins-values reportables, renonciation à l'option", site: SP, url: sp("F21618"), checked: "01/01/2027" },
   // Stock market
-  pea: { label: "PEA : plafonds, retraits avant et après 5 ans", site: SP, url: sp("F2385") },
+  pea: { label: "PEA : plafonds, retraits avant et après 5 ans", site: SP, url: sp("F2385"), checked: "01/01/2027" },
   pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
   investment_income: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
   // Life insurance and retirement
@@ -77,7 +92,6 @@ export const SOURCES = {
   quarter_income: { label: "Revenu qui valide un trimestre", site: SP, url: sp("F1761"), checked: JAN },
   pension_children: { label: "Enfants et retraite : trimestres, surcote parentale, majoration", site: SP, url: sp("F16336"), checked: JAN },
   civil_pension: { label: "Retraite des fonctionnaires : calcul, minimum garanti", site: SP, url: sp("F13300"), checked: JAN },
-  employee_savings: { label: "Plan d'épargne entreprise : abondement, blocage", site: SP, url: sp("F2142"), checked: JAN },
   agirc_arrco: {
     label: "Valeur du point Agirc-Arrco",
     site: "agirc-arrco.fr",

@@ -390,6 +390,11 @@ const HEALTH_INSURERS: &[&str] = &[
     "COMPLEMENTAIRE SANTE",
 ];
 
+/// Label naming a SCPI: what it pays is taxed as rental income, not as a dividend.
+pub fn is_scpi(label: &str) -> bool {
+    matches_words(&format!("{} ", normalize(label)), "SCPI")
+}
+
 /// Built-in rules (labels of French banks, uppercase without accents).
 const BUILTIN: &[(&str, OpCategory)] = &[
     // Income
@@ -625,6 +630,7 @@ const BUILTIN: &[(&str, OpCategory)] = &[
     ("BINANCE", Savings),
     ("TRADE REPUBLIC", Savings),
     ("EPARGNE", Savings),
+    ("SCPI", Savings),
     ("CAISSE D EPARGNE", OpCategory::Unknown),
     ("CAISSE D'EPARGNE", OpCategory::Unknown),
     // Transfers between one's own accounts
@@ -804,6 +810,16 @@ impl Categorizer {
             let l = format!("{} ", normalize(&label));
             if HEALTH_INSURERS.iter().any(|p| matches_words(&l, p)) {
                 return OpCategory::Expense(ExpenseKind::Health);
+            }
+        }
+        // Money received from a SCPI: its periodic distribution, unless shares are sold.
+        if o.amount_cents > 0 && is_scpi(&label) {
+            let l = normalize(&label);
+            if !["RETRAIT", "CESSION", "VENTE", "RACHAT", "REMBOURSEMENT"]
+                .iter()
+                .any(|w| l.contains(w))
+            {
+                return OpCategory::Income(IncomeKind::Dividends);
             }
         }
         c
@@ -1262,6 +1278,27 @@ mod tests {
             c.by_label("VIR PENSION ALIMENTAIRE"),
             d(ExpenseKind::Children)
         );
+    }
+
+    #[test]
+    fn scpi_distributions_are_income() {
+        let c = Categorizer::new(&[]);
+        let op = |label: &str, amount_cents| Operation {
+            account_id: 1,
+            date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(),
+            label: label.into(),
+            counterparty: None,
+            amount_cents,
+            category: None,
+            splits: vec![],
+            split: None,
+            exceptional: false,
+        };
+        let cat = |label, amount| c.by_operation(&op(label, amount));
+        let income = OpCategory::Income(IncomeKind::Dividends);
+        assert_eq!(cat("VIR SCPI PIERRE T1 2026", 120_00), income);
+        assert_eq!(cat("VIR SCPI PIERRE CESSION PARTS", 9_000_00), OpCategory::Savings);
+        assert_eq!(cat("VIR SCPI PIERRE SOUSCRIPTION", -5_000_00), OpCategory::Savings);
     }
 
     #[test]

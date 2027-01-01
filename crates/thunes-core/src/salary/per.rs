@@ -244,6 +244,8 @@ fn compare(v: Cents, s: Cents, exit: &ExitGuess, couple: bool) -> Compared {
                     tmi: exit.tmi,
                     per_deducted: deducted,
                     couple,
+                    // Taken out in instalments: every euro at the exit bracket.
+                    ..Default::default()
                 },
             )
     };
@@ -451,11 +453,11 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
             };
             (
                 "PER : aucune économie d'impôt pour toi".into(),
-                format!("{why} Les sommes versées seraient en plus imposées à la sortie. Préfère le PEA ou l'assurance vie, sans blocage.{credits_note} {carry}"),
+                format!("{why} Les sommes versées seraient en plus imposées à la sortie. Un PEA ou une assurance vie ne bloque pas l'argent jusqu'à la retraite.{credits_note} {carry}"),
             )
         }
         Verdict::NotWorthwhile => (
-            "PER : pas intéressant pour toi aujourd'hui".into(),
+            "PER : pas d'avantage dans ton cas aujourd'hui".into(),
             format!(
                 "Verser {} ne ferait baisser ton impôt que de {} ({}), à peine plus que l'impôt payé à la sortie.{reductions_note} {compare} Un {} fait aussi bien sans bloquer l'argent.{credits_note} {carry}",
                 euros(a.amount_cents),
@@ -466,13 +468,13 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
         ),
         Verdict::NotNow => {
             let first = if inp.precaution_gap_cents > 0 {
-                format!("complète d'abord ton épargne de précaution ({} manquants)", euros(inp.precaution_gap_cents))
+                format!("ton épargne de précaution n'est pas encore complète ({} manquants)", euros(inp.precaution_gap_cents))
             } else {
-                "ton budget ne laisse pas d'épargne aujourd'hui : commence par dégager une marge chaque mois".to_string()
+                "ton budget ne laisse pas d'épargne aujourd'hui".to_string()
             };
             (
-                format!("Ensuite, un PER : environ {} d'impôt en moins pour {}", euros(a.saving_cents), euros(a.amount_cents)),
-                format!("Le PER est intéressant pour toi, mais l'argent y est bloqué jusqu'à la retraite : {first}.{reductions_note} {compare}{credits_note}{old_note}"),
+                format!("PER, plus tard : environ {} d'impôt en moins pour {}", euros(a.saving_cents), euros(a.amount_cents)),
+                format!("Le calcul est favorable, mais l'argent y est bloqué jusqu'à la retraite et {first}.{reductions_note} {compare}{credits_note}{old_note}"),
             )
         }
         Verdict::Neutral => (
@@ -501,7 +503,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
                 _ => String::new(),
             };
             (
-                format!("Verser {} sur un PER : environ {} d'impôt en moins", euros(a.amount_cents), euros(a.saving_cents)),
+                format!("PER : {} versés feraient environ {} d'impôt en moins", euros(a.amount_cents), euros(a.saving_cents)),
                 format!(
                     "Soit {} du versement, calculé sur ton impôt réel. Plafond {ceiling_src} : reste {}{paid_note}.{limit}{cap}{reductions_note} {compare} {unlock} {year_end}{credits_note}{old_note}",
                     rate_str(a.saving_rate),

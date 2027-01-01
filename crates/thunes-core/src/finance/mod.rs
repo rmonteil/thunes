@@ -16,7 +16,7 @@ pub mod joint_transfers;
 pub mod profile;
 pub mod split;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
@@ -28,9 +28,9 @@ use crate::realestate::{Property, Usage};
 use categorize::{KindAmount, Operation, Spending};
 use profile::{ExpenseKind, FinanceProfile, IncomeKind, SavingsSource};
 
-// ------------------------------------------------------------------ 2026 benchmarks
+// ------------------------------------------------------------------ benchmarks
 
-/// 2026 contribution ceilings (excluding capitalized interest), in cents.
+/// Contribution ceilings (excluding capitalized interest), in cents.
 pub fn ceiling_cents(kind: AccountKind) -> Option<Cents> {
     match kind {
         AccountKind::LivretA => Some(22_950_00),
@@ -81,7 +81,26 @@ pub const INSEE_MEDIAN_BY_AGE: [(u32, u32, &str, Cents); 6] = [
 /// Median across all ages, same source.
 pub const INSEE_MEDIAN_ALL_CENTS: Cents = 205_100_00;
 
+/// PEA of an adult child attached to their parents' tax household (F2385).
+pub const PEA_ATTACHED_CHILD_CEILING_CENTS: Cents = 20_000_00;
+
 // ------------------------------------------------------------------ inputs
+
+/// Holders and tax households, for the rules that apply per person or per tax
+/// household rather than per account.
+#[derive(Debug, Clone, Default)]
+pub struct HouseholdFacts {
+    /// Every holder of each account (absent: the main holder alone).
+    pub owners: HashMap<i64, Vec<i64>>,
+    /// Tax household of each person, named after one of its members (absent: alone).
+    pub tax_household: HashMap<i64, i64>,
+    /// The tax household of a couple taxed jointly.
+    pub joint_household: Option<i64>,
+    /// Adult children presumably still attached to their parents' tax household.
+    pub attached_children: HashSet<i64>,
+    /// Uninvested cash of the brokerage accounts (PEA, securities account).
+    pub cash: BTreeMap<i64, Cents>,
+}
 
 /// Everything the indicators need.
 pub struct Inputs<'a> {
@@ -145,6 +164,8 @@ pub struct Inputs<'a> {
     pub freelance_due_cents: Cents,
     /// Who earns what (income counted for its earner, contributions set apart).
     pub attribution: Option<&'a crate::ledger::Attribution>,
+    /// Who holds what and who files taxes with whom.
+    pub household_facts: &'a HouseholdFacts,
     /// Joint account: transfers to expect from each person (« Compte commun »).
     pub joint: Option<joint_transfers::JointInput<'a>>,
 }
@@ -399,6 +420,9 @@ pub struct CeilingLine {
     pub from_invested: bool,
     pub fill: f64,
     pub room_cents: Cents,
+    /// PEA of an adult child attached to their parents' tax household: ceiling of
+    /// €20,000 as long as they are.
+    pub attached_child: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -413,10 +437,22 @@ pub struct Maturity {
     /// Opening date not entered: the first known value is used (the contract
     /// is at least that old, so the real maturity is earlier).
     pub opened_estimated: bool,
-    /// Assurance vie older than 8 years: a withdrawal is possible this year free
-    /// of income tax (€4,600 allowance on the gains portion; €9,200 for a
-    /// married or PACS couple). Only social contributions remain due.
-    pub tax_free_withdrawal_cents: Option<Cents>,
+}
+
+/// What a tax household can withdraw this year free of income tax from its
+/// life-insurance contracts older than 8 years. One allowance for all of them;
+/// the social levies remain due.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LifeInsuranceWithdrawal {
+    /// Couple taxed jointly: €9,200 instead of €4,600.
+    pub joint: bool,
+    pub allowance_cents: Cents,
+    /// Largest withdrawal covered, starting with the contracts with the smallest share of gains.
+    pub withdrawal_cents: Cents,
+    /// Gains inside that withdrawal.
+    pub gains_cents: Cents,
+    /// Contracts concerned, in the order used.
+    pub accounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -444,6 +480,7 @@ pub struct PerCeiling {
 pub struct Ceilings {
     pub accounts: Vec<CeilingLine>,
     pub maturities: Vec<Maturity>,
+    pub life_insurance: Vec<LifeInsuranceWithdrawal>,
     pub per: Vec<PerCeiling>,
 }
 
@@ -452,6 +489,10 @@ pub struct InstitutionExposure {
     pub institution: String,
     pub deposits_cents: Cents,
     pub total_cents: Cents,
+    /// Deposits of the person who has the most there (joint accounts split equally).
+    pub max_person_cents: Cents,
+    /// Someone is above the guarantee: €100,000 per person and per bank, and as
+    /// much again for the Livret A, LDDS and LEP.
     pub over_guarantee: bool,
 }
 
@@ -1397,7 +1438,7 @@ fn returns(
     let (mut wsum, mut vsum) = (0.0, 0.0);
     for t in tracks {
         let value = t.net(today);
-        let expected = default_assumption(t.account.kind).annual_return;
+        let expected = default_assumption(t.account.kind, today).annual_return;
         if value > 0.0 {
             wsum += value * expected;
             vsum += value;
@@ -1509,7 +1550,7 @@ fn fees(
         }
         let est = fee::for_account(&t.account, profile, line_fees);
         let fee = est.rate;
-        let r = default_assumption(t.account.kind).annual_return;
+        let r = default_assumption(t.account.kind, today).annual_return;
         let cost = value * ((1.0 + r).powi(20) - (1.0 + r - fee).powi(20));
         lines.push(FeeLine {
             account_id: t.account.id,
@@ -1537,8 +1578,47 @@ fn fees(
 
 // ------------------------------------------------------------------ ceilings
 
-/// Annual allowance on the gains of an assurance vie withdrawal after 8 years (single person).
-const AV_GAINS_ALLOWANCE_CENTS: Cents = 4_600_00;
+/// Shares the yearly allowance of each tax household between its mature contracts
+/// `(tax household, name, value, invested)`.
+fn life_insurance_withdrawals(
+    contracts: Vec<(Option<i64>, String, Cents, Cents)>,
+    joint_household: Option<i64>,
+) -> Vec<LifeInsuranceWithdrawal> {
+    let mut households: BTreeMap<Option<i64>, Vec<(String, f64, f64)>> = BTreeMap::new();
+    for (household, name, value, invested) in contracts {
+        if value > invested && invested > 0 {
+            households
+                .entry(household)
+                .or_default()
+                .push((name, value as f64, (value - invested) as f64));
+        }
+    }
+    households
+        .into_iter()
+        .map(|(household, mut list)| {
+            let joint = household.is_some() && household == joint_household;
+            let allowance = crate::projection::life_insurance_allowance_cents(joint);
+            list.sort_by(|a, b| (a.2 / a.1).total_cmp(&(b.2 / b.1)));
+            let (mut left, mut withdrawal, mut names) = (allowance as f64, 0.0, vec![]);
+            for (name, value, gains) in list {
+                if left < 1.0 {
+                    break;
+                }
+                let used = gains.min(left);
+                withdrawal += value * used / gains;
+                left -= used;
+                names.push(name);
+            }
+            LifeInsuranceWithdrawal {
+                joint,
+                allowance_cents: allowance,
+                withdrawal_cents: c(withdrawal),
+                gains_cents: allowance - c(left),
+                accounts: names,
+            }
+        })
+        .collect()
+}
 
 /// Tax milestone of an envelope: 8 years for the assurance vie, 5 years for the PEA.
 pub fn maturity_years(kind: AccountKind) -> Option<u32> {
@@ -1558,6 +1638,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     let today = inp.today;
     let mut accounts = vec![];
     let mut maturities = vec![];
+    let mut contracts = vec![];
     // PEA and PEA-PME: the ceiling is assessed on the highest total paid in (a
     // withdrawal does not free up room), and the two plans of a single holder
     // share €225,000.
@@ -1582,10 +1663,15 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     }
     for t in tracks.iter().filter(|t| !t.account.archived) {
         let kind = t.account.kind;
-        if let Some(limit) = ceiling_cents(kind) {
+        if let Some(mut limit) = ceiling_cents(kind) {
             // The ceiling is per account (hence per holder): no weighting.
             let (used, from_invested) = used_of(t);
             let h = holder(t.account.id);
+            let attached_child = kind == AccountKind::Pea
+                && h.is_some_and(|p| inp.household_facts.attached_children.contains(&p));
+            if attached_child {
+                limit = PEA_ATTACHED_CHILD_CEILING_CENTS;
+            }
             let room = match kind {
                 AccountKind::Pea | AccountKind::PeaPme => {
                     let pea = pea_used.get(&(h, AccountKind::Pea)).copied().unwrap_or(0);
@@ -1612,6 +1698,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
                 from_invested,
                 fill: (limit - room) as f64 / limit as f64,
                 room_cents: room,
+                attached_child,
             });
         }
         if maturity_years(kind).is_none() {
@@ -1625,15 +1712,19 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         let opened = typed.or_else(|| t.first_date());
         let matures = opened.and_then(|o| matures_on(kind, o));
         let mature = matures.is_some_and(|m| m <= today);
-        // Annual gains harvesting: €4,600 of gains come out free of income tax.
-        let value = t.gross_at(today);
-        let tax_free_withdrawal_cents = match (kind, mature, t.invested_at(today)) {
-            (AccountKind::LifeInsurance, true, Some(inv)) if value > inv && inv > 0 => {
-                let gains_share = (value - inv) as f64 / value as f64;
-                Some(((AV_GAINS_ALLOWANCE_CENTS as f64 / gains_share).round() as Cents).min(value))
-            }
-            _ => None,
-        };
+        if kind == AccountKind::LifeInsurance
+            && mature
+            && let Some(invested) = t.invested_at(today)
+        {
+            let household = holder(t.account.id)
+                .map(|p| *inp.household_facts.tax_household.get(&p).unwrap_or(&p));
+            contracts.push((
+                household,
+                t.account.name.clone(),
+                t.gross_at(today),
+                invested,
+            ));
+        }
         maturities.push(Maturity {
             account_id: t.account.id,
             name: t.account.name.clone(),
@@ -1642,7 +1733,6 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             matures_on: matures,
             mature,
             opened_estimated: typed.is_none() && opened.is_some(),
-            tax_free_withdrawal_cents,
         });
     }
     // PER ceiling: 10 % of earned income net of the 10 % allowance,
@@ -1759,13 +1849,18 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     Ceilings {
         accounts,
         maturities,
+        life_insurance: life_insurance_withdrawals(
+            contracts,
+            inp.household_facts.joint_household,
+        ),
         per,
     }
 }
 
 // ------------------------------------------------------------------ diversification
 
-fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diversification {
+fn diversification(tracks: &[Track], wealth: &Wealth, inp: &Inputs) -> Diversification {
+    let today = inp.today;
     let net = wealth.net_cents as f64;
     let cat = |k: Category| {
         wealth
@@ -1775,7 +1870,15 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
             .map_or(0, |x| x.amount_cents) as f64
     };
     let market = cat(Category::Stocks) + cat(Category::InsuranceAndRetirement);
-    let mut inst: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+    #[derive(Default)]
+    struct Exposure {
+        deposits: f64,
+        total: f64,
+        /// Deposits of each person: (FGDR guarantee, State guarantee of the
+        /// Livret A, LDDS and LEP), €100,000 each.
+        persons: HashMap<Option<i64>, (f64, f64)>,
+    }
+    let mut inst: BTreeMap<String, Exposure> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.property.is_none()) {
         let name = if t.account.institution.trim().is_empty() {
             "Sans établissement".to_string()
@@ -1784,27 +1887,55 @@ fn diversification(tracks: &[Track], wealth: &Wealth, today: NaiveDate) -> Diver
         };
         let e = inst.entry(name).or_default();
         let v = t.net(today);
-        e.1 += v;
-        // Livret A, LDDS and LEP have their own guarantee: only count current
-        // accounts, PEL and other bank savings accounts.
-        if matches!(
-            t.account.kind,
+        e.total += v;
+        let whole = t.gross_at(today) as f64;
+        let (fgdr, state) = match t.account.kind {
             AccountKind::CurrentAccount
-                | AccountKind::Pel
-                | AccountKind::Cel
-                | AccountKind::LivretJeune
-                | AccountKind::OtherSavingsAccount
-        ) {
-            e.0 += v;
+            | AccountKind::Pel
+            | AccountKind::Cel
+            | AccountKind::LivretJeune
+            | AccountKind::OtherSavingsAccount => {
+                e.deposits += v;
+                (whole, 0.0)
+            }
+            AccountKind::LivretA | AccountKind::Ldds | AccountKind::Lep => (0.0, whole),
+            // The cash of a brokerage account held in a bank counts with the deposits.
+            AccountKind::Pea | AccountKind::PeaPme | AccountKind::Cto => {
+                let cash = inp.household_facts.cash.get(&t.account.id).copied();
+                let cash = cash.unwrap_or(0) as f64;
+                e.deposits += cash * t.weight;
+                (cash, 0.0)
+            }
+            _ => continue,
+        };
+        // A joint account is shared equally between its holders (garantiedesdepots.fr).
+        let owners: Vec<Option<i64>> = match inp.household_facts.owners.get(&t.account.id) {
+            Some(o) if !o.is_empty() => o.iter().map(|p| Some(*p)).collect(),
+            _ => vec![inp.holders.get(&t.account.id).copied()],
+        };
+        let n = owners.len() as f64;
+        for p in owners {
+            if p.is_some_and(|p| !inp.persons.contains(&p)) {
+                continue;
+            }
+            let x = e.persons.entry(p).or_default();
+            x.0 += fgdr / n;
+            x.1 += state / n;
         }
     }
+    let limit = DEPOSIT_GUARANTEE_CENTS as f64;
     let mut institutions: Vec<_> = inst
         .into_iter()
-        .map(|(institution, (dep, tot))| InstitutionExposure {
-            institution,
-            deposits_cents: c(dep),
-            total_cents: c(tot),
-            over_guarantee: dep > DEPOSIT_GUARANTEE_CENTS as f64,
+        .map(|(institution, e)| {
+            let max = |f: fn(&(f64, f64)) -> f64| e.persons.values().map(f).fold(0.0, f64::max);
+            let (fgdr, state) = (max(|x| x.0), max(|x| x.1));
+            InstitutionExposure {
+                institution,
+                deposits_cents: c(e.deposits),
+                total_cents: c(e.total),
+                max_person_cents: c(if state > limit { fgdr.max(state) } else { fgdr }),
+                over_guarantee: fgdr > limit || state > limit,
+            }
         })
         .filter(|i| i.total_cents != 0)
         .collect();
@@ -1875,7 +2006,7 @@ fn fire(
         }
         let val = t.net(inp.today);
         if val > 0.0 {
-            w += val * default_assumption(t.account.kind).annual_return;
+            w += val * default_assumption(t.account.kind, inp.today).annual_return;
             v += val;
         }
     }
@@ -2269,7 +2400,7 @@ fn insights(
                 Level::Info,
                 "Beaucoup de liquidités qui dorment".into(),
                 format!(
-                    "{} au-delà de ta cible de précaution pourraient être investis.",
+                    "{} au-delà de ta cible de précaution. À placer selon tes projets, leur date et le risque que tu acceptes.",
                     euros(-emergency.gap_cents)
                 )
             );
@@ -2358,7 +2489,7 @@ fn insights(
             push!(
                 Level::Info,
                 format!("{} au plafond", cl.name),
-                "Les nouveaux versements devront aller ailleurs (assurance vie, PEA…).".into()
+                "Les prochains versements devront aller sur un autre compte.".into()
             );
             act!(InsightAction::view(
                 "Voir les plafonds",
@@ -2375,7 +2506,7 @@ fn insights(
                     Level::Info,
                     format!("{} passe un cap fiscal le {}", m.name, d.format("%d/%m/%Y")),
                     if m.kind == AccountKind::LifeInsurance {
-                        "Après 8 ans : abattement annuel de 4 600 € (9 200 € pour un couple) sur les gains retirés.".into()
+                        "Après 8 ans : abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple imposé en commun), pour tous tes contrats réunis.".into()
                     } else {
                         "Après 5 ans : retraits possibles sans clôturer le PEA, gains soumis aux seuls prélèvements sociaux.".into()
                     },
@@ -2402,8 +2533,11 @@ fn insights(
     for i in div.institutions.iter().filter(|i| i.over_guarantee) {
         push!(
             Level::Warning,
-            format!("Plus de 100 000 € de dépôts chez {}", i.institution),
-            "La garantie des dépôts couvre 100 000 € par personne et par banque.".into()
+            format!("Plus de 100 000 € par personne chez {}", i.institution),
+            format!(
+                "La garantie couvre 100 000 € par personne et par banque (un compte joint compte à parts égales) ; une même personne y a environ {}.",
+                euros(i.max_person_cents)
+            )
         );
         src!("fgdr");
     }
@@ -2583,7 +2717,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         inp, &tracks, &wealth, &budget, &measured, &expenses, &savings, &fees,
     );
     let ceilings = ceilings(&tracks, inp);
-    let diversification = diversification(&tracks, &wealth, inp.today);
+    let diversification = diversification(&tracks, &wealth, inp);
     let runway = Runway {
         liquid_months: emergency.months,
         financial_months: ratio(

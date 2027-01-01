@@ -588,7 +588,7 @@ pub fn report(inp: &Inputs) -> Report {
                 "Après 5 ans, les retraits ne paient plus que les prélèvements sociaux, sans clôturer le plan.",
             ),
             AccountKind::Pel => Some(
-                "Le taux et la fiscalité des intérêts dépendent de l'année d'ouverture (avant ou après 2018) ; après 15 ans, le PEL devient un livret ordinaire, rémunéré au taux de la banque et imposé.",
+                "Sans elle, Thunes suppose le taux d'un PEL ouvert aujourd'hui et 30 % d'impôt. Les deux dépendent de la date d'ouverture ; après 15 ans, le PEL devient un livret ordinaire, rémunéré au taux de la banque et imposé.",
             ),
             AccountKind::Per => Some(
                 "Elle date ton effort d'épargne retraite et sert de point de départ à son historique.",
@@ -1711,12 +1711,12 @@ pub fn report(inp: &Inputs) -> Report {
         let (label, why_before, why_after) = match a.kind {
             AccountKind::LifeInsurance => (
                 "8 ans",
-                "À partir de cette date, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple) : si un retrait peut attendre, attends-la.",
-                "Les gains que tu retires profitent maintenant d'un abattement de 4 600 € par an (9 200 € pour un couple), et les versements faits avant restent sur ce régime.",
+                "À partir de cette date, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € en imposition commune), tous contrats réunis. Un retrait fait avant n'y a pas droit.",
+                "Les gains que tu retires profitent maintenant d'un abattement d'impôt de 4 600 € par an (9 200 € en imposition commune), tous contrats réunis. Les prélèvements sociaux restent dus.",
             ),
             AccountKind::Pea | AccountKind::PeaPme => (
                 "5 ans",
-                "Avant cette date, un retrait clôture le plan et ses gains sont imposés à 12,8 % en plus des prélèvements sociaux : si un retrait peut attendre, attends-la.",
+                "Avant cette date, un retrait clôture le plan (sauf licenciement, invalidité, retraite anticipée ou création d'entreprise) et ses gains sont imposés à 12,8 % en plus des prélèvements sociaux.",
                 "Tu peux maintenant retirer sans clôturer le plan, et les gains ne paient plus que les prélèvements sociaux.",
             ),
             _ => continue,

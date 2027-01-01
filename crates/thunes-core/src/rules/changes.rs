@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::feed::{Regulated, extend_rates};
 use super::{Status, income_tax, pass_with_status};
-use crate::passive::rates::LEP_RATES;
+use crate::passive::rates::{LEP_RATES, PEL_RATES};
 use crate::securities::perf::LIVRET_A_RATES;
 
 /// Figures seen by the user: key → value.
@@ -108,6 +108,9 @@ pub fn snapshot(today: NaiveDate) -> Snapshot {
     if let Some(v) = rate_value(&extend_rates(LEP_RATES, Regulated::Lep)) {
         s.insert("lep".into(), v);
     }
+    if let Some(v) = rate_value(&extend_rates(PEL_RATES, Regulated::Pel)) {
+        s.insert("pel".into(), v);
+    }
     for year in [y, y + 1] {
         let (cents, status) = pass_with_status(year);
         if status != Status::Carried {
@@ -173,6 +176,29 @@ fn rate_change(
     })
 }
 
+/// A new PEL rate only concerns the plans opened from that month.
+fn pel_change(
+    table: &[((i32, u32), f64)],
+    value: &str,
+    today: NaiveDate,
+) -> Option<RuleChange> {
+    let (month, rate) = parse_rate(value)?;
+    let change = rate_change("pel", "PEL", table, value, today)?;
+    let before = table.iter().rev().find(|(m, _)| *m < month);
+    let was = before
+        .map(|(_, b)| format!(" (avant : {})", pct(*b)))
+        .unwrap_or_default();
+    Some(RuleChange {
+        title: format!(
+            "PEL ouverts à partir du {} : {}{was}",
+            first_of(month),
+            pct(rate)
+        ),
+        why: "Le taux d'un PEL est fixé à son ouverture : celui d'un PEL déjà ouvert ne change pas.".into(),
+        ..change
+    })
+}
+
 /// Changes between the figures the user has seen and those in use. Nothing
 /// on the first run (`seen` empty): the figures are only recorded.
 pub fn detect(seen: &Snapshot, now: &Snapshot, today: NaiveDate) -> Vec<RuleChange> {
@@ -190,6 +216,9 @@ pub fn detect(seen: &Snapshot, now: &Snapshot, today: NaiveDate) -> Vec<RuleChan
         } else if key == "lep" {
             let t = extend_rates(LEP_RATES, Regulated::Lep);
             rate_change(key, "LEP", &t, value, today)
+        } else if key == "pel" {
+            let t = extend_rates(PEL_RATES, Regulated::Pel);
+            pel_change(&t, value, today)
         } else if let Some(year) = key
             .strip_prefix("pass:")
             .and_then(|y| y.parse::<i32>().ok())
@@ -299,6 +328,7 @@ mod tests {
                 rate: 0.015,
             }],
             lep: vec![],
+            pel: vec![],
         })
         .unwrap();
         let now = snapshot(today);
