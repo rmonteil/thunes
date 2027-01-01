@@ -571,6 +571,8 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX death_cover_beneficiaries_by_cover ON death_cover_beneficiaries(cover_id);
 "#,
+    // 26: « vivants ou représentés » in a life-insurance clause
+    "ALTER TABLE life_beneficiaries ADD COLUMN represented INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub struct Store {

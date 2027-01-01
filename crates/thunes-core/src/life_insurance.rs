@@ -1,7 +1,8 @@
 //! Life insurance (assurance vie, and insurance-based PER): beneficiary clause and
 //! taxation on death.
 //!
-//! French rules in force in 2026 (unchanged by the 2026 finance act):
+//! French rules, checked on service-public.gouv.fr on 01/01/2027 (F22414, F34982:
+//! unchanged by the 2027 finance act):
 //!
 //! - **Art. 990 I of the CGI** (French tax code): capital arising from premiums paid
 //!   before the insured turns 70 (gains included). Allowance of €152,500 per
@@ -15,7 +16,8 @@
 //!   allowance).
 //! - **Exempt** (art. 796-0 bis): the spouse or PACS partner.
 //! - **Insurance-based PER**: death before 70 → 990 I on the whole capital;
-//!   after 70 → 757 B on all premiums.
+//!   after 70 → 757 B on the whole capital, gains included (service-public F34982).
+//!   A PER held on a securities account has no clause: it belongs to the estate.
 //!
 //! These are "if death occurred on such a date" estimates to steer one's clause, not
 //! an actual estate settlement: the notary and the insurer are authoritative.
@@ -27,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{AccountKind, Cents, Valuation};
 use crate::people::{Person, Relation, Right, usufruct_rate};
-use crate::transmission::{Donation, Kinship, recall};
+use crate::transmission::{CashRoom, Donation, DonationKind, Kinship, recall};
 
 /// Art. 990 I allowance per beneficiary.
 pub const ALLOWANCE_990I: Cents = 152_500_00;
@@ -224,6 +226,10 @@ pub struct Beneficiary {
     /// Disabled person: additional €159,325 inheritance allowance (757 B).
     #[serde(default)]
     pub disabled: bool,
+    /// « Vivant ou représenté »: if they died first, their descendants take their share
+    /// (the other beneficiaries of the rank otherwise).
+    #[serde(default)]
+    pub represented: bool,
 }
 
 /// Beneficiary clause of a contract (1:1 with a life insurance or PER account).
@@ -421,8 +427,9 @@ pub struct EstateLine {
 
 /// Flat funeral expense deduction allowed without receipts (art. 775 of the CGI).
 pub const FUNERAL_ALLOWANCE_CENTS: Cents = 1_500_00;
-/// Allowance on the main home occupied by the spouse, the PACS partner or a minor
-/// child (art. 764 bis of the CGI).
+/// Allowance on the main home occupied by the spouse, the PACS partner, a minor or
+/// protected child, or an adult child who cannot work because of a disability (art. 764
+/// bis of the CGI; service-public F14198).
 pub const MAIN_HOME_ALLOWANCE: f64 = 0.20;
 
 /// An heir's duties on the estate outside life insurance.
@@ -589,8 +596,9 @@ fn civil_recall(
 
 /// What remains of the disposable quota (art. 913 of the Civil Code: 1/2, 1/3 or 1/4
 /// of the estate plus every gift, with one, two, three or more children) once the
-/// gifts « hors part successorale » are counted. `None` without children: no reserve
-/// is modelled then. Negative: those gifts already exceed it.
+/// gifts « hors part successorale » and the gifts to people who do not inherit are
+/// counted. Without children, a married spouse has a reserve of a quarter (art. 914-1).
+/// `None`: nobody has a reserve. Negative: those gifts already exceed it.
 fn disposable_left(
     deceased: &Person,
     estate: &Estate,
@@ -604,7 +612,64 @@ fn disposable_left(
             .as_ref()
             .and_then(|d| d.heirs.iter().find(|h| h.person_id == id))
     };
-    let children: std::collections::BTreeSet<i64> = estate
+    let children = reserved_children(deceased, estate, persons, union);
+    let spouse_inherits = union.is_none_or(Union::married)
+        && estate.heirs.iter().any(|(id, _)| {
+            persons
+                .iter()
+                .any(|p| p.id == *id && kinship_between(deceased, p) == Kinship::Spouse)
+        });
+    let share = match children.len() {
+        0 if spouse_inherits => 0.75,
+        0 => return None,
+        n => crate::succession::disposable_quota(n),
+    };
+    // a gift to someone who does not inherit, or outside the share, uses up the quota;
+    // one made in advance to an heir (or to a child who is represented) is on their part
+    let on_the_quota = |d: &Donation| {
+        d.outside_share
+            || !(children.contains(&d.donee_id)
+                || estate.heirs.iter().any(|(id, _)| {
+                    *id == d.donee_id && rights(*id).is_none_or(|r| r.represents.is_none())
+                }))
+    };
+    let given = |keep: &dyn Fn(&Donation) -> bool| -> Cents {
+        lifetime_gifts(deceased, donations)
+            .filter(|d| keep(d))
+            .map(|d| d.value_cents)
+            .sum()
+    };
+    let quota = (estate.value_cents.max(0) + given(&|_| true)) as f64 * share;
+    Some(quota.round() as Cents - given(&on_the_quota))
+}
+
+/// Every gift of the deceased but the customary presents, which count neither for the
+/// recall nor for the reserve (art. 852 of the Civil Code).
+fn lifetime_gifts<'a>(
+    deceased: &Person,
+    donations: &'a [Donation],
+) -> impl Iterator<Item = &'a Donation> {
+    let id = deceased.id;
+    donations
+        .iter()
+        .filter(move |d| d.donor_id == id && d.kind != DonationKind::CustomaryGift)
+}
+
+/// The deceased's children who inherit or are represented: they have a reserve.
+fn reserved_children(
+    deceased: &Person,
+    estate: &Estate,
+    persons: &[Person],
+    union: Option<Union>,
+) -> std::collections::BTreeSet<i64> {
+    let represents = |id: i64| {
+        estate
+            .devolution
+            .as_ref()
+            .and_then(|d| d.heirs.iter().find(|h| h.person_id == id))
+            .and_then(|h| h.represents)
+    };
+    estate
         .heirs
         .iter()
         .filter_map(|(id, _)| {
@@ -612,26 +677,98 @@ fn disposable_left(
             if effective_kinship(kinship_between(deceased, p), union) == Kinship::Spouse {
                 return None;
             }
-            let head = rights(*id).and_then(|r| r.represents).map_or(p.id, |(h, _)| h);
-            let k = persons
-                .iter()
-                .find(|q| q.id == head)
-                .map(|h| kinship_between(deceased, h))?;
-            (k == Kinship::DirectLine).then_some(head)
+            let head = represents(*id).map_or(p.id, |(h, _)| h);
+            let h = persons.iter().find(|q| q.id == head)?;
+            // a parent is direct line too, but has no reserve
+            let child = crate::transmission::generations(deceased, h) == Some((0, 1));
+            (child && kinship_between(deceased, h) == Kinship::DirectLine).then_some(head)
         })
-        .collect();
-    if children.is_empty() {
-        return None;
+        .collect()
+}
+
+/// Fraction of the existing assets `pot` the surviving spouse or partner takes in full
+/// ownership, once the gifts are counted.
+///
+/// - Legal right (a quarter; a half or three quarters without children): worked out on
+///   the existing assets plus the gifts to be reported, but taken only on the existing
+///   ones, without touching the children's reserve (art. 758-5 of the Civil Code).
+/// - Gift to the last survivor or will: the disposable quota is worked out on the
+///   existing assets plus every gift (art. 922), less what the gifts already use of it.
+fn spouse_fraction(
+    deceased: &Person,
+    estate: &Estate,
+    fraction: f64,
+    pot: Cents,
+    persons: &[Person],
+    donations: &[Donation],
+    union: Option<Union>,
+) -> f64 {
+    use crate::succession::SpouseOption;
+    let Some(dv) = estate.devolution.as_ref().filter(|_| pot > 0) else {
+        return fraction;
+    };
+    let children = reserved_children(deceased, estate, persons, union);
+    let gifts: Vec<&Donation> = lifetime_gifts(deceased, donations).collect();
+    let all: Cents = gifts.iter().map(|d| d.value_cents).sum();
+    let legal_quarter = dv.option == Some(SpouseOption::Quarter);
+    if all == 0 && !legal_quarter {
+        return fraction;
     }
-    let given = |outside: bool| -> Cents {
-        donations
+    let pot = pot as f64;
+    // the reserve is worked out before the bequests (`pot` is what they leave)
+    let assets = if legal_quarter { estate.value_cents.max(0) as f64 } else { pot };
+    let quota = crate::succession::disposable_quota(children.len());
+    // gifts made in advance to a child, imputed on that child's reserve first
+    let advance = |child: i64| -> f64 {
+        gifts
             .iter()
-            .filter(|d| d.donor_id == deceased.id && (!outside || d.outside_share))
-            .map(|d| d.value_cents)
+            .filter(|d| d.donee_id == child && !d.outside_share)
+            .map(|d| d.value_cents as f64)
             .sum()
     };
-    let quota = (estate.value_cents.max(0) + given(false)) as f64 / (children.len().min(3) + 1) as f64;
-    Some(quota.round() as Cents - given(true))
+    let reserve_each = (assets + all as f64) * (1.0 - quota) / children.len().max(1) as f64;
+    let reserve_left: f64 = children
+        .iter()
+        .map(|c| (reserve_each - advance(*c)).max(0.0))
+        .sum();
+    let free = (pot - reserve_left).max(0.0);
+    let right = match dv.option {
+        Some(SpouseOption::Usufruct | SpouseOption::QuarterAndUsufruct) => return fraction,
+        Some(SpouseOption::Quarter) => {
+            let reported: Cents = gifts
+                .iter()
+                .filter(|d| reportable(d))
+                .filter(|d| {
+                    children.contains(&d.donee_id)
+                        || estate.heirs.iter().any(|(id, _)| *id == d.donee_id)
+                })
+                .map(|d| d.value_cents)
+                .sum();
+            fraction * (pot + reported as f64)
+        }
+        // the disposable quota left by a gift to the last survivor or a will
+        _ if !children.is_empty() => free,
+        // no child: the legal half or three quarters, on the gifts to the parents too
+        _ => {
+            let reported: Cents = gifts
+                .iter()
+                .filter(|d| reportable(d) && estate.heirs.iter().any(|(id, _)| *id == d.donee_id))
+                .map(|d| d.value_cents)
+                .sum();
+            return (fraction * (pot + reported as f64)).min(pot) / pot;
+        }
+    };
+    right.min(free) / pot
+}
+
+/// What recalled gifts leave of an inheritance: `(allowance left, amount already
+/// taxed)`. Art. 784 of the CGI: the allowances applied to the gifts are counted, and
+/// the gifts come first in the brackets, for the part that was taxed. A gift has its own
+/// allowance (€31,865 for a grandchild, against €1,594 in an inheritance).
+fn after_gifts(kinship: Kinship, disabled: bool, recalled: Cents, allowance: Cents) -> (Cents, Cents) {
+    let gift_allowance = kinship.allowance_cents() + if disabled { DISABLED_ALLOWANCE } else { 0 };
+    let used = recalled.min(gift_allowance);
+    ((allowance - used).max(0), recalled - used)
 }
 
 /// Inheritance duties (art. 777 scale) on the net estate outside life insurance:
@@ -680,8 +817,29 @@ pub fn succession_duties(
             .filter(|b| !to_spouse(b))
             .map(|b| b.cents)
             .sum::<Cents>();
-    let (mut fractions, civil_recall) =
-        civil_recall(deceased, estate, pot, persons, donations, union);
+    // the spouse's (or partner's) part first, then the co-heirs share the rest
+    let mut shared = estate.clone();
+    if let Some(i) = estate
+        .devolution
+        .as_ref()
+        .and_then(|d| d.partner_id)
+        .and_then(|id| estate.heirs.iter().position(|(h, _)| *h == id))
+    {
+        let f = estate.heirs[i].1;
+        let g = spouse_fraction(deceased, estate, f, pot, persons, donations, union);
+        if (g - f).abs() > 1e-9 && f < 1.0 {
+            for (j, e) in shared.heirs.iter_mut().enumerate() {
+                e.1 = if j == i { g } else { e.1 * (1.0 - g) / (1.0 - f) };
+            }
+        }
+    }
+    let (mut fractions, mut civil_recall) =
+        civil_recall(deceased, &shared, pot, persons, donations, union);
+    for r in &mut civil_recall {
+        if let Some((_, f)) = estate.heirs.iter().find(|(h, _)| *h == r.person_id) {
+            r.legal_cents = (pot as f64 * f).round() as Cents;
+        }
+    }
     for b in bequests.iter().filter(|b| to_spouse(b)) {
         let Some(i) = fractions.iter().position(|(h, _)| *h == b.beneficiary_id) else {
             continue;
@@ -741,18 +899,34 @@ pub fn succession_duties(
                 .iter()
                 .filter(|d| d.donor_id == deceased.id && d.donee_id == *id)
                 .collect();
-            let recalled = recall(&pair, persons, date).taxable;
+            let recalled = recall(&pair, persons, date, CashRoom::default()).taxable;
+            // the represented person's gifts used up part of the allowance they share
+            // (BOI-ENR-DMTG-10-50-50 § 110), but do not push the representatives up the
+            // scale: they are not gifts to them (Cass. com., 8 July 2026, n° 25-13.219)
+            let branch_left = |head: i64| -> Cents {
+                let gifts: Vec<&Donation> = donations
+                    .iter()
+                    .filter(|d| d.donor_id == deceased.id && d.donee_id == head)
+                    .collect();
+                let given = recall(&gifts, persons, date, CashRoom::default()).taxable;
+                after_gifts(kinship, false, given, succession_allowance(kinship)).0
+            };
             let base = match (represents, rights.map_or(0.0, |r| r.represents_share)) {
                 (None, _) => succession_allowance(kinship),
-                (Some(_), f) if f > 0.0 => (succession_allowance(kinship) as f64 * f).round() as Cents,
-                (Some((_, n)), _) => succession_allowance(kinship) / Cents::from(n.max(1)),
+                (Some((h, _)), f) if f > 0.0 => (branch_left(h) as f64 * f).round() as Cents,
+                (Some((h, n)), _) => branch_left(h) / Cents::from(n.max(1)),
             };
-            let allowance = heir_allowance(base, p.disabled);
+            let full_allowance = heir_allowance(base, p.disabled);
+            let (allowance, before) = after_gifts(
+                effective_kinship(kinship_between(deceased, p), union),
+                p.disabled,
+                recalled,
+                full_allowance,
+            );
             let duties = if exempt {
                 0
             } else {
-                let before = (recalled - allowance).max(0);
-                kinship.duties_cents(before + (share - (allowance - recalled).max(0)).max(0))
+                kinship.duties_cents(before + (share - allowance).max(0))
                     - kinship.duties_cents(before)
             };
             // rights scaled by the civil recall (same nature, other amount)
@@ -776,11 +950,7 @@ pub fn succession_duties(
                 bare: rights.map_or(0.0, |r| r.bare * scale),
                 share_cents: share,
                 recalled_cents: recalled,
-                allowance_cents: if exempt {
-                    0
-                } else {
-                    (allowance - recalled).max(0)
-                },
+                allowance_cents: if exempt { 0 } else { allowance },
                 exempt,
                 duties_cents: duties,
             })
@@ -1000,7 +1170,7 @@ pub struct ContractEstimate {
     /// Capital arising from premiums paid before 13 October 1998: no duties.
     #[serde(default)]
     pub exempt_1998_cents: Cents,
-    /// Premiums falling under art. 757 B (gains exempt).
+    /// Falling under art. 757 B: the premiums (gains exempt), or a PER's whole capital.
     pub base_757b_cents: Cents,
     /// Social levies due on death on unit-linked gains.
     pub social_levies_cents: Cents,
@@ -1206,9 +1376,14 @@ fn estimate_event(
                 .and_then(|p| p.birth_date)
                 .map(|b| plus_years(b, 70));
             let is_present = |b: &Beneficiary| match b.person_id {
-                Some(id) => !absent.contains(&id) && person(id).is_some_and(|p| !p.archived),
+                Some(id) => {
+                    !absent.contains(&id)
+                        && person(id).is_some_and(|p| !p.archived && p.alive_at(date))
+                }
                 None => true,
             };
+            // the absent taken as dead first, so that their descendants represent them
+            let survivors = crate::succession::with_predeceased(persons, absent, date);
             let name_of = |b: &Beneficiary| match b.person_id {
                 Some(id) => person(id).map_or_else(|| "?".to_string(), |p| p.name.clone()),
                 None => b.label.trim().to_string(),
@@ -1235,6 +1410,12 @@ fn estimate_event(
             let mut social_total: Cents = 0;
             for c in list {
                 let ct = c.contract;
+                // « vivants ou représentés »: descendants in place of an absent beneficiary
+                let clause: Vec<Beneficiary> = ct
+                    .beneficiaries
+                    .iter()
+                    .flat_map(|b| stand_ins(b, insured, &survivors, date).unwrap_or_else(|| vec![b.clone()]))
+                    .collect();
                 let mut warnings = Vec::new();
                 let (before, after, source) = if c.cover.is_some() {
                     (0, 0, PremiumsSource::Manual)
@@ -1296,7 +1477,8 @@ fn estimate_event(
                     cover_bases(cov, age, value)
                 } else if c.kind == AccountKind::Per {
                     match age {
-                        Some(a) if a >= 70 => (0, before + after),
+                        // F34982: savings and gains are taxed, not only the premiums
+                        Some(a) if a >= 70 => (0, value),
                         _ => (value, 0),
                     }
                 } else if before + after > 0 {
@@ -1312,7 +1494,10 @@ fn estimate_event(
                     0
                 };
                 // capital paid outside 990 I / 757 B: gains on post-70 premiums (exempt)
-                if c.cover.is_none() && source == PremiumsSource::Estimated && age.is_some_and(|a| a >= 70) {
+                if c.cover.is_none()
+                    && c.kind != AccountKind::Per
+                    && source == PremiumsSource::Estimated
+                    && age.is_some_and(|a| a >= 70) {
                     warnings.push(
                         "Versements inconnus : tout est supposé versé avant 70 ans. Saisis les primes versées après 70 ans pour une estimation juste."
                             .into(),
@@ -1330,7 +1515,7 @@ fn estimate_event(
                 }
                 let ranks = ct.ranks();
                 let rank_used = ranks.iter().copied().find(|r| {
-                    ct.beneficiaries
+                    clause
                         .iter()
                         .any(|b| b.rank == *r && is_present(b))
                 });
@@ -1356,8 +1541,7 @@ fn estimate_event(
                     ));
                 }
                 if let Some(r) = rank_used {
-                    let in_rank: Vec<&Beneficiary> = ct
-                        .beneficiaries
+                    let in_rank: Vec<&Beneficiary> = clause
                         .iter()
                         .filter(|b| b.rank == r && is_present(b))
                         .collect();
@@ -1415,13 +1599,8 @@ fn estimate_event(
                         })
                         .unwrap_or_default();
                     // legal heirs (married spouse included), otherwise the children in equal shares
-                    let present: Vec<Person> = persons
-                        .iter()
-                        .filter(|p| !absent.contains(&p.id))
-                        .cloned()
-                        .collect();
                     let mut legal: Vec<(i64, f64)> = insured
-                        .map(|ins| heirs_of(ins, &present, ctx.union, date))
+                        .map(|ins| heirs_of(ins, &survivors, ctx.union, date))
                         .unwrap_or_default();
                     if legal.is_empty() && !kids.is_empty() {
                         legal = kids
@@ -1429,14 +1608,20 @@ fn estimate_event(
                             .map(|k| (k.id, 1.0 / kids.len() as f64))
                             .collect();
                     }
+                    // one €152,500 per usufructuary / bare owner pair, split between the two
+                    // (BOI-TCAS-AUT-60 § 310), and never more than one in all for each
+                    let count = |r: Right| in_rank.iter().filter(|b| b.right == r).count() as f64;
+                    let (usufructs, bares) = (count(Right::Usufruct), count(Right::BareOwnership));
                     for b in &in_rank {
                         let s = f64::from(b.share_bp);
                         let (fraction, weight) = match b.right {
                             Right::FullOwnership if dismembered => (s / (pp + us), 1.0),
                             Right::FullOwnership => (s / pp.max(1.0), 1.0),
-                            Right::Usufruct if dismembered => (s / (pp + us) * us_rate, us_rate),
+                            Right::Usufruct if dismembered => {
+                                (s / (pp + us) * us_rate, (us_rate * bares).min(1.0))
+                            }
                             Right::BareOwnership if dismembered => {
-                                (s / (pp + np) * (1.0 - us_rate), 1.0 - us_rate)
+                                (s / (pp + np) * (1.0 - us_rate), ((1.0 - us_rate) * usufructs).min(1.0))
                             }
                             // incomplete dismemberment (the other party is absent): full ownership
                             Right::Usufruct => (s / (pp + us), 1.0),
@@ -1482,7 +1667,7 @@ fn estimate_event(
                                         kinship,
                                         *part,
                                         spouse,
-                                        false,
+                                        p.disabled,
                                     ))
                                 })
                                 .collect()
@@ -1613,16 +1798,16 @@ fn estimate_event(
                                     .iter()
                                     .filter(|d| d.donor_id == insured_id && d.donee_id == id)
                                     .collect();
-                                recall(&pair, persons, date).taxable
+                                recall(&pair, persons, date, CashRoom::default()).taxable
                             })
                             .unwrap_or(0);
                         let allowance =
                             heir_allowance(succession_allowance(a.kinship), a.disabled);
                         // the estate outside life insurance comes first: it uses up the allowance
                         // and pushes 757 B into the next brackets of the scale
-                        let before_757 = recalled + estate_share;
-                        let allowance_left = (allowance - before_757).max(0);
-                        let excess_before = (before_757 - allowance).max(0);
+                        let (left, taxed) = after_gifts(a.kinship, a.disabled, recalled, allowance);
+                        let allowance_left = (left - estate_share).max(0);
+                        let excess_before = taxed + (estate_share - left).max(0);
                         let taxable_now = ((b757 - allow).max(0) - allowance_left).max(0);
                         let duties = a.kinship.duties_cents(excess_before + taxable_now)
                             - a.kinship.duties_cents(excess_before);
@@ -1712,9 +1897,16 @@ fn estimate_event(
                         money(room)
                     ));
                 }
-                if a >= 70 {
+                let per = |c: &&ContractInput<'_>| c.kind == AccountKind::Per && c.cover.is_none();
+                if a >= 70 && list.iter().any(|c| per(&c)) {
                     hints.push(
-                        "Après 70 ans, les gains des nouveaux versements sont exonérés de droits (les prélèvements sociaux restent dus) : seules les primes sont taxées au-delà de 30\u{a0}500\u{a0}€ au total, et l'abattement personnel de succession est partagé avec le reste de l'héritage."
+                        "PER : après 70 ans, tout le capital est taxé au barème des successions au-delà de 30\u{a0}500\u{a0}€, gains compris."
+                            .into(),
+                    );
+                }
+                if a >= 70 && list.iter().any(|c| !per(&c) && c.cover.is_none()) {
+                    hints.push(
+                        "Assurance vie : après 70 ans, les gains des nouveaux versements sont exonérés de droits (les prélèvements sociaux restent dus) : seules les primes sont taxées au-delà de 30\u{a0}500\u{a0}€ au total, et l'abattement personnel de succession est partagé avec le reste de l'héritage."
                             .into(),
                     );
                 }
@@ -1773,6 +1965,38 @@ fn estimate_event(
     }
 }
 
+/// A represented beneficiary who is dead (or assumed so): their living descendants, each
+/// with their part of the share. `None`: nothing to replace, or nobody to do it.
+fn stand_ins(
+    b: &Beneficiary,
+    insured: Option<&Person>,
+    survivors: &[Person],
+    date: NaiveDate,
+) -> Option<Vec<Beneficiary>> {
+    let (insured, id) = (insured?, b.person_id.filter(|_| b.represented)?);
+    let head = survivors.iter().find(|p| p.id == id && !p.alive_at(date))?;
+    let reps = crate::succession::descendants_of(head, survivors, date, 0);
+    let share = |f: f64| (f64::from(b.share_bp) * f).round() as u32;
+    let total: u32 = reps.iter().map(|(_, f)| share(*f)).sum();
+    (!reps.is_empty()).then(|| {
+        reps.iter()
+            .enumerate()
+            .map(|(i, (p, f))| Beneficiary {
+                person_id: Some(p.id),
+                label: String::new(),
+                kinship: kinship_between(insured, p),
+                // the first one takes the rounding
+                share_bp: if i == 0 { share(*f) + b.share_bp - total.min(b.share_bp) } else { share(*f) },
+                birth_date: None,
+                accepted: false,
+                exemption: Exemption::None,
+                disabled: p.disabled,
+                ..b.clone()
+            })
+            .collect()
+    })
+}
+
 /// 990 I and 757 B bases of a death cover (see [`CoverTax`]): `(990 I, 757 B)`.
 ///
 /// Individual contract: the annual premium falls under 990 I before 70; at 70 or
@@ -1819,6 +2043,7 @@ pub fn standard_clause(insured: &Person, persons: &[Person]) -> Vec<Beneficiary>
             accepted: false,
             exemption: Exemption::None,
             disabled: false,
+            represented: false,
         });
         rank += 1;
     }
@@ -1842,6 +2067,7 @@ pub fn standard_clause(insured: &Person, persons: &[Person]) -> Vec<Beneficiary>
         accepted: false,
         exemption: Exemption::None,
         disabled: false,
+        represented: false,
     });
     out
 }
@@ -1868,6 +2094,7 @@ fn split_equally(
             accepted: false,
             exemption: Exemption::None,
             disabled: false,
+            represented: true,
         })
         .collect()
 }
@@ -1919,6 +2146,7 @@ mod tests {
             accepted: false,
             exemption: Exemption::None,
             disabled: false,
+            represented: false,
         }
     }
 
@@ -2175,6 +2403,7 @@ mod tests {
             accepted: false,
             exemption: Exemption::None,
             disabled: false,
+            represented: false,
         }]);
         c.validate().unwrap();
         let pacs = Context {
@@ -2313,6 +2542,7 @@ mod tests {
             accepted: false,
             exemption: Exemption::Charity,
             disabled: false,
+            represented: false,
         };
         let c = contract(vec![b, charity]);
         c.validate().unwrap();
@@ -2622,5 +2852,254 @@ mod tests {
         assert_eq!(ce.exempt_1998_cents, 400_000_00);
         assert_eq!(ce.base_990i_cents, 200_000_00);
         assert_eq!(ce.base_757b_cents, 100_000_00);
+    }
+
+    fn given(to: i64, date: &str, value: Cents, kinship: Kinship) -> Donation {
+        Donation {
+            id: 0,
+            date: d(date),
+            donor_id: 1,
+            donee_id: to,
+            kind: DonationKind::ManualGift,
+            kinship,
+            value_cents: value,
+            right: Right::FullOwnership,
+            account_id: None,
+            duties_paid_cents: None,
+            note: String::new(),
+            outside_share: false,
+        }
+    }
+
+    /// The estate of `p[0]` under the legal devolution.
+    fn estate_of(p: &[Person], value: Cents, option: Option<crate::succession::SpouseOption>) -> Estate {
+        let setup = crate::succession::CoupleSetup {
+            union: Some(Union::MarriedSeparateProperty),
+            provision: false,
+            option,
+        };
+        let dv = crate::succession::devolution(&p[0], p, &setup, d("2027-01-02"));
+        Estate {
+            value_cents: value,
+            heirs: dv.heirs.iter().map(|h| (h.person_id, h.value)).collect(),
+            complete: dv.complete,
+            devolution: Some(dv),
+            ..Default::default()
+        }
+    }
+
+    fn heir(s: &SuccessionEstimate, id: i64) -> HeirDuty {
+        s.heirs.iter().find(|h| h.person_id == id).cloned().unwrap()
+    }
+
+    #[test]
+    fn per_after_70_is_taxed_on_the_whole_capital() {
+        let mut persons = family();
+        persons[0].birth_date = Some(d("1951-06-01"));
+        let mut c = contract(vec![ben(1, 3, Kinship::DirectLine, FULL, Right::FullOwnership)]);
+        c.premiums_before_70_cents = Some(120_000_00);
+        c.premiums_after_70_cents = Some(0);
+        let mut i = input(&c, 200_000_00, &[]);
+        i.kind = AccountKind::Per;
+        let est = estimate(&[i], &persons, &[], d("2027-01-02"), &[], &Context::default()).remove(0);
+        // F34982: 200,000 − 30,500 − 100,000 = 69,500 taxable
+        assert_eq!(est.contracts[0].base_757b_cents, 200_000_00);
+        assert_eq!(est.duties_cents, 12_094_35);
+        assert!(est.hints.iter().any(|h| h.starts_with("PER")));
+        assert!(!est.hints.iter().any(|h| h.starts_with("Assurance vie : après 70 ans")));
+    }
+
+    #[test]
+    fn a_father_alone_takes_everything() {
+        let mut p = vec![
+            person(1, Relation::Me, "1970-01-01"),
+            person(5, Relation::Parent, "1945-01-01"),
+            person(21, Relation::UncleAunt, "1950-01-01"),
+        ];
+        p[1].family_side = Some(crate::people::FamilySide::Paternal);
+        p[2].family_side = Some(crate::people::FamilySide::Maternal);
+        let s = succession_duties(&p[0], &estate_of(&p, 400_000_00, None), &p, &[], None, d("2027-01-02"));
+        assert_eq!(s.heirs.len(), 1);
+        assert_eq!(heir(&s, 5).share_cents, 400_000_00);
+        assert_eq!(s.duties_cents, 58_194_35);
+    }
+
+    #[test]
+    fn bequest_to_a_grandchild_who_already_received() {
+        let p = vec![
+            person(1, Relation::Me, "1950-01-01"),
+            person(2, Relation::Child, "1980-01-01"),
+            person(3, Relation::Grandchild, "2005-01-01"),
+        ];
+        let run = |gifts: &[Donation]| {
+            let mut e = estate_of(&p, 500_000_00, None);
+            e.bequests = vec![BequestValue {
+                bequest_id: 1,
+                beneficiary_id: 3,
+                label: String::new(),
+                cents: 50_000_00,
+            }];
+            heir(&succession_duties(&p[0], &e, &p, gifts, None, d("2027-01-02")), 3)
+        };
+        // no gift: 50,000 − 1,594 = 48,406
+        assert_eq!(run(&[]).duties_cents, 7_875_55);
+        // €31,865 given in 2020 without duties: the brackets start from zero; the gift's
+        // allowance is counted (art. 784), so nothing is left of the €1,594
+        let h = run(&[given(3, "2020-01-01", 31_865_00, Kinship::Grandchild)]);
+        assert_eq!((h.allowance_cents, h.duties_cents), (0, 8_194_35));
+        // €41,865: €10,000 already taxed, the next brackets follow
+        let h = run(&[given(3, "2020-01-01", 41_865_00, Kinship::Grandchild)]);
+        assert_eq!(
+            h.duties_cents,
+            Kinship::Grandchild.duties_cents(60_000_00) - Kinship::Grandchild.duties_cents(10_000_00)
+        );
+    }
+
+    #[test]
+    fn spouse_quarter_counts_the_reported_gifts() {
+        use crate::succession::SpouseOption::Quarter;
+        let p = vec![
+            person(1, Relation::Me, "1950-01-01"),
+            person(2, Relation::Spouse, "1952-01-01"),
+            person(3, Relation::Child, "1980-01-01"),
+        ];
+        let union = Some(Union::MarriedSeparateProperty);
+        let run = |value: Cents, gift: Cents| {
+            let g = given(3, "2015-01-01", gift, Kinship::DirectLine);
+            succession_duties(&p[0], &estate_of(&p, value, Some(Quarter)), &p, &[g], union, d("2027-01-02"))
+        };
+        // art. 758-5: (800,000 + 100,000) / 4
+        let s = run(800_000_00, 100_000_00);
+        assert_eq!(heir(&s, 2).share_cents, 225_000_00);
+        assert_eq!(heir(&s, 3).share_cents, 575_000_00);
+        // never more than what exists: 1/4 of 600,000 is above the 100,000 left
+        let s = run(100_000_00, 500_000_00);
+        assert_eq!(heir(&s, 2).share_cents, 100_000_00);
+        assert_eq!(heir(&s, 3).share_cents, 0);
+        // nor into the child's reserve: a bequest already takes the whole quota
+        let mut e = estate_of(&p, 800_000_00, Some(Quarter));
+        e.bequests = vec![BequestValue {
+            bequest_id: 1,
+            beneficiary_id: 3,
+            label: String::new(),
+            cents: 400_000_00,
+        }];
+        let s = succession_duties(&p[0], &e, &p, &[], union, d("2027-01-02"));
+        assert_eq!(heir(&s, 2).share_cents, 0);
+    }
+
+    #[test]
+    fn spouse_without_children_has_a_reserve() {
+        let p = vec![
+            person(1, Relation::Me, "1950-01-01"),
+            person(2, Relation::Spouse, "1952-01-01"),
+            person(4, Relation::Other, "1970-01-01"),
+        ];
+        let union = Some(Union::MarriedSeparateProperty);
+        let mut e = estate_of(&p, 400_000_00, None);
+        e.bequests = vec![BequestValue {
+            bequest_id: 1,
+            beneficiary_id: 4,
+            label: String::new(),
+            cents: 400_000_00,
+        }];
+        // art. 914-1: three quarters at most to a friend
+        let s = succession_duties(&p[0], &e, &p, &[], union, d("2027-01-02"));
+        assert_eq!(heir(&s, 4).share_cents, 300_000_00);
+        assert_eq!(heir(&s, 2).share_cents, 100_000_00);
+        // a gift already made to that friend uses up the quota
+        let g = given(4, "2015-01-01", 100_000_00, Kinship::Other);
+        let s = succession_duties(&p[0], &e, &p, &[g], union, d("2027-01-02"));
+        assert_eq!(heir(&s, 4).share_cents, 275_000_00);
+    }
+
+    #[test]
+    fn representatives_share_what_is_left_of_the_allowance() {
+        let mut p = vec![
+            person(1, Relation::Me, "1950-01-01"),
+            person(3, Relation::Child, "1980-01-01"),
+            person(8, Relation::Grandchild, "2005-01-01"),
+            person(9, Relation::Grandchild, "2007-01-01"),
+        ];
+        p[1].death_date = Some(d("2024-01-01"));
+        p[2].parent_id = Some(3);
+        p[3].parent_id = Some(3);
+        let g = given(3, "2020-01-01", 60_000_00, Kinship::DirectLine);
+        let s = succession_duties(&p[0], &estate_of(&p, 300_000_00, None), &p, &[g], None, d("2027-01-02"));
+        // €40,000 left of the parent's €100,000, half each; the scale starts from zero
+        let h = heir(&s, 8);
+        assert_eq!((h.share_cents, h.allowance_cents), (150_000_00, 20_000_00));
+        assert_eq!(h.duties_cents, Kinship::DirectLine.duties_cents(130_000_00));
+    }
+
+    #[test]
+    fn clause_living_or_represented() {
+        let mut p = family();
+        p.push(person(8, Relation::Grandchild, "2005-01-01"));
+        p.push(person(9, Relation::Grandchild, "2007-01-01"));
+        p[4].parent_id = Some(3);
+        p[5].parent_id = Some(3);
+        let mut c = contract(vec![
+            ben(1, 3, Kinship::DirectLine, 5_000, Right::FullOwnership),
+            ben(1, 4, Kinship::DirectLine, 5_000, Right::FullOwnership),
+        ]);
+        let run = |c: &Contract, p: &[Person], absent: &[i64]| {
+            let e = estimate(&[input(c, 400_000_00, &[])], p, &[], d("2027-01-02"), absent, &Context::default())
+                .remove(0);
+            let of = |id| {
+                e.beneficiaries
+                    .iter()
+                    .find(|b| b.key.person_id == Some(id))
+                    .map(|b| b.gross_cents)
+            };
+            (of(3), of(4), of(8), of(9))
+        };
+        // not represented: the other beneficiary takes everything
+        assert_eq!(run(&c, &p, &[3]), (None, Some(400_000_00), None, None));
+        for b in &mut c.beneficiaries {
+            b.represented = true;
+        }
+        let split = (None, Some(200_000_00), Some(100_000_00), Some(100_000_00));
+        assert_eq!(run(&c, &p, &[3]), split);
+        // really dead, without any simulation
+        p[2].death_date = Some(d("2026-01-01"));
+        assert_eq!(run(&c, &p, &[]), split);
+    }
+
+    #[test]
+    fn usufructuary_allowance_per_bare_owner() {
+        // a 72-year-old usufructuary taxed like a third party: 30 %, two bare owners
+        let mut p = family();
+        p[1].birth_date = Some(d("1954-06-01"));
+        let c = contract(vec![
+            ben(1, 2, Kinship::Other, FULL, Right::Usufruct),
+            ben(1, 3, Kinship::DirectLine, 5_000, Right::BareOwnership),
+            ben(1, 4, Kinship::DirectLine, 5_000, Right::BareOwnership),
+        ]);
+        let e = estimate(&[input(&c, 1_000_000_00, &[])], &p, &[], d("2027-01-02"), &[], &Context::default())
+            .remove(0);
+        let get = |id| e.beneficiaries.iter().find(|b| b.key.person_id == Some(id)).unwrap();
+        // two pairs: 2 × 30 % of 152,500 for the usufructuary, 70 % for each bare owner
+        assert_eq!(get(2).allowance_990i_cents, 91_500_00);
+        assert_eq!(get(3).allowance_990i_cents, 106_750_00);
+    }
+
+    #[test]
+    fn disabled_heir_keeps_their_allowance_under_my_heirs() {
+        let mut p = vec![
+            person(1, Relation::Me, "1945-01-01"),
+            person(3, Relation::Child, "1980-01-01"),
+        ];
+        p[1].disabled = true;
+        let mut b = ben(1, 3, Kinship::DirectLine, FULL, Right::FullOwnership);
+        b.person_id = None;
+        b.label = "Mes héritiers".into();
+        let mut c = contract(vec![b]);
+        c.premiums_before_70_cents = Some(0);
+        c.premiums_after_70_cents = Some(280_000_00);
+        let e = estimate(&[input(&c, 280_000_00, &[])], &p, &[], d("2027-01-02"), &[], &Context::default())
+            .remove(0);
+        // 280,000 − 30,500 is below 100,000 + 159,325
+        assert_eq!(e.duties_cents, 0);
     }
 }

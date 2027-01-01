@@ -294,8 +294,8 @@ fn main() -> thunes_core::Result<()> {
                 sims.insert(
                     format!("{a}-{b}-{v}"),
                     json!({
-                        "status": transmission::status(*a, *b, Kinship::DirectLine, &pair, &persons, today),
-                        "simulation": transmission::simulate(Kinship::DirectLine, DonationKind::ManualGift, &pair, v, today, *a, *b, &persons),
+                        "status": transmission::status(*a, *b, Kinship::DirectLine, &pair, &persons, today, Default::default()),
+                        "simulation": transmission::simulate(Kinship::DirectLine, DonationKind::ManualGift, &pair, v, today, *a, *b, &persons, Default::default()),
                     }),
                 );
             }

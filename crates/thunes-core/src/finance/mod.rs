@@ -96,6 +96,9 @@ pub struct Inputs<'a> {
     /// Same for the operations: a joint account counts by what each person puts
     /// in, not by who owns it (`Store::flows`).
     pub flow_weights: &'a HashMap<i64, f64>,
+    /// Share of each property declared for the IFI by the scope
+    /// (`Ownership::ifi_share_of`); absent: same as `weights`.
+    pub ifi_weights: &'a HashMap<i64, f64>,
     /// Selected people (already resolved: the household if nothing is chosen).
     pub persons: &'a [i64],
     /// People in the household.
@@ -1262,7 +1265,8 @@ pub struct Ifi {
 /// IFI due for a net taxable wealth, including the reduction between €1.3M and €1.4M.
 pub fn ifi_duty(taxable_cents: Cents) -> Cents {
     let p = taxable_cents as f64;
-    if taxable_cents < IFI_THRESHOLD_CENTS {
+    // « supérieure à 1 300 000 € » (art. 964; service-public F138)
+    if taxable_cents <= IFI_THRESHOLD_CENTS {
         return 0;
     }
     let mut duty = 0.0;
@@ -1279,22 +1283,24 @@ pub fn ifi_duty(taxable_cents: Cents) -> Cents {
     duty.max(0.0).round() as Cents
 }
 
-fn ifi(tracks: &[Track], today: NaiveDate) -> Ifi {
+fn ifi(tracks: &[Track], weights: &HashMap<i64, f64>, today: NaiveDate) -> Ifi {
     let mut gross = 0.0;
     let mut allowance = 0.0;
     let mut debts = 0.0;
     for t in tracks {
+        // dismembered: what is declared is not the economic share
+        let declared = weights.get(&t.account.id).map_or(1.0, |w| w / t.weight);
         match (t.property, t.account.kind) {
             (Some(p), _) => {
-                let g = t.gross(today);
+                let g = t.gross(today) * declared;
                 gross += g;
                 if p.usage == crate::realestate::Usage::MainResidence {
                     allowance += g * 0.30;
                 }
-                debts += t.loan_at(today);
+                debts += t.loan_at(today) * declared;
             }
             // SCPI shares: real estate, counted in full
-            (None, AccountKind::Scpi) => gross += t.gross(today),
+            (None, AccountKind::Scpi) => gross += t.gross(today) * declared,
             _ => {}
         }
     }
@@ -2586,7 +2592,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         peers.as_ref(),
         &fire,
     );
-    let ifi = ifi(&tracks, inp.today);
+    let ifi = ifi(&tracks, inp.ifi_weights, inp.today);
     let mut insights = insights(
         &budget,
         &savings,
@@ -2599,7 +2605,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
         &diversification,
         inp.today,
     );
-    if ifi.taxable_cents >= IFI_THRESHOLD_CENTS {
+    if ifi.taxable_cents > IFI_THRESHOLD_CENTS {
         insights.push(Insight {
             level: Level::Warning,
             title: format!("Impôt sur la fortune immobilière : environ {} par an", euros(ifi.duty_cents)),
@@ -2615,7 +2621,7 @@ pub fn indicators(inp: &Inputs) -> Indicators {
             level: Level::Info,
             title: "Proche du seuil de l'IFI".into(),
             detail: format!(
-                "Ton patrimoine immobilier net taxable est estimé à {} : l'impôt sur la fortune immobilière s'applique à partir de 1,3 M€ au 1er janvier (résidence principale abattue de 30 %, crédits déduits).",
+                "Ton patrimoine immobilier net taxable est estimé à {} : l'impôt sur la fortune immobilière s'applique au-delà de 1,3 M€ au 1er janvier (résidence principale abattue de 30 %, crédits déduits).",
                 euros(ifi.taxable_cents)
             ),
             action: None,

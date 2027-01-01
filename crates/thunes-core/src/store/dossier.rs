@@ -161,7 +161,7 @@ impl Store {
             let owners = owners_text(&ownership.owners_of(a.id), &names);
             let documents = by_account.remove(&a.id).unwrap_or_default();
             match a.kind {
-                AccountKind::LifeInsurance | AccountKind::Per => {
+                kind if super::life::has_clause(kind, meta.get(&a.id)) => {
                     let c = contracts_by_account.get(&a.id);
                     let insured_id = c.map(|c| c.insured_id).unwrap_or(me);
                     let mut insured = names.get(&insured_id).cloned().unwrap_or_default();
@@ -189,6 +189,7 @@ impl Store {
                                         .person_id
                                         .and_then(|p| names.get(&p).cloned())
                                         .unwrap_or_else(|| b.label.clone());
+                                    let n = if b.represented { format!("{n}, vivant ou représenté") } else { n };
                                     format!("{n} ({}{})", pct(b.share_bp), right_suffix(b.right))
                                 })
                                 .collect();
