@@ -254,6 +254,9 @@
           </table>
         </div>
 
+        {#each (succ?.heirs ?? []).filter((h) => h.duties_low_cents < h.duties_cents) as h (h.person_id)}
+          <p class="warning small" role="note">À confirmer : {h.name} paierait entre {money0(h.duties_low_cents)} et {money0(h.duties_cents)} sur l'héritage. Thunes compte le plus élevé. <Help entry={SUCCESSION_HELP.unsure} /></p>
+        {/each}
         {#if event.after_id === null && spouse && setup?.union !== "concubin"}
           <p class="muted small">Le logement : {married ? "le conjoint peut y rester au moins un an, et toute sa vie s'il le demande dans l'année" : "le partenaire de PACS peut y rester un an"}. <Help entry={ESTATE_HELP.housing_right} /></p>
         {/if}
@@ -485,7 +488,7 @@
 
   <p class="muted small">
     Estimation {setup?.provision ? "avec la disposition indiquée" : "sans testament"}, {values}{years ? ` (le ${date(data.as_of)}, sans nouveaux versements ni donations)` : ""}, selon les règles du Code civil et le barème des droits actuel. Le notaire fait foi.
-    <Help entry={ESTATE_HELP.limits} />
+    Ce que Thunes ne calcule pas <Help entry={ESTATE_HELP.limits} />
   </p>
 {/if}
 

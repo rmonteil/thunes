@@ -129,6 +129,13 @@ export const SOURCES = {
     url: "https://www.senat.fr/leg/pjl26-283.html",
     checked: "01/01/2027",
   },
+  cash_gifts_2027_report: {
+    label: "Dons d'argent de 2027 : le taux de 6 % déroge au barème, exemple de 100 000 € taxés 6 000 € sans abattement (rapport général du Sénat n° 156, tome II, article 4)",
+    site: "senat.fr",
+    url: "https://www.senat.fr/rap/l26-156-21/l26-156-212.html",
+    checked: "01/01/2027",
+  },
+  fiscal_recall: { label: "Rappel fiscal des donations de moins de 15 ans dans une succession", site: SP, url: sp("F32272"), checked: "01/01/2027" },
   ifi_who: { label: "IFI : qui déclare un bien en usufruit ou en nue-propriété", site: SP, url: sp("F563"), checked: "01/01/2027" },
   ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138"), checked: "01/01/2027" },
   property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864"), checked: JAN },

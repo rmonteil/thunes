@@ -226,7 +226,7 @@ export const STATIC = {
   "life.before70": {
     source: "assurance_vie",
     title: "Versé avant les 70 ans de l'assuré",
-    text: "Le total des primes versées avant les 70 ans de l'assuré. Au décès, chaque bénéficiaire reçoit jusqu'à 152 500 € sans droits sur le capital qui en est issu (gains compris), tous contrats confondus, puis 20 % jusqu'à 700 000 € et 31,25 % au-delà. Laisse vide : Thunes le déduit des versements saisis sur le compte.",
+    text: "Le total des primes versées avant les 70 ans de l'assuré. Au décès, chaque bénéficiaire reçoit jusqu'à 152 500 € sans droits sur le capital qui en est issu (gains compris), tous contrats confondus, puis 20 % sur les 700 000 € suivants et 31,25 % au-delà. Laisse vide : Thunes le déduit des versements saisis sur le compte.",
     example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
     where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
   },
@@ -725,6 +725,12 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
     text: "Part reçue sans droits : 100 000 € par enfant et par parent, diminués des donations de moins de 15 ans. Ceux qui remplacent un enfant décédé, ou qui renonce, se partagent ce qui reste de son abattement. Le conjoint marié ou pacsé est exonéré.",
     example: "Donation de 40 000 € il y a 6 ans : il reste 60 000 € d'abattement.",
   },
+  unsure: {
+    source: ["inheritance_tax", "fiscal_recall"],
+    title: "Droits à confirmer",
+    text: "Trois points que les fiches officielles ne tranchent pas. Un petit-enfant déjà gratifié : l'abattement de 1 594 € de la succession reste-t-il dû quand la donation a utilisé celui de 31 865 € ? Un héritier qui vient à la place de son parent : les donations faites à ce parent réduisent-elles l'abattement qu'il reprend ? Des neveux seuls à la place de l'unique frère ou sœur : son barème (35 % puis 45 %) ou 55 % ? Thunes compte le montant le plus élevé et affiche l'autre.",
+    example: "Petit-enfant qui a reçu 31 865 € en 2020, puis un legs de 50 000 € : 8 194 € de droits, ou 7 876 € si les 1 594 € restent dus.",
+  },
 };
 
 /** Donations › what can still be given, envelope by envelope. */
@@ -736,9 +742,9 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
     example: "Tu as donné 40 000 € à ta fille en 2020 : il te reste 60 000 € jusqu'en 2035, puis à nouveau 100 000 €.",
   },
   family_cash: {
-    source: ["gift_exemptions", "gift_tax", "cash_gifts_2027"],
+    source: ["gift_exemptions", "gift_tax", "cash_gifts_2027", "cash_gifts_2027_report"],
     title: "Le don d'argent en plus (don familial)",
-    text: "Pour un don d'argent fait en 2027 à un majeur (ou émancipé) : 70 000 € sans droits par donateur, quel que soit son âge, dans la limite de 300 000 € reçus par personne. Au-delà, 6 % jusqu'à 150 000 € (5 % si le bénéficiaire verse au moins 1,1 % de la somme à certains organismes d'intérêt général), et cette part n'entame pas l'abattement. Les autres années : 31 865 € et un donateur de moins de 80 ans. Pour un enfant, un petit-enfant, un arrière-petit-enfant, ou un neveu ou une nièce si tu n'as pas de descendant. L'enveloppe se recharge 15 ans après chaque don.",
+    text: "Pour un don d'argent fait en 2027 à un majeur (ou émancipé) : 70 000 € sans droits par donateur, quel que soit son âge, dans la limite de 300 000 € reçus par personne. Au-delà, 6 % jusqu'à 150 000 € (5 % si le bénéficiaire verse au moins 1,1 % de la somme à certains organismes d'intérêt général), et cette part n'entame pas l'abattement. La loi, l'exemple officiel et le rapport du Sénat appliquent ces 6 % sans abattement ; l'administration ne l'a pas encore commenté : Thunes affiche les deux montants. Les autres années : 31 865 € et un donateur de moins de 80 ans. Pour un enfant, un petit-enfant, un arrière-petit-enfant, ou un neveu ou une nièce si tu n'as pas de descendant. L'enveloppe se recharge 15 ans après chaque don.",
     example: "Un parent de 85 ans donne 90 000 € à sa fille en 2027 : 70 000 € sans droits, 20 000 € à 6 %, soit 1 200 €. S'il avait donné 30 000 € en 2025, il resterait 40 000 € sans droits.",
     where: "À déclarer dans le mois sur impots.gouv.fr (ou formulaire 2735).",
   },
@@ -914,7 +920,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   limits: {
     source: ["heirs_without_children", "heirs_orders"],
     title: "Ce que Thunes ne calcule pas",
-    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, les dettes autres que les crédits, et les droits de retour : celui des parents sur ce qu'ils t'ont donné, celui des frères et sœurs sur la moitié des biens de famille quand le défunt marié n'a ni enfant ni parent. Côté assurance vie, les contrats « vie-génération » et les unités de compte réservées (loi de finances pour 2027). Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, les dettes autres que les crédits, et les droits de retour : celui des parents sur ce qu'ils t'ont donné, celui des frères et sœurs sur la moitié des biens de famille quand le défunt marié n'a ni enfant ni parent. Ni l'adoption simple, ni les exonérations partielles (entreprise, bois, terres agricoles), ni un proche ou un bien à l'étranger. Côté assurance vie, les contrats « vie-génération » et les unités de compte réservées (loi de finances pour 2027). Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",
