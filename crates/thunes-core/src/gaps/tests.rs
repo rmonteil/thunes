@@ -742,7 +742,7 @@ fn new_activity_first_steps_and_old_activity_left_alone() {
     let due = |id: &str| r.gaps.iter().find(|g| g.id == id).and_then(|g| g.due);
     assert_eq!(due("cfe:2:2026"), Some(d("2026-12-31")));
     assert_eq!(due("acre:2"), Some(d("2026-12-31")));
-    assert_eq!(due("vfl:2"), Some(d("2027-02-28")));
+    assert_eq!(due("vfl:2"), Some(d("2027-02-27")));
     // ACRE granted and option chosen: only the CFE remains.
     f.activities[1].acre = true;
     f.activities[1].liberatoire = true;

@@ -88,6 +88,20 @@ impl Store {
                 "plus de 260 trimestres : vérifie le total du relevé".into(),
             ));
         }
+        if let Some(total) = record.quarters
+            && [
+                record.child_quarters,
+                record.contributed_quarters,
+                record.scheme_quarters,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|q| q > total)
+        {
+            return Err(Error::Invalid(
+                "ces trimestres font partie du total validé : ils ne peuvent pas le dépasser".into(),
+            ));
+        }
         if record.incomes.iter().any(|y| y.income_cents < 0)
             || record.other.iter().any(|o| o.monthly_gross_cents < 0)
         {
@@ -155,8 +169,39 @@ impl Store {
         Ok(())
     }
 
-    /// What Thunes otherwise knows about a person: payslips, budget, children.
+    /// What Thunes otherwise knows about a person: payslips, budget, children,
+    /// and the spouse's pension of a married or PACS couple (one tax household).
     pub fn retirement_context(&self, person: &Person, today: NaiveDate) -> Result<Context> {
+        let mut ctx = self.retirement_context_alone(person, today)?;
+        let other = match person.relation {
+            Relation::Me => Relation::Spouse,
+            Relation::Spouse => Relation::Me,
+            _ => return Ok(ctx),
+        };
+        let joint = self
+            .couple_union()?
+            .is_none_or(|u| u.married() || u == crate::life_insurance::Union::CivilPartnership);
+        let spouse = self
+            .list_persons()?
+            .into_iter()
+            .find(|p| p.relation == other && !p.archived && p.in_household && p.alive_at(today));
+        if let Some(sp) = spouse.filter(|_| joint) {
+            let record = self
+                .retirement_records()?
+                .remove(&sp.id)
+                .unwrap_or(Record {
+                    person_id: sp.id,
+                    ..Record::default()
+                });
+            let theirs = self.retirement_context_alone(&sp, today)?;
+            ctx.spouse_pension_annual = retirement::estimate(&record, &theirs)
+                .map(|e| e.chosen.gross_cents * 12)
+                .filter(|g| *g > 0);
+        }
+        Ok(ctx)
+    }
+
+    fn retirement_context_alone(&self, person: &Person, today: NaiveDate) -> Result<Context> {
         let payslips: Vec<_> = self
             .list_payslips()?
             .into_iter()
@@ -210,6 +255,7 @@ impl Store {
             budget_pension_monthly: budget_pension(&profile, person),
             children,
             inflation: profile.inflation,
+            spouse_pension_annual: None,
         })
     }
 

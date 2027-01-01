@@ -13,13 +13,14 @@ export interface OfficialSource {
   /** Site displayed next to the link (the user sees who is speaking). */
   site: string;
   url: string;
-  /** Date of this source's own review (dd/mm/yyyy), when more recent than the table's. */
+  /** Date of the last review of this page, when later than that of the whole table. */
   checked?: string;
 }
 
 /** Date of the last review of the whole table. */
 export const SOURCES_CHECKED_ON = "12/12/2026";
 
+const JAN = "01/01/2027";
 const SP = "service-public.gouv.fr";
 const SPE = "entreprendre.service-public.gouv.fr";
 const IMPOTS = "impots.gouv.fr";
@@ -84,8 +85,13 @@ export const SOURCES = {
     site: BOFIP,
     url: "https://bofip.impots.gouv.fr/bofip/1335-PGP.html/identifiant=BOI-TCAS-AUT-60-20230330",
   },
-  per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982"), checked: "01/01/2027" },
-  retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
+  per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982"), checked: JAN },
+  retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063"), checked: JAN },
+  pension_csg: { label: "CSG des retraites selon le revenu fiscal de référence", site: SP, url: sp("F2971"), checked: JAN },
+  basic_pension: { label: "Calcul de la retraite de base, minimum contributif", site: SP, url: sp("F21552"), checked: JAN },
+  quarter_income: { label: "Revenu qui valide un trimestre", site: SP, url: sp("F1761"), checked: JAN },
+  pension_children: { label: "Enfants et retraite : trimestres, surcote parentale, majoration", site: SP, url: sp("F16336"), checked: JAN },
+  civil_pension: { label: "Retraite des fonctionnaires : calcul, minimum garanti", site: SP, url: sp("F13300"), checked: JAN },
   agirc_arrco: {
     label: "Valeur du point Agirc-Arrco",
     site: "agirc-arrco.fr",
@@ -136,25 +142,27 @@ export const SOURCES = {
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/brochures/ir/ir_2026/accueil.htm",
   },
-  plf_2027: {
-    label: "Projet de loi de finances pour 2027, article 2 : barème des revenus 2026 (+2,1 %), rapport du Sénat",
-    site: "senat.fr",
-    url: "https://www.senat.fr/rap/l26-156-21/l26-156-212.html",
-  },
+  income_tax_scale: { label: "Barème de l'impôt sur les revenus 2026", site: SP, url: sp("F1419"), checked: JAN },
+  pension_allowance: { label: "Retraites : abattement de 10 %, limité à 1 000 € par foyer", site: SP, url: sp("F415"), checked: JAN },
+  high_income: { label: "Contributions sur les hauts revenus (CEHR, CDHR)", site: SP, url: sp("F31130"), checked: JAN },
+  tax_breaks_cap: { label: "Plafond global des avantages fiscaux", site: SP, url: sp("F31179"), checked: JAN },
+  adult_child: { label: "Enfant majeur : rattachement ou pension déduite, aides au logement", site: SP, url: sp("F3085"), checked: JAN },
+  adult_child_pension: { label: "Pension versée à un enfant majeur : montants déductibles", site: SP, url: sp("F2"), checked: JAN },
+  school_fees: { label: "Frais de scolarité : réduction d'impôt supprimée", site: SP, url: sp("F9"), checked: JAN },
   crypto: {
     label: "Plus-values sur actifs numériques (brochure IR 2026, chapitre plus-values)",
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_2026/pdf_som/09-plus_values_137a156.pdf",
   },
   // Self-employed
-  micro_contributions: { label: "Cotisations du micro-entrepreneur", site: SPE, url: spe("F36232") },
-  micro_thresholds: { label: "Seuils du régime micro", site: SPE, url: spe("F32353") },
-  vat_exemption: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746") },
-  cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459") },
-  acre: { label: "ACRE : qui y a droit, taux réduit, durée, demande sous 60 jours", site: SPE, url: spe("F11677") },
-  micro_liberatoire: { label: "Versement libératoire : plafond de revenu fiscal de référence, option à la création", site: SPE, url: spe("F23267") },
-  cfe_micro: { label: "CFE du micro-entrepreneur : exonération la 1re année, déclaration 1447-C-SD", site: SPE, url: spe("F23999") },
-  micro_declaration: { label: "Micro-entrepreneur : déclarer son chiffre d'affaires chaque mois ou trimestre, avant la fin du mois suivant", site: SPE, url: spe("F23257") },
+  micro_contributions: { label: "Cotisations du micro-entrepreneur", site: SPE, url: spe("F36232"), checked: JAN },
+  micro_thresholds: { label: "Seuils du régime micro", site: SPE, url: spe("F32353"), checked: JAN },
+  vat_exemption: { label: "Franchise en base de TVA", site: SPE, url: spe("F21746"), checked: JAN },
+  cfp: { label: "Contribution à la formation professionnelle", site: SPE, url: spe("F23459"), checked: JAN },
+  acre: { label: "ACRE : qui y a droit, taux réduit, durée, demande sous 60 jours", site: SPE, url: spe("F11677"), checked: JAN },
+  micro_liberatoire: { label: "Versement libératoire : plafond de revenu fiscal de référence, option à la création", site: SPE, url: spe("F23267"), checked: JAN },
+  cfe_micro: { label: "CFE du micro-entrepreneur : exonération la 1re année, déclaration 1447-C-SD", site: SPE, url: spe("F23999"), checked: JAN },
+  micro_declaration: { label: "Micro-entrepreneur : déclarer son chiffre d'affaires chaque mois ou trimestre, avant la fin du mois suivant", site: SPE, url: spe("F23257"), checked: JAN },
   // Local taxes
   property_tax_dates: {
     label: "Taxe foncière 2026 : paiement au plus tard le 15 octobre, le 20 octobre en ligne (prélèvement à partir du 26 octobre)",
@@ -219,5 +227,5 @@ export function checkedOn(sources: OfficialSource[]): string {
 export function sourcesOf(ids: SourceId | SourceId[] | undefined): (OfficialSource & { id: SourceId })[] {
   if (!ids) return [];
   const list = Array.isArray(ids) ? ids : [ids];
-  return [...new Set(list)].map((id) => ({ id, ...SOURCES[id] }));
+  return [...new Set(list)].map((id) => ({ id, ...(SOURCES[id] as OfficialSource) }));
 }

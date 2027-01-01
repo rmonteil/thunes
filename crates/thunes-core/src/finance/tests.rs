@@ -71,6 +71,8 @@ struct Fixture {
     age: Option<u32>,
     salary_taxable: BTreeMap<i64, Cents>,
     freelance_pro: BTreeMap<i64, Cents>,
+    per_adults: Vec<i64>,
+    per_match: BTreeMap<i64, Cents>,
     freelance_due: Cents,
     standing: Vec<crate::standing::StandingOrder>,
     reserved: BTreeMap<i64, Cents>,
@@ -97,6 +99,8 @@ impl Fixture {
             age: None,
             salary_taxable: BTreeMap::new(),
             freelance_pro: BTreeMap::new(),
+            per_adults: vec![],
+            per_match: BTreeMap::new(),
             freelance_due: 0,
             standing: vec![],
             reserved: BTreeMap::new(),
@@ -135,6 +139,8 @@ impl Fixture {
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
             freelance_pro: &self.freelance_pro,
+            per_adults: &self.per_adults,
+            per_match: &self.per_match,
             msci_world: None,
             reserved: &self.reserved,
             provisions: &self.provisions,
@@ -887,6 +893,45 @@ fn per_contributions_of_the_year_deducted_from_ceiling() {
     assert_eq!(per[0].ceiling_cents, 4_710_00);
     assert_eq!(per[0].paid_this_year_cents, 3_000_00);
     assert_eq!(per[0].room_cents, 1_710_00);
+}
+
+/// A spouse without professional income keeps the floor (F34982): €5,400 on
+/// €60,000 of taxable net, plus the floor, usable together by the couple.
+#[test]
+fn per_ceiling_of_a_spouse_without_income() {
+    let mut f = Fixture::new();
+    f.profile.incomes.clear();
+    f.salary_taxable.insert(1, 60_000_00);
+    f.persons = vec![1, 2];
+    f.per_adults = vec![1, 2];
+    let per = f.run().ceilings.per;
+    let total: Cents = per.iter().map(|p| p.ceiling_cents).sum();
+    assert_eq!(total, 5_400_00 + crate::rules::per_bounds(2026).0);
+    // 2027 contributions: €5,400 + €4,806 = €10,206.
+    let y2027 = crate::salary::per_ceiling(60_000_00, 2027) + crate::salary::per_ceiling(0, 2027);
+    assert_eq!(y2027, 10_206_00);
+    // The employer's match on a PER collectif is deducted from the ceiling.
+    f.per_match.insert(1, 1_000_00);
+    assert_eq!(f.run().ceilings.per[0].ceiling_cents, 4_400_00);
+}
+
+/// Above €148,750 the 10 % allowance is capped: one formula for every screen.
+#[test]
+fn per_ceiling_is_the_same_from_payslips_and_budget() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(
+        Some(1),
+        IncomeKind::Salary,
+        15_000_00,
+        Frequency::Monthly,
+    )];
+    let per = f.run().ceilings.per;
+    let taxable = per[0].professional_income_cents;
+    assert!(taxable > 148_750_00);
+    assert_eq!(
+        per[0].ceiling_cents,
+        crate::salary::per_ceiling(taxable, 2026)
+    );
 }
 
 #[test]

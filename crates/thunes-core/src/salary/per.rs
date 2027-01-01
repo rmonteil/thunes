@@ -43,7 +43,7 @@ const GOOD_ADVANTAGE: f64 = 0.10;
 const GOOD_RATE: f64 = 0.20;
 /// Taxable pension ≈ net pension × 1.035 (deductible CSG 5.9%, non-deductible
 /// CSG, CRDS and CASA 3.2%: full rate).
-const PENSION_TAXABLE_PER_NET: f64 = 1.035;
+pub const PENSION_TAXABLE_PER_NET: f64 = 1.035;
 
 /// What a PER contribution is worth for this household.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -124,10 +124,11 @@ pub fn guess_exit(
         Some(t) if !pensions.is_empty() => {
             // In retirement, children are usually no longer dependent: base parts.
             let h = tax::Household {
-                parts: t.household().base_parts(),
+                parts: t.household().base_parts() + t.extra.map_or(0.0, |(_, n)| n / 2.0),
                 couple: t.couple,
                 single_parent: false,
                 year: t.income_year,
+                extra: t.extra,
             };
             let taxable = tax::taxable_from_pensions(&pensions, t.income_year);
             ExitGuess {
@@ -152,6 +153,8 @@ pub struct PerInputs<'a> {
     /// The year's ceiling (tax notice including carry-overs, or estimated).
     pub ceiling_cents: Cents,
     pub ceiling_from_notice: bool,
+    /// Part of an estimated ceiling left unused on the last notice.
+    pub carried_cents: Cents,
     /// Already contributed this year to the household's PERs.
     pub paid_cents: Cents,
     /// All adults are 70 or older.
@@ -369,9 +372,14 @@ pub fn evaluate(inp: &PerInputs) -> PerAdvice {
 
 fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, String) {
     let ceiling_src = if a.ceiling_from_notice {
-        "d'après ton avis d'impôt, reports compris"
+        "d'après ton avis d'impôt, reports compris".to_string()
+    } else if inp.carried_cents > 0 {
+        format!(
+            "estimé d'après tes revenus, avec {} restants de ton dernier avis (ton prochain avis donnera le montant exact)",
+            euros(inp.carried_cents)
+        )
     } else {
-        "estimé d'après tes revenus, hors reports"
+        "estimé d'après tes revenus, hors reports".to_string()
     };
     let paid_note = if a.paid_cents > 0 {
         format!(", dont {} déjà versés cette année", euros(a.paid_cents))
@@ -394,7 +402,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
     } else {
         ""
     };
-    let carry = "Ce qui reste de ton plafond se reporte sur les années suivantes (3 ans pour les plafonds 2023 à 2025, 5 ans à partir de 2026) : ton avis d'impôt indique ce qui expire en premier.";
+    let carry = "Ce qui reste de ton plafond se reporte sur les années suivantes (3 ans pour les plafonds 2025 et 2026, 5 ans à partir de 2027) : ton avis d'impôt indique ce qui expire en premier.";
     let credits_note = if a.credits_cents > 0 {
         format!(
             " Tes crédits d'impôt ({}, emploi à domicile, garde d'enfant…) te sont remboursés de toute façon : ils ne changent rien au calcul.",
@@ -409,7 +417,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
             euros(a.reductions_cents)
         )
     } else if !inp.tax.from_notice {
-        " Si tu as des réductions d'impôt (dons, investissement locatif, frais de scolarité…), indique-les avec ton avis d'impôt : elles peuvent rendre le PER inutile.".to_string()
+        " Si tu as des réductions d'impôt (dons, investissement locatif…), indique-les avec ton avis d'impôt : elles peuvent rendre le PER inutile.".to_string()
     } else {
         String::new()
     };
@@ -529,6 +537,7 @@ mod tests {
                 children: 0,
                 lives_alone: false,
                 taxable_cents: taxable,
+                widowed: false,
                 effective_rate_extra_cents: 0,
             },
             Some(&n),
@@ -547,6 +556,7 @@ mod tests {
 
     fn inputs(t: &TaxEstimate, ceiling: Cents) -> PerInputs<'_> {
         PerInputs {
+            carried_cents: 0,
             tax: t,
             ceiling_cents: ceiling,
             ceiling_from_notice: true,

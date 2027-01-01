@@ -65,12 +65,13 @@
           {#each ind.ceilings.per as p}
             <div class="line">
               <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>
-                <Help label="D'où vient ce plafond" entry={{ title: "D'où vient ce plafond", text: tax?.from_notice
+                <Help label="D'où vient ce plafond" entry={{ title: "D'où vient ce plafond", source: "per", text: tax?.from_notice && tax.per_room_cents != null && tax.per_room_year === new Date().getFullYear()
                   ? "De ton avis d'impôt (rubrique « plafond épargne retraite »), plafonds non utilisés des années passées compris."
                   : p.from_invoices
                     ? `De ton revenu d'indépendant d'après tes factures (${money0(p.professional_income_cents)} par an${p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé. Le montant exact figure sur ton avis d'impôt.`
                     : p.from_payslips
-                      ? `Du net imposable de tes bulletins de paie (${money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées (reportables 5 ans).`
+                      ? `Du net imposable de tes bulletins de paie (${money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.`
+                      : p.professional_income_cents === 0 ? `Sans revenu d'activité, le plafond est de ${money0(p.floor_cents)} par an. Un couple marié ou pacsé peut mettre ses deux plafonds en commun.`
                       : `Estimation : 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins ${money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.` }} />{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
                 Reste <b class="num big">{money0(p.room_cents ?? p.ceiling_cents)}</b> déductibles avant le 31 décembre.</p>
               <!-- Where the ceiling comes from: in the « ? » (audit v19, R5); the action stays visible. -->

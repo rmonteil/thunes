@@ -330,9 +330,7 @@ mod tests {
     #[test]
     fn feed_adds_years_and_rates_but_never_replaces_official_figures() {
         clear();
-        let mut voted = super::super::income_tax(2026);
-        voted.status = Status::Official;
-        let mut next = voted;
+        let mut next = super::super::income_tax(2026);
         next.income_year = 2027;
         next.source_year = 2027;
         next.brackets[0].0 = 12_000_00;
@@ -341,7 +339,7 @@ mod tests {
         install(Feed {
             format: FORMAT,
             updated: None,
-            income_tax: vec![wrong_2025, voted, next],
+            income_tax: vec![wrong_2025, next],
             pass: vec![PassYear {
                 year: 2028,
                 cents: 50_000_00,
@@ -376,7 +374,6 @@ mod tests {
         assert_eq!(inflation(2026), Some(0.011));
         assert_eq!(super::super::mortgage_rates().as_of, "2027-02");
         assert_eq!(super::super::income_tax(2025).brackets[0].0, 11_600_00);
-        assert_eq!(super::super::income_tax(2026).status, Status::Official);
         assert_eq!(super::super::income_tax(2027).brackets[0].0, 12_000_00);
         assert_eq!(super::super::income_tax(2027).status, Status::Official);
         assert_eq!(super::super::pass(2028), 50_000_00);
@@ -389,7 +386,7 @@ mod tests {
         assert_eq!(pel(d(2027, 1)), Some(0.025));
         clear();
         assert_eq!(rate(d(2027, 3)), 0.017);
-        assert_eq!(super::super::income_tax(2026).status, Status::Bill);
+        assert_eq!(super::super::income_tax(2027).status, Status::Carried);
     }
 
     #[test]

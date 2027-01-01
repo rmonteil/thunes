@@ -378,14 +378,206 @@ fn surcote_above_the_basic_pension_maximum() {
 }
 
 #[test]
-fn quarters_before_2014_at_200_hours_of_smic() {
-    // Part time: 4% of the PASS in the year. Before 2014, about 5% of the PASS
-    // (200 h at the Smic) was needed per quarter: 0 quarters; since then, 3.75%
-    // (150 h): 1 quarter.
-    let p = 40_000_00.0;
-    assert_eq!(quarters_for(0.04 * p, p, 2010), 0);
-    assert_eq!(quarters_for(0.04 * p, p, 2014), 1);
-    assert_eq!(quarters_for(0.20 * p, p, 2013), 4);
-    assert_eq!(quarters_for(0.15 * p, p, 2013), 3);
-    assert_eq!(quarters_for(0.15 * p, p, 2020), 4);
+fn quarter_income_by_year() {
+    // Before 2014: 200 h at the Smic, about 5% of the PASS.
+    assert_eq!(quarter_income(2013), 0.05 * 37_032_00.0);
+    // Since: 150 h at the Smic of 1 January.
+    assert_eq!(quarter_income(2026), 1_803_00.0);
+    assert_eq!(quarter_income(2027), 1_876_50.0);
+    // €7,400 in 2027: 3 quarters, €7,506 is needed for 4.
+    assert_eq!(quarters_for(7_400_00.0, quarter_income(2027)), 3);
+    assert_eq!(quarters_for(7_506_00.0, quarter_income(2027)), 4);
+    assert!(quarter_income(2030) > quarter_income(2027));
+}
+
+fn jan_2027(birth: NaiveDate) -> Context {
+    Context {
+        today: d(2027, 1, 1),
+        ..ctx(birth)
+    }
+}
+
+#[test]
+fn csg_follows_the_household_income() {
+    let single = jan_2027(d(1962, 1, 1));
+    // Low pension: zero rate, nothing withheld.
+    let (net, rate) = net_of(673_22.0, 291_74.0, &single);
+    assert_eq!((c(net), rate), (964_96, 0.0));
+    // €1,000 basic + €500 supplementary: reduced rate.
+    assert_eq!(c(net_of(1_000_00.0, 500_00.0, &single).0), 1_430_50);
+    // €2,000: median; €3,000: standard.
+    assert_eq!(net_of(2_000_00.0, 0.0, &single).1, 0.074);
+    assert_eq!(net_of(3_000_00.0, 0.0, &single).1, 0.091);
+    // Couple: both pensions, two shares.
+    let couple = Context {
+        spouse_pension_annual: Some(0),
+        ..single.clone()
+    };
+    assert_eq!(net_of(1_500_00.0, 0.0, &couple).1, 0.0);
+    let couple = Context {
+        spouse_pension_annual: Some(36_000_00),
+        ..single
+    };
+    assert_eq!(net_of(1_500_00.0, 0.0, &couple).1, 0.091);
+}
+
+#[test]
+fn points_above_the_ceiling_survive_the_statement() {
+    let mut c = jan_2027(d(1975, 6, 1));
+    c.payslip_years.insert(2026, (80_000_00, 12));
+    let rec = Record {
+        person_id: 1,
+        statement_date: Some(d(2026, 3, 1)),
+        quarters: Some(100),
+        agirc_arrco_points: Some(6_000.0),
+        ..Record::default()
+    };
+    let e = estimate(&rec, &c).unwrap();
+    assert!((e.agirc_arrco_points_now.unwrap() - 6_416.6).abs() < 0.1);
+}
+
+#[test]
+fn minimum_contributif_official_examples() {
+    // Born in 1964, 170 quarters, all paid for.
+    assert_eq!(c(minimum_contributif(170, 170, 170)), 940_81);
+    // 135 of them paid for.
+    assert_eq!(c(minimum_contributif(170, 135, 170)), 909_17);
+    assert_eq!(c(minimum_contributif(170, 119, 170)), 787_14);
+    // At 67 with 140 quarters.
+    assert_eq!(c(minimum_contributif(140, 140, 170)), 648_23);
+    // Civil service: 35 years, then 13 years out of 170 quarters.
+    assert_eq!(c(civil_minimum(35 * 4, 170)), 1_356_17);
+    assert_eq!(c(civil_minimum(52, 170)), 425_46);
+    assert_eq!(c(civil_minimum(160, 170)), 1_390_94);
+}
+
+/// Low salary over a complete career: the basic pension is raised.
+fn low_salary(birth: NaiveDate) -> Record {
+    Record {
+        person_id: 1,
+        status: Status::NotWorking,
+        statement_date: Some(d(2027, 1, 1)),
+        quarters: Some(172),
+        incomes: (1984..2027)
+            .map(|y| YearIncome {
+                year: y,
+                income_cents: c(pass(y) as f64 * 0.33),
+                quarters: Some(4),
+            })
+            .collect(),
+        agirc_arrco_points: Some(2_400.0),
+        ..Record {
+            claim_age_months: Some(generation(birth).0),
+            ..Record::default()
+        }
+    }
+}
+
+#[test]
+fn minimum_contributif_raises_a_low_pension() {
+    let birth = d(1964, 6, 1);
+    let ctx = jan_2027(birth);
+    let e = estimate(&low_salary(birth), &ctx).unwrap();
+    assert!(e.chosen.full_rate && e.chosen.minimum);
+    assert_eq!(e.chosen.base_gross_cents, 940_81);
+    assert!(e.notes.iter().any(|n| n.contains("minimum contributif")));
+    // Never above €1,468 for all pensions.
+    let other = OtherPension {
+        label: "Ircantec".into(),
+        monthly_gross_cents: 400_00,
+    };
+    let rec = Record {
+        other: vec![other],
+        ..low_salary(birth)
+    };
+    let e = estimate(&rec, &ctx).unwrap();
+    assert_eq!(e.chosen.gross_cents, 1_468_00);
+    // Few quarters paid for: no increase.
+    let rec = Record {
+        contributed_quarters: Some(100),
+        ..low_salary(birth)
+    };
+    let e = estimate(&rec, &ctx).unwrap();
+    assert_eq!(e.chosen.base_gross_cents, 787_14);
+}
+
+#[test]
+fn child_quarters_shorten_the_average() {
+    assert_eq!(best_years(0, 3), 25);
+    assert_eq!(best_years(8, 1), 24);
+    assert_eq!(best_years(8, 2), 23);
+    let birth = d(1970, 6, 1);
+    let ctx = jan_2027(birth);
+    let plain = estimate(&low_salary(birth), &ctx).unwrap();
+    let parent = Record {
+        children: Some(2),
+        child_quarters: Some(16),
+        ..low_salary(birth)
+    };
+    let parent = estimate(&parent, &ctx).unwrap();
+    assert_eq!((plain.years_counted, parent.years_counted), (25, 23));
+}
+
+#[test]
+fn parental_surcote_before_the_legal_age() {
+    let birth = d(1970, 6, 1); // legal age 64
+    let mut ctx = jan_2027(birth);
+    ctx.payslip_trailing_gross = Some(40_000_00);
+    let rec = Record {
+        person_id: 1,
+        statement_date: Some(d(2027, 1, 1)),
+        quarters: Some(160), // 172 reached in 2029, legal age in 2034
+        children: Some(1),
+        ..Record::default()
+    };
+    let at_legal = |r: &Record| estimate(r, &ctx).unwrap().claims[0].clone();
+    assert_eq!(at_legal(&rec).surcote_quarters, 0);
+    let parent = Record {
+        child_quarters: Some(8),
+        ..rec
+    };
+    assert_eq!(at_legal(&parent).surcote_quarters, 4);
+}
+
+#[test]
+fn civil_servant_with_five_children_and_two_schemes() {
+    let birth = d(1964, 6, 1);
+    let ctx = jan_2027(birth);
+    let rec = Record {
+        person_id: 1,
+        status: Status::CivilServant,
+        civil_servant_monthly_cents: Some(3_000_00),
+        statement_date: Some(d(2027, 1, 1)),
+        quarters: Some(170),
+        stop_age_months: Some(62 * 12 + 7),
+        children: Some(5),
+        ..Record::default()
+    };
+    // 75% × 1.20
+    let e = estimate(&rec, &ctx).unwrap();
+    assert_eq!(e.chosen.base_gross_cents, 2_700_00);
+    // Half of the career elsewhere: half of the pension, on the same full rate.
+    let rec = Record {
+        scheme_quarters: Some(85),
+        children: Some(0),
+        ..rec
+    };
+    let e = estimate(&rec, &ctx).unwrap();
+    assert!(e.chosen.full_rate);
+    assert_eq!(e.chosen.base_gross_cents, 1_125_00);
+}
+
+#[test]
+fn liberal_profession_is_not_computed_like_an_employee() {
+    let ctx = jan_2027(d(1980, 6, 1));
+    let rec = Record {
+        person_id: 1,
+        status: Status::Liberal,
+        quarters: Some(60),
+        annual_income_cents: Some(60_000_00),
+        ..Record::default()
+    };
+    let e = estimate(&rec, &ctx).unwrap();
+    assert_eq!(e.chosen.base_gross_cents, 0);
+    assert!(e.missing.iter().any(|m| m.field == "other"));
 }

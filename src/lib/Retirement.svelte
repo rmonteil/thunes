@@ -215,7 +215,8 @@
   const STATUS: { value: RetirementStatus; label: string }[] = [
     { value: "salarie", label: "Salarié du privé" },
     { value: "fonctionnaire", label: "Fonctionnaire" },
-    { value: "independant", label: "Indépendant" },
+    { value: "independant", label: "Artisan, commerçant, micro-entrepreneur" },
+    { value: "profession_liberale", label: "Profession libérale réglementée (Cipav, CNAVPL)" },
     { value: "sans_activite", label: "Sans activité" },
     { value: "retraite", label: "Déjà retraité" },
   ];
@@ -233,7 +234,7 @@
   }
 
   // Numeric fields: the input is read on commit (Enter or leaving the field).
-  function setInt(key: "quarters" | "career_start_year" | "children", v: string) {
+  function setInt(key: "quarters" | "career_start_year" | "children" | "child_quarters" | "contributed_quarters" | "scheme_quarters", v: string) {
     if (!rec) return;
     const n = v.trim() === "" ? null : Number.parseInt(v.replace(/\s/g, ""), 10);
     rec[key] = n === null || Number.isNaN(n) ? null : n;
@@ -379,7 +380,7 @@
         </div>
         {#if !est.already_retired}
           <div class="split">
-            <div><span class="muted small">Régime de base</span><b class="num">{money0(est.chosen.base_gross_cents)}</b><span class="muted small">brut</span></div>
+            <div><span class="muted small">Régime de base</span><b class="num">{money0(est.chosen.base_gross_cents)}</b><span class="muted small">brut{est.chosen.minimum ? ", minimum légal" : ""}</span></div>
             {#if est.chosen.complementary_gross_cents}<div><span class="muted small">Agirc-Arrco</span><b class="num">{money0(est.chosen.complementary_gross_cents)}</b><span class="muted small">brut</span></div>{/if}
             {#if est.chosen.other_gross_cents}<div><span class="muted small">Autres régimes</span><b class="num">{money0(est.chosen.other_gross_cents)}</b><span class="muted small">brut</span></div>{/if}
             {#if est.replacement_rate !== null}
@@ -497,11 +498,11 @@
                 <span class="muted small">soit {money0((est.agirc_arrco_points_now * (ov?.point_value ?? 1.4587) * 100) / 12)} brut par mois acquis</span>
               </div>
             {/if}
-            {#if rec.status !== "fonctionnaire"}
+            {#if rec.status !== "fonctionnaire" && rec.status !== "profession_liberale"}
               <div>
-                <span class="muted small">Salaire annuel moyen</span>
+                <span class="muted small">Salaire annuel moyen <Help entry={H.average} /></span>
                 <b class="num">{money0(est.average_income_cents)}</b>
-                <span class="muted small">{est.years_counted} meilleures années (25 au plus), plafonnées, euros d'aujourd'hui</span>
+                <span class="muted small">{est.years_counted} meilleures années, plafonnées, euros d'aujourd'hui</span>
               </div>
             {/if}
             <div>
@@ -563,6 +564,21 @@
                 <input class="input" inputmode="numeric" value={rec.children ?? ""} placeholder="ceux du foyer" onchange={(e) => setInt("children", e.currentTarget.value)} /></label>
             {/if}
           </div>
+          {#if rec.status !== "retraite" && rec.status !== "profession_liberale"}
+            <details class="more" open={rec.child_quarters != null || rec.contributed_quarters != null || rec.scheme_quarters != null}>
+              <summary>Cas particuliers : enfants, chômage, plusieurs régimes</summary>
+              <div class="form">
+                <label class="field">Dont trimestres pour enfants <Help entry={H.child_quarters} />
+                  <input class="input" inputmode="numeric" value={rec.child_quarters ?? ""} placeholder="ex. 8" onchange={(e) => setInt("child_quarters", e.currentTarget.value)} /></label>
+                {#if rec.status !== "fonctionnaire"}
+                  <label class="field">Dont trimestres cotisés <Help entry={H.contributed_quarters} />
+                    <input class="input" inputmode="numeric" value={rec.contributed_quarters ?? ""} placeholder="ex. 88" onchange={(e) => setInt("contributed_quarters", e.currentTarget.value)} /></label>
+                {/if}
+                <label class="field">Dont trimestres dans ton régime actuel <Help entry={H.scheme_quarters} />
+                  <input class="input" inputmode="numeric" value={rec.scheme_quarters ?? ""} placeholder="tous" onchange={(e) => setInt("scheme_quarters", e.currentTarget.value)} /></label>
+              </div>
+            </details>
+          {/if}
           {#if rec.status !== "retraite"}
             <div class="sub">
               <h4>Autres régimes <Help entry={H.other} /></h4>
@@ -606,7 +622,8 @@
   {/if}
   {#if ov && !est?.already_retired}
     <details class="more foot"><summary>Règles retenues</summary><p class="muted small">Règles en vigueur au {ov.rules_as_of} : âges et durées après la suspension de la réforme par la loi de financement de la Sécurité sociale pour 2026,
-      point Agirc-Arrco à {ov.point_value.toLocaleString("fr-FR")} €. Estimation indicative ; seule ta caisse fait foi
+      point Agirc-Arrco à {ov.point_value.toLocaleString("fr-FR")} €. CSG, CRDS et Casa : {shareOf(est?.chosen.social_rate ?? 0)}, d'après la pension estimée de ton foyer.
+      Non calculés : départ anticipé (carrière longue, handicap, inaptitude), pension de réversion, cumul emploi-retraite. Estimation indicative ; seule ta caisse fait foi
       (<button class="bridge" onclick={() => fileInput?.click()}>relevé info-retraite</button>).</p></details>
   {/if}
 </div>

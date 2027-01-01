@@ -42,6 +42,10 @@ pub enum Status {
     /// Self-employed (craftsman, shopkeeper, micro-entrepreneur, liberal profession).
     #[serde(rename = "independant")]
     SelfEmployed,
+    /// Regulated liberal profession (CNAVPL, Cipav): a points-based basic
+    /// pension, not computed here; the amounts come from the official simulator.
+    #[serde(rename = "profession_liberale")]
+    Liberal,
     /// Not working (stay-at-home, unpaid unemployment…): no new entitlements.
     #[serde(rename = "sans_activite")]
     NotWorking,
@@ -111,6 +115,14 @@ pub struct Record {
     pub claim_age_months: Option<u32>,
     /// Children had or raised (otherwise: the household's children).
     pub children: Option<u32>,
+    /// Quarters granted for children, already included in `quarters`.
+    pub child_quarters: Option<u32>,
+    /// Quarters actually paid for (cotisés), among `quarters`: they decide the
+    /// increase of the minimum contributif.
+    pub contributed_quarters: Option<u32>,
+    /// Quarters in the current scheme, among `quarters`, when the career went
+    /// through several schemes: each one pays for its own.
+    pub scheme_quarters: Option<u32>,
     /// Already retired: net monthly pension paid today, all schemes.
     /// Legacy input, kept as a fallback: the pension is read from the budget
     /// (the person's "Pension, retraite" line), single source of truth.
@@ -148,6 +160,10 @@ pub struct Context {
     pub children: u32,
     /// Assumed inflation for years not yet published.
     pub inflation: f64,
+    /// Married or PACS: gross annual pension of the spouse, when known. Both
+    /// pensions and two shares then decide the CSG rate; otherwise one share
+    /// and the person's own pension.
+    pub spouse_pension_annual: Option<Cents>,
 }
 
 // ------------------------------------------------------------------ results
@@ -183,8 +199,12 @@ pub struct Claim {
     pub complementary_gross_cents: Cents,
     pub other_gross_cents: Cents,
     pub gross_cents: Cents,
-    /// Net of social contributions (standard rate), before income tax.
+    /// Net of social contributions, before income tax.
     pub net_cents: Cents,
+    /// CSG, CRDS and Casa rate applied to the basic pension.
+    pub social_rate: f64,
+    /// Raised to the minimum contributif or minimum garanti.
+    pub minimum: bool,
     /// Amount taken as-is from an official estimate.
     pub official: bool,
 }
@@ -273,13 +293,45 @@ fn revalue(cents: f64, year: i32, today: NaiveDate, inflation: f64) -> f64 {
     })
 }
 
-/// Quarters credited by a year's income (200 hours at the Smic (minimum wage)
-/// before 2014, 150 since).
-fn quarters_for(income: f64, pass_of_year: f64, year: i32) -> u32 {
+/// Quarters credited by a year's income, given the income of one quarter.
+fn quarters_for(income: f64, quarter: f64) -> u32 {
     if income <= 0.0 {
         return 0;
     }
-    ((income / (quarter_share_of_pass(year) * pass_of_year)).floor() as u32).min(4)
+    ((income / quarter).floor() as u32).min(4)
+}
+
+/// CSG rate of a pension: the household's reference income once retired, from
+/// pensions only (10% allowance, deductible CSG removed).
+fn rate_for(gross_annual: f64, ctx: &Context) -> crate::rules::PensionRate {
+    let (pensions, parts) = match ctx.spouse_pension_annual {
+        Some(s) => (vec![c(gross_annual), s], 2.0),
+        None => (vec![c(gross_annual)], 1.0),
+    };
+    let year = ctx.today.year() - 1;
+    let limits = crate::rules::pension_rate_limits(parts);
+    // Lowest rate consistent with the income it leads to.
+    crate::rules::PENSION_RATES
+        .iter()
+        .zip(limits)
+        .find(|(r, limit)| {
+            let taxable: Vec<Cents> = pensions
+                .iter()
+                .map(|p| c(*p as f64 * (1.0 - r.deductible)))
+                .collect();
+            crate::salary::tax::taxable_from_pensions(&taxable, year) <= *limit
+        })
+        .map_or(crate::rules::PENSION_RATES[3], |(r, _)| *r)
+}
+
+/// Net of social contributions of monthly gross amounts (basic schemes,
+/// supplementary), and the rate used.
+fn net_of(base: f64, complementary: f64, ctx: &Context) -> (f64, f64) {
+    let r = rate_for((base + complementary) * 12.0, ctx);
+    (
+        base * (1.0 - r.social) + complementary * (1.0 - r.social - r.supplementary),
+        r.social,
+    )
 }
 
 fn points_for(income: f64, pass_value: f64) -> f64 {
@@ -288,10 +340,13 @@ fn points_for(income: f64, pass_value: f64) -> f64 {
     (t1 * AGIRC_ARRCO_RATE_T1 + t2 * AGIRC_ARRCO_RATE_T2) / 100.0 / AGIRC_ARRCO_POINT_PRICE
 }
 
-/// One career year: income capped at the PASS (annual social security ceiling) and PASS, in today's euros.
+/// One career year, in today's euros.
 #[derive(Debug, Clone, Copy)]
 struct Year {
+    /// Income capped at the PASS (annual social security ceiling).
     capped: f64,
+    /// Agirc-Arrco points of the year's whole income.
+    points: f64,
     quarters: u32,
 }
 
@@ -300,6 +355,10 @@ struct Past {
     years: BTreeMap<i32, Year>,
     quarters: u32,
     quarters_source: &'static str,
+    /// Quarters actually paid for, and whether the count was entered.
+    contributed: u32,
+    /// Quarters that count for the pension of the current scheme.
+    scheme: u32,
     points: Option<f64>,
 }
 
@@ -346,11 +405,22 @@ fn past(rec: &Record, ctx: &Context) -> Past {
         .map(|(y, (income, q))| {
             let p = pass(*y) as f64;
             let capped = revalue(income.min(p), *y, today, ctx.inflation);
+            // 2026 on: the year's own ceiling and the known purchase price.
+            // Before: uprated income, today's ceiling (order of magnitude).
+            let points = if *y >= 2026 {
+                points_for(*income, p)
+            } else {
+                points_for(
+                    revalue(*income, *y, today, ctx.inflation),
+                    pass(this_year) as f64,
+                )
+            };
             (
                 *y,
                 Year {
                     capped,
-                    quarters: q.unwrap_or_else(|| quarters_for(*income, p, *y)),
+                    points,
+                    quarters: q.unwrap_or_else(|| quarters_for(*income, quarter_income(*y))),
                 },
             )
         })
@@ -380,24 +450,39 @@ fn past(rec: &Record, ctx: &Context) -> Past {
         Some(p) => Some(
             p + years
                 .range(statement_year..this_year)
-                .map(|(_, y)| points_for(y.capped, pass(this_year) as f64))
+                .map(|(_, y)| y.points)
                 .sum::<f64>(),
         ),
         None if salaried && !years.is_empty() => {
-            // Points recomputed on uprated income (today's PASS): order of magnitude.
-            let now_pass = pass(this_year) as f64;
-            Some(
-                nominal
-                    .iter()
-                    .map(|(y, (income, _))| {
-                        points_for(revalue(*income, *y, today, ctx.inflation), now_pass)
-                    })
-                    .sum(),
-            )
+            Some(years.values().map(|y| y.points).sum())
         }
         None => None,
     };
+    let since_statement = || {
+        years
+            .range(statement_year..this_year)
+            .map(|(_, y)| y.quarters)
+            .sum::<u32>()
+    };
+    // Paid quarters: entered, else those the recorded income pays for (a
+    // statement year may hold unemployment or sick leave), else all but the
+    // children's.
+    let without_children = quarters.saturating_sub(rec.child_quarters.unwrap_or(0));
+    let contributed = match rec.contributed_quarters {
+        Some(q) => q + since_statement(),
+        None if !rec.incomes.is_empty() => nominal
+            .iter()
+            .map(|(y, (income, _))| quarters_for(*income, quarter_income(*y)))
+            .sum::<u32>(),
+        None => without_children,
+    }
+    .min(without_children);
+    let scheme = rec
+        .scheme_quarters
+        .map_or(quarters, |q| (q + since_statement()).min(quarters));
     Past {
+        contributed,
+        scheme,
         years,
         quarters,
         quarters_source: source,
@@ -436,6 +521,8 @@ fn future_income(rec: &Record, ctx: &Context) -> (Option<Cents>, &'static str) {
 /// Entitlements accrued until work stops.
 struct Accrual {
     quarters: u32,
+    /// Quarters accrued from now on (all of them paid for, in the current scheme).
+    added: u32,
     /// Capped annual incomes (today's euros), past and future.
     capped: Vec<f64>,
     points: Option<f64>,
@@ -454,6 +541,7 @@ fn accrue(
     let today = ctx.today;
     let this_year = today.year();
     let now_pass = pass(this_year) as f64;
+    let quarter = quarter_income(this_year);
     let mut quarters = past.quarters;
     let mut capped: Vec<f64> = past.years.values().map(|y| y.capped).collect();
     let mut points = past.points;
@@ -468,12 +556,12 @@ fn accrue(
                 break;
             }
             let earned = income * months as f64 / 12.0;
-            let q = quarters_for(earned, now_pass, y);
+            let q = quarters_for(earned, quarter);
             if reach.is_none() && quarters + q >= required && q > 0 {
                 // A quarter is credited as soon as the year's cumulative income reaches the threshold.
                 let needed = (required - quarters) as f64;
                 let month =
-                    (needed * QUARTER_SHARE_OF_PASS * now_pass / (income / 12.0)).ceil() as u32;
+                    (needed * quarter / (income / 12.0)).ceil() as u32;
                 reach = Some(add_months(start, month.min(12)));
             }
             quarters += q;
@@ -491,6 +579,7 @@ fn accrue(
         }
     }
     Accrual {
+        added: quarters - past.quarters,
         quarters,
         capped,
         points,
@@ -498,10 +587,10 @@ fn accrue(
     }
 }
 
-fn average_best(capped: &[f64]) -> (f64, u32) {
+fn average_best(capped: &[f64], years: usize) -> (f64, u32) {
     let mut v: Vec<f64> = capped.iter().copied().filter(|x| *x > 0.0).collect();
     v.sort_by(|a, b| b.total_cmp(a));
-    v.truncate(BEST_YEARS);
+    v.truncate(years);
     if v.is_empty() {
         (0.0, 0)
     } else {
@@ -533,35 +622,87 @@ fn claim_at(
         }
         _ => 0,
     };
+    // Parental surcote: quarters worked in the year before the legal age.
+    let child_quarters = rec.child_quarters.unwrap_or(0);
+    let parental = match acc.reach_required {
+        Some(r)
+            if future.is_some_and(|x| x > 0.0)
+                && child_quarters > 0
+                && birth >= parental_surcote_from() =>
+        {
+            let legal_date = add_months(birth, legal);
+            let from = r.max(add_months(birth, legal - 12)).max(ctx.today);
+            ((months_between(from, legal_date.min(stop_date)).max(0) / 3) as u32)
+                .min(PARENTAL_SURCOTE_MAX_QUARTERS)
+        }
+        _ => 0,
+    };
+    let surcote = surcote + parental;
+    let surcote_factor = SURCOTE_PER_QUARTER * surcote as f64;
     let children = rec.children.unwrap_or(ctx.children);
     let bonus = if children >= 3 {
         1.0 + CHILDREN_BONUS
     } else {
         1.0
     };
-    let prorata = (acc.quarters.min(required) as f64) / required as f64;
+    let scheme_quarters = (past.scheme + acc.added).min(acc.quarters);
+    let prorata = (scheme_quarters.min(required) as f64) / required as f64;
     let now_pass = pass(ctx.today.year()) as f64;
-    let base_annual = if rec.status == Status::CivilServant {
-        let t = rec.civil_servant_monthly_cents.unwrap_or(0) as f64 * 12.0;
-        let rate = CIVIL_FULL_RATE * (1.0 - CIVIL_DECOTE_PER_QUARTER * decote as f64);
-        t * rate * prorata * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
-    } else {
-        let (sam, _) = average_best(&acc.capped);
-        let rate = BASE_FULL_RATE - BASE_DECOTE_PER_QUARTER * decote as f64;
-        // The maximum (50% of the PASS) applies before the surcote, which is added on top.
-        (sam * rate * prorata).min(now_pass * BASE_FULL_RATE)
-            * (1.0 + SURCOTE_PER_QUARTER * surcote as f64)
-    } * bonus;
+    let other: f64 = rec.other.iter().map(|o| o.monthly_gross_cents as f64).sum();
     // Agirc-Arrco: early-retirement coefficient without full rate (1% per missing quarter
     // for the first 12, then 1.25%, i.e. 22% at most).
     let aa_coef = 1.0 - (decote.min(12) as f64 * 0.01 + decote.saturating_sub(12) as f64 * 0.0125);
-    let compl_annual =
-        acc.points.unwrap_or(0.0) * AGIRC_ARRCO_POINT_VALUE * 100.0 * aa_coef * bonus;
-    let other: f64 = rec.other.iter().map(|o| o.monthly_gross_cents as f64).sum();
-    let base = base_annual / 12.0;
-    let compl = compl_annual / 12.0;
+    let compl =
+        acc.points.unwrap_or(0.0) * AGIRC_ARRCO_POINT_VALUE * 100.0 * aa_coef * bonus / 12.0;
+    let (base, minimum) = match rec.status {
+        Status::CivilServant => {
+            let t = rec.civil_servant_monthly_cents.unwrap_or(0) as f64;
+            let rate = CIVIL_FULL_RATE * (1.0 - CIVIL_DECOTE_PER_QUARTER * decote as f64);
+            let pension = t * rate * prorata;
+            let floor = if decote == 0 && t > 0.0 {
+                civil_minimum(scheme_quarters, required)
+            } else {
+                0.0
+            };
+            // Three children: +10%, then +5% for each one more, within the traitement.
+            let extra = CIVIL_EXTRA_CHILD_BONUS * children.saturating_sub(3) as f64;
+            let bonus = if children >= 3 { bonus + extra } else { 1.0 };
+            let before_bonus = (pension * (1.0 + surcote_factor)).max(floor);
+            (
+                (before_bonus * bonus).min(before_bonus.max(t)),
+                floor > pension * (1.0 + surcote_factor),
+            )
+        }
+        // Points-based basic scheme: entered under "Autres régimes".
+        Status::Liberal => (0.0, false),
+        _ => {
+            let (sam, _) = average_best(&acc.capped, best_years(child_quarters, children));
+            let rate = BASE_FULL_RATE - BASE_DECOTE_PER_QUARTER * decote as f64;
+            // The maximum (50% of the PASS) applies before the surcote, which is added on top.
+            let pension = (sam * rate * prorata).min(now_pass * BASE_FULL_RATE) / 12.0;
+            // Minimum contributif at the full rate, as far as all pensions stay under the cap.
+            let raised = if decote == 0 && pension > 0.0 {
+                let contributed = past.contributed + acc.added;
+                let several = scheme_quarters < acc.quarters;
+                let floor = if several {
+                    // Each scheme pays its share of the minimum.
+                    minimum_contributif(acc.quarters.max(required), contributed, required) * prorata
+                } else {
+                    minimum_contributif(acc.quarters, contributed, required)
+                };
+                let room = MINIMUM_ALL_PENSIONS_CAP - compl - other;
+                floor.min(room).max(pension)
+            } else {
+                pension
+            };
+            (
+                (raised + pension * surcote_factor) * bonus,
+                raised > pension,
+            )
+        }
+    };
     let gross = base + compl + other;
-    let net = (base + other) * (1.0 - BASE_SOCIAL_RATE) + compl * (1.0 - COMPLEMENTARY_SOCIAL_RATE);
+    let (net, social_rate) = net_of(base + other, compl, ctx);
     Claim {
         age_months: claim_age,
         date: claim_date,
@@ -574,17 +715,21 @@ fn claim_at(
         other_gross_cents: c(other),
         gross_cents: c(gross),
         net_cents: c(net),
+        social_rate,
+        minimum,
         official: false,
     }
 }
 
-/// Net of an official amount (gross converted at the average contribution rate).
-fn official_net(o: &OfficialEstimate) -> Cents {
-    if o.gross {
-        c(o.monthly_cents as f64 * (1.0 - (BASE_SOCIAL_RATE + COMPLEMENTARY_SOCIAL_RATE) / 2.0))
-    } else {
-        o.monthly_cents
+/// Net of an official amount (gross split between basic and supplementary
+/// pensions as in the computed retirement).
+fn official_net(o: &OfficialEstimate, like: &Claim, ctx: &Context) -> Cents {
+    if !o.gross {
+        return o.monthly_cents;
     }
+    let gross = o.monthly_cents as f64;
+    let share = like.complementary_gross_cents as f64 / like.gross_cents.max(1) as f64;
+    c(net_of(gross * (1.0 - share), gross * share, ctx).0)
 }
 
 fn scale(cl: &mut Claim, k: f64) {
@@ -664,6 +809,8 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             other_gross_cents: 0,
             gross_cents: net,
             net_cents: net,
+            social_rate: 0.0,
+            minimum: false,
             official: true,
         };
         return Some(Estimate {
@@ -734,7 +881,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             o.age_months,
             rec.stop_age_months.unwrap_or(o.age_months),
         );
-        let k = official_net(o) as f64 / at.net_cents.max(1) as f64;
+        let k = official_net(o, &at, ctx) as f64 / at.net_cents.max(1) as f64;
         if (0.4..=2.5).contains(&k) {
             calibration = Some(k);
             for cl in &mut claims {
@@ -743,7 +890,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         } else if stop_override.is_none() {
             notes.push(format!(
                 "L'estimation officielle ({} €/mois à {}) est très éloignée du calcul de Thunes : vérifie les montants saisis.",
-                official_net(o) / 100,
+                official_net(o, &at, ctx) / 100,
                 age_label(o.age_months)
             ));
         }
@@ -753,7 +900,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
                 .iter()
                 .find(|o| (o.age_months as i64 - cl.age_months as i64).abs() <= 1)
             {
-                let net = official_net(o);
+                let net = official_net(o, cl, ctx);
                 let k = net as f64 / cl.net_cents.max(1) as f64;
                 scale(cl, k);
                 cl.net_cents = net;
@@ -805,6 +952,16 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     if rec.status == Status::SelfEmployed && rec.other.is_empty() && rec.official.is_empty() {
         notes.push("Ta retraite complémentaire d'indépendant n'est pas calculée : ajoute son montant estimé (relevé ou simulateur info-retraite) dans « Autres régimes ».".into());
     }
+    if rec.status == Status::Liberal {
+        if rec.other.is_empty() && rec.official.is_empty() {
+            missing.push(Missing {
+                field: "other",
+                label: "Ta retraite de base de profession libérale se compte en points : ajoute ta pension de base et ta complémentaire (simulateur info-retraite) dans « Autres régimes ».".into(),
+            });
+        } else {
+            notes.push("Profession libérale réglementée : Thunes reprend les montants saisis, sans recalculer les régimes en points.".into());
+        }
+    }
     if rec.status == Status::CivilServant {
         notes.push("Les primes ne comptent pas pour la pension de base : elles alimentent la RAFP (retraite additionnelle), faible et non estimée ici.".into());
     }
@@ -814,12 +971,36 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
     if chosen.full_rate && rec.status == Status::Employee && chosen.complementary_gross_cents > 0 {
         notes.push("La complémentaire Agirc-Arrco n'a plus de malus depuis décembre 2023 : partir au taux plein ne la réduit pas.".into());
     }
-    if rec.status != Status::CivilServant
-        && chosen.base_gross_cents > 0
-        && chosen.base_gross_cents < 900_00
-        && chosen.full_rate
+    if chosen.minimum {
+        notes.push(if rec.status == Status::CivilServant {
+            "Ta pension de base est portée au minimum garanti de la fonction publique.".into()
+        } else {
+            format!(
+                "Ta pension de base est portée au minimum contributif, dans la limite de {} brut par mois toutes pensions comprises{}.",
+                crate::salary::euros(c(MINIMUM_ALL_PENSIONS_CAP)),
+                if rec.contributed_quarters.is_none() {
+                    ". Il dépend de tes trimestres réellement cotisés, à indiquer dans « Cas particuliers »"
+                } else {
+                    ""
+                }
+            )
+        });
+    }
+    let children = rec.children.unwrap_or(ctx.children);
+    if children > 0
+        && rec.child_quarters.is_none()
+        && !matches!(rec.status, Status::CivilServant | Status::Liberal)
     {
-        notes.push("Une petite pension de base au taux plein peut être relevée par le minimum contributif (environ 750 à 900 € par mois selon la durée cotisée).".into());
+        notes.push(format!(
+            "Si ton relevé compte des trimestres pour enfants, indique-les dans « Cas particuliers » : la moyenne portera sur {} années au lieu de 25.",
+            best_years(1, children)
+        ));
+    }
+    if rec.child_quarters.is_some_and(|q| q > 0) && birth >= parental_surcote_from() {
+        notes.push("Parent né à partir du 1er avril 1965 : service-public.gouv.fr annonce un âge légal abaissé d'un an avec au moins un trimestre pour enfant. Thunes garde l'âge légal habituel : demande confirmation à ta caisse.".into());
+    }
+    if children >= 3 && chosen.complementary_gross_cents > 1_900_00 {
+        notes.push("La majoration Agirc-Arrco pour 3 enfants est plafonnée : la tienne peut être un peu plus basse.".into());
     }
     let confidence = if calibration.is_some() || chosen.official {
         Confidence::Official
@@ -837,7 +1018,13 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             add_months(birth, stop_rec.unwrap_or(chosen_age).min(chosen_age)).max(ctx.today),
             required,
         );
-        average_best(&acc.capped)
+        average_best(
+            &acc.capped,
+            best_years(
+                rec.child_quarters.unwrap_or(0),
+                rec.children.unwrap_or(ctx.children),
+            ),
+        )
     };
     let replacement_rate = future
         .filter(|x| *x > 0.0)

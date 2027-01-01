@@ -16,8 +16,9 @@
 //! and October 2018), loi TEPA (overtime exempt from October 2007
 //! to August 2012), loi 2018-1213 (exemption restored in January 2019, €5,000
 //! per year, €7,500 since 2022), décret 2022-1388 (montant net social from
-//! 1 July 2023), arrêté of 11 August 2025 (simplified payslip mandatory from
-//! 1 January 2027).
+//! 1 July 2023; employer share of supplementary health and provident cover
+//! included from 1 January 2027), simplified payslip postponed to 1 January
+//! 2028 (arrêté of 17 December 2026, entreprendre.service-public.gouv.fr A19192).
 
 use serde::Serialize;
 
@@ -27,7 +28,7 @@ pub const HEALTH_MANDATORY_FROM: &str = "2016-01";
 pub const EMPLOYER_HEALTH_TAXABLE_FROM: &str = "2013-01";
 pub const CLARIFIED_FROM: &str = "2018-01";
 pub const NET_SOCIAL_FROM: &str = "2023-07";
-pub const SIMPLIFIED_FROM: &str = "2027-01";
+pub const SIMPLIFIED_FROM: &str = "2028-01";
 
 /// A regulatory landmark useful for reading this payslip.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -143,7 +144,7 @@ pub fn of(month: &str) -> PayslipEra {
         ));
     }
     if ("2018-12".."2019-04").contains(&m)
-        || ("2020-01".."2020-12").contains(&m)
+        || ("2020-01".."2021-01").contains(&m)
         || ("2021-06".."2022-04").contains(&m)
     {
         facts.push(fact(
@@ -151,9 +152,14 @@ pub fn of(month: &str) -> PayslipEra {
             "La « prime Macron » versée à cette période est exonérée d'impôt et de cotisations (dans la limite de 1 000 € ou 2 000 €) : elle s'ajoute au net payé sans entrer dans le net imposable.",
         ));
     } else if m >= "2022-07" {
+        // No text for 2027 yet: the decree setting the ceilings is awaited (F35235).
         facts.push(fact(
             "Prime de partage de la valeur",
-            "Une « PPV » s'ajoute au net payé. Pour les salaires sous 3 SMIC, elle était exonérée d'impôt jusqu'à fin 2023 ; depuis 2024, elle ne l'est plus que dans les entreprises de moins de 50 salariés, ou si tu la places sur un PEE ou un PER.",
+            if m >= "2027-01" {
+                "Une « PPV » s'ajoute au net payé. Le régime de 2024 à 2026 est prolongé en 2027, mais le décret qui fixe le plafond n'était pas paru au 1er janvier : vérifie sur ton bulletin si elle est imposée."
+            } else {
+                "Une « PPV » s'ajoute au net payé. Pour les salaires sous 3 SMIC, elle était exonérée d'impôt jusqu'à fin 2023 ; depuis 2024, elle ne l'est plus que dans les entreprises de moins de 50 salariés, ou si tu la places sur un PEE ou un PER."
+            },
         ));
     }
     if ("2020-03".."2022-07").contains(&m) {
@@ -165,13 +171,17 @@ pub fn of(month: &str) -> PayslipEra {
     if net_social {
         facts.push(fact(
             "Montant net social",
-            "Depuis juillet 2023, le bulletin affiche un « montant net social » : il sert à la CAF (RSA, prime d'activité). Ce n'est ni le net payé ni le net imposable, ne le confonds pas avec eux.",
+            if m >= "2027-01" {
+                "Il sert à la CAF (RSA, prime d'activité) : ce n'est ni le net payé ni le net imposable. Depuis janvier 2027, il compte aussi la part de mutuelle et de prévoyance payée par l'employeur : il peut monter sans que ton salaire change."
+            } else {
+                "Depuis juillet 2023, le bulletin affiche un « montant net social » : il sert à la CAF (RSA, prime d'activité). Ce n'est ni le net payé ni le net imposable, ne le confonds pas avec eux."
+            },
         ));
     }
     if m >= SIMPLIFIED_FROM {
         facts.push(fact(
             "Bulletin simplifié",
-            "Depuis 2027, les cotisations sont regroupées en quelques lignes (santé, retraite, famille, chômage…). Les totaux à saisir ne changent pas.",
+            "Depuis 2028, les cotisations sont regroupées en quelques lignes (santé, retraite, famille, chômage…). Les totaux à saisir ne changent pas.",
         ));
     }
 
@@ -224,6 +234,12 @@ mod tests {
         assert!(e.withholding && e.clarified && e.overtime_exempt && !e.net_social);
         assert!(of("2023-07").net_social);
         assert!(!of("2023-06").net_social);
+        // The simplified payslip was postponed to 2028 (A19192).
+        let has = |m: &str, t: &str| of(m).facts.iter().any(|f| f.title.contains(t));
+        assert!(!has("2027-01", "simplifié") && has("2028-01", "simplifié"));
+        assert!(of("2027-01").facts.iter().any(|f| f.text.contains("payée par l'employeur")));
+        // 2020 bonus: until 31 December 2020.
+        assert!(has("2020-12", "pouvoir d'achat") && !has("2021-01", "pouvoir d'achat"));
         // Unknown month: current rules.
         assert!(of("").withholding);
         assert!(withholding("") && !withholding("2018-12") && withholding("2019-01"));

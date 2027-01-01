@@ -80,38 +80,39 @@ impl Regime {
         })
     }
 
-    /// Social contributions as a share of revenue, according to the year
-    /// of collection (URSSAF scales; 2026: décret n° 2025-943).
-    pub fn social_rate(self, year: i32) -> f64 {
+    /// Social contributions as a share of revenue, on the day of collection
+    /// (URSSAF scales). Rates changed during the year twice: 1 October 2022
+    /// (décret n° 2022-1529) and, for liberal professions, 1 July 2024 (décret
+    /// n° 2024-484). 2025 to 2027: entreprendre.service-public.gouv.fr F36232.
+    pub fn social_rate(self, on: NaiveDate) -> f64 {
+        let from = |y, m| on >= NaiveDate::from_ymd_opt(y, m, 1).expect("date");
         match self {
-            Regime::MicroSales => {
-                if year <= 2022 {
-                    0.128
-                } else {
-                    0.123
-                }
-            }
-            Regime::MicroServices => {
-                if year <= 2022 {
-                    0.22
-                } else {
-                    0.212
-                }
-            }
-            Regime::MicroBnc => match year {
-                ..=2023 => 0.22,
-                2024 => 0.231,
-                2025 => 0.246,
-                _ => 0.256,
-            },
-            Regime::MicroCipav => {
-                if year <= 2023 {
-                    0.222
-                } else {
-                    0.232
-                }
-            }
+            Regime::MicroSales if from(2022, 10) => 0.123,
+            Regime::MicroSales => 0.128,
+            Regime::MicroServices if from(2022, 10) => 0.212,
+            Regime::MicroServices => 0.22,
+            Regime::MicroBnc if from(2026, 1) => 0.256,
+            Regime::MicroBnc if from(2025, 1) => 0.246,
+            Regime::MicroBnc if from(2024, 7) => 0.231,
+            Regime::MicroBnc if from(2022, 10) => 0.211,
+            Regime::MicroBnc => 0.22,
+            Regime::MicroCipav if from(2024, 7) => 0.232,
+            Regime::MicroCipav if from(2022, 10) => 0.212,
+            Regime::MicroCipav => 0.222,
             Regime::Real => 0.0,
+        }
+    }
+
+    /// Chamber tax of traders and craftsmen, collected with the contributions
+    /// above €5,000 of yearly revenue (justice.fr, "Taxes pour frais de chambre
+    /// consulaire du micro-entrepreneur", rates outside Alsace-Moselle).
+    pub fn chamber_rate(self, artisan: bool) -> f64 {
+        match (self, artisan) {
+            (Regime::MicroServices, true) => 0.0048,
+            (Regime::MicroSales, true) => 0.0022,
+            (Regime::MicroServices, false) => 0.00044,
+            (Regime::MicroSales, false) => 0.00015,
+            _ => 0.0,
         }
     }
 
@@ -303,7 +304,7 @@ impl Activity {
         if let Some(r) = self.rate_override {
             return r;
         }
-        let base = self.regime.social_rate(on.year());
+        let base = self.regime.social_rate(on);
         match (self.started_on, self.acre_until()) {
             (Some(s), Some(until)) if on <= until => base * acre_factor(s),
             _ => base,
@@ -342,7 +343,7 @@ impl Activity {
     /// past its deadline.
     pub fn followed(&self, today: NaiveDate) -> bool {
         match self.ended_on {
-            Some(e) => today <= last_of_month(period_of(self, e).1 + Days::new(1)),
+            Some(e) => today <= last_of_month(declared_period(self, e).1 + Days::new(1)),
             None => !self.archived,
         }
     }
@@ -380,15 +381,26 @@ pub fn acre_request_deadline(started_on: NaiveDate) -> NaiveDate {
     started_on + Days::new(60)
 }
 
-/// Deadline of the versement libératoire option for a new micro-entreprise:
-/// last day of the 3rd month following the creation month (September 2026:
-/// 30 December 2026; entreprendre.service-public.gouv.fr F23267).
+/// Yearly revenue up to which no chamber tax is due.
+const CHAMBER_EXEMPT_CENTS: Cents = 5_000_00;
+
+/// Chamber tax on `revenue`, given the revenue of the whole year.
+fn chamber_tax(a: &Activity, revenue: Cents, year_revenue: Cents) -> Cents {
+    if year_revenue <= CHAMBER_EXEMPT_CENTS || a.rate_override.is_some() {
+        return 0;
+    }
+    c(revenue as f64 * a.regime.chamber_rate(a.artisan))
+}
+
+/// Deadline of the versement libératoire option for a new micro-entreprise: the
+/// day before the last of the 3rd month following the creation month
+/// (September 2026: 30 December 2026; entreprendre.service-public.gouv.fr F23267).
 pub fn liberatoire_option_deadline(started_on: NaiveDate) -> NaiveDate {
     last_of_month(
         first_of(started_on)
             .checked_add_months(Months::new(3))
             .expect("date"),
-    )
+    ) - Days::new(1)
 }
 
 /// Deadline of the initial CFE return (form 1447-C-SD) that exempts the
@@ -685,6 +697,7 @@ fn last_of_month(d: NaiveDate) -> NaiveDate {
 pub struct Split {
     pub revenue_cents: Cents,
     pub social_cents: Cents,
+    /// Professional training contribution, and chamber tax if any.
     pub cfp_cents: Cents,
     pub liberatoire_cents: Cents,
     /// Real regime: estimated expenses.
@@ -736,6 +749,15 @@ pub fn split(a: &Activity, revenue: Cents, on: NaiveDate) -> Split {
             net_cents: revenue - expenses - social,
         }
     }
+}
+
+/// Same, with the chamber tax, which depends on the revenue of the whole year.
+pub fn split_in_year(a: &Activity, revenue: Cents, on: NaiveDate, year_revenue: Cents) -> Split {
+    let mut s = split(a, revenue, on);
+    let tax = chamber_tax(a, revenue, year_revenue);
+    s.cfp_cents += tax;
+    s.net_cents -= tax;
+    s
 }
 
 /// Income taxable at the progressive scale for one year of revenue (0 with
@@ -876,28 +898,65 @@ fn period_of(a: &Activity, d: NaiveDate) -> (NaiveDate, NaiveDate, String) {
     }
 }
 
+/// What one URSSAF declaration covers: a month or a quarter, except the first
+/// one of a new activity. It is due the month after the first three full months
+/// (monthly), or after the quarter following the one of the start (quarterly):
+/// start on 6 March 2026, 31 July 2026; start on 12 April 2026, 31 October 2026
+/// (entreprendre.service-public.gouv.fr F23257).
+fn declared_period(a: &Activity, d: NaiveDate) -> (NaiveDate, NaiveDate, String) {
+    let usual = period_of(a, d);
+    let Some(start) = a.started_on.filter(|s| d >= *s) else {
+        return usual;
+    };
+    let after = if a.quarterly {
+        period_of(a, start).1 + Days::new(1)
+    } else {
+        first_of(start) + Months::new(3)
+    };
+    let first_end = period_of(a, after).1;
+    let end = match a.ended_on {
+        Some(e) if e < first_end => period_of(a, e.max(start)).1,
+        _ => first_end,
+    };
+    if d > end || end <= usual.1 && usual.0 <= start {
+        return usual;
+    }
+    let month = |d: NaiveDate| MONTHS_FR[d.month0() as usize];
+    let label = if start.year() == end.year() {
+        format!("{} à {} {}", month(start), month(end), end.year())
+    } else {
+        format!("{} {} à {} {}", month(start), start.year(), month(end), end.year())
+    };
+    (start, end, label)
+}
+
 /// Declaration of the last closed period (as long as its deadline has not
 /// passed) and of the current period.
 pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Vec<Declaration> {
     if !a.regime.is_micro() {
         return vec![];
     }
-    let (cur_from, _, _) = period_of(a, today);
+    let (cur_from, _, _) = declared_period(a, today);
     let prev_day = cur_from - Days::new(1);
     let mut out = vec![];
     for (day, running) in [(prev_day, false), (today, true)] {
-        let (from, to, label) = period_of(a, day);
+        let (from, to, label) = declared_period(a, day);
         let paid: Vec<(Cents, NaiveDate)> = invoices
             .iter()
             .filter_map(|i| i.paid_on.map(|p| (i.amount_ht_cents, p)))
             .filter(|(_, p)| *p >= from && *p <= to)
             .collect();
         let revenue: Cents = paid.iter().map(|(x, _)| x).sum();
+        let year_revenue: Cents = invoices
+            .iter()
+            .filter(|i| i.paid_on.is_some_and(|p| p.year() == to.year() && p <= to))
+            .map(|i| i.amount_ht_cents)
+            .sum();
         // Declaration (and payment) at the latest on the last day of the month following the period.
         let deadline = last_of_month(to + Days::new(1));
         // Closed period whose deadline has passed: already declared. Period
         // before the start or after the end of the activity: nothing to declare.
-        if a.started_on.is_some_and(|s| s > to)
+        if a.started_on.is_some_and(|s| s > day)
             || a.ended_on.is_some_and(|e| e < from)
             || (a.ended_on.is_none() && a.archived)
             || (!running && today > deadline)
@@ -914,7 +973,8 @@ pub fn declarations(a: &Activity, invoices: &[&Invoice], today: NaiveDate) -> Ve
             due_cents: paid
                 .iter()
                 .map(|(x, p)| c(*x as f64 * a.urssaf_rate_on(*p)))
-                .sum(),
+                .sum::<Cents>()
+                + chamber_tax(a, revenue, year_revenue),
             running,
         });
     }
@@ -1122,11 +1182,14 @@ pub fn report(
             }
         }
         let mut by_year: BTreeMap<i32, Cents> = BTreeMap::new();
+        for (m, rev) in &by_month {
+            *by_year.entry(m[..4].parse().unwrap_or(year)).or_default() += rev;
+        }
         let mut split_by_year: BTreeMap<i32, Split> = BTreeMap::new();
         for (m, rev) in &by_month {
             let y: i32 = m[..4].parse().unwrap_or(year);
             let on = NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").unwrap_or(jan1(y));
-            let s = split(a, *rev, on);
+            let s = split_in_year(a, *rev, on, by_year.get(&y).copied().unwrap_or(0));
             split_by_year.entry(y).or_default().add(s);
             months
                 .entry(m.clone())
@@ -1137,7 +1200,6 @@ pub fn report(
                 })
                 .split
                 .add(s);
-            *by_year.entry(y).or_default() += rev;
         }
         for (y, rev) in &by_year {
             let e = years.entry(*y).or_insert_with(|| YearStat {
@@ -1243,7 +1305,7 @@ pub fn report(
         }
         if let Some(d) = declarations
             .iter()
-            .find(|d| !d.running && d.revenue_cents > 0)
+            .find(|d| !d.running)
             && a.followed(today)
             && today <= d.deadline
             && (d.deadline - today).num_days() <= 31
@@ -1253,7 +1315,11 @@ pub fn report(
                     activity_id: Some(a.id),
                     kind: "urssaf".into(),
                     title: format!("{name} : déclaration URSSAF de {} avant le {}", d.label, d.deadline.format("%d/%m")),
-                    text: format!("Déclare {} encaissés sur autoentrepreneur.urssaf.fr ; environ {} seront prélevés.", euros(d.revenue_cents), euros(d.due_cents)),
+                    text: if d.revenue_cents > 0 {
+                        format!("Déclare {} encaissés sur autoentrepreneur.urssaf.fr ; environ {} seront prélevés.", euros(d.revenue_cents), euros(d.due_cents))
+                    } else {
+                        "Aucun encaissement connu sur la période : la déclaration est obligatoire même à 0 €, sous peine de pénalité.".into()
+                    },
                 });
         }
 
@@ -1431,6 +1497,18 @@ fn thresholds_alerts(sums: &[Sums], year: i32) -> Vec<Alert> {
                     euros(v)
                 ),
             });
+        } else if let Some(limit) = over(ytd, major, has_sales)
+            .filter(|_| prorata < 1.0 && over(ytd, (sales.1, services.1), has_sales).is_none())
+        {
+            // Creation year: whether the increased threshold is prorated within
+            // the year is not settled by F21746: flagged, not announced as due.
+            out.push(Alert {
+                level: "attention".into(),
+                activity_id: id,
+                kind: "tva".into(),
+                title: format!("{name} : seuil majoré de TVA à vérifier"),
+                text: format!("{} encaissés en {year}, au-delà du seuil majoré ramené à ta durée d'activité ({}). Demande à ton service des impôts des entreprises si la TVA est due dès maintenant ou seulement au 1er janvier.", euros(ytd.0), euros(limit)),
+            });
         } else if let Some(major_limit) = over(ytd, major, has_sales) {
             out.push(Alert {
                 level: "urgent".into(),
@@ -1511,7 +1589,7 @@ fn person_stat(
         }
         let rev12: Cents = by_month.values().sum();
         for (m, rev) in &by_month {
-            net += split(a, *rev, *m).net_cents;
+            net += split_in_year(a, *rev, *m, rev12).net_cents;
         }
         let (t, p) = taxable(a, rev12, today.year());
         tax_12 += t;

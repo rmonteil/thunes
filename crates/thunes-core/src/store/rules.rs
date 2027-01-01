@@ -119,7 +119,7 @@ mod tests {
         clear();
         s.install_rules_feed().unwrap();
         assert_eq!(crate::rules::feed::installed().unwrap().livret_a.len(), 1);
-        assert_eq!(crate::rules::income_tax(2026).status, Status::Bill);
+        assert_eq!(crate::rules::income_tax(2026).status, Status::Official);
         clear();
     }
 }
