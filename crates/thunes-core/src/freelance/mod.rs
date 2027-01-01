@@ -104,8 +104,8 @@ impl Regime {
     }
 
     /// Chamber tax of traders and craftsmen, collected with the contributions
-    /// above €5,000 of yearly revenue (justice.fr, "Taxes pour frais de chambre
-    /// consulaire du micro-entrepreneur", rates outside Alsace-Moselle).
+    /// above €5,000 of yearly revenue (entreprendre.service-public.gouv.fr
+    /// F37483, read on 01/01/2027; rates outside Alsace-Moselle).
     pub fn chamber_rate(self, artisan: bool) -> f64 {
         match (self, artisan) {
             (Regime::MicroServices, true) => 0.0048,
