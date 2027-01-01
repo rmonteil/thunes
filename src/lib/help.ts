@@ -661,7 +661,7 @@ export const PAYSLIP_HELP: Record<string, HelpEntry> = {
   extra: {
     source: ["employee_savings", "profit_sharing"],
     title: "Épargne salariale et primes hors bulletin",
-    text: "L'intéressement et la participation sont versés une fois par an, en général au printemps. Placés sur le PEE ou le PER collectif, ils échappent à l'impôt sur le revenu. L'abondement est ce que ton employeur ajoute à tes versements. Jusqu'au 28/12/2027, tu peux débloquer une seule fois jusqu'à 7 500 € d'intéressement et de participation placés avant 2027, pour acheter un bien ou un service (pas depuis un PER).",
+    text: "L'intéressement et la participation sont versés une fois par an, en général au printemps. Placés sur le PEE (bloqué 5 ans) ou le PER collectif (bloqué jusqu'à la retraite, sauf cas prévus), ils échappent à l'impôt sur le revenu dans la limite de 36 675 € par an en 2027. L'abondement est ce que ton employeur ajoute à tes versements. Jusqu'au 28/12/2027, tu peux débloquer une seule fois jusqu'à 7 500 € d'intéressement et de participation placés avant 2027, pour acheter un bien ou un service (pas depuis un PER).",
     example: "Intéressement 2025 de 1 800 € placé sur le PEE en mai 2026, abondé de 900 €.",
     where: "Sur le site de ton teneur de compte (Amundi, Natixis Interépargne, Esalia…) ou le courrier de choix d'affectation.",
   },
@@ -950,7 +950,7 @@ export const TAX_HELP: Record<string, HelpEntry> = {
     source: ["income_tax_brochure", "lep"],
     title: "Revenu fiscal de référence",
     text: "Sert à vérifier tes droits : LEP, exonérations, aides. Il ajoute au revenu imposable certains revenus exonérés ou taxés à part (plus-values, dividendes au prélèvement forfaitaire).",
-    example: "LEP 2026 : revenu fiscal de référence 2024 sous 23 028 € pour une part.",
+    example: "Pour ouvrir un LEP, il doit rester sous un plafond qui dépend de ton nombre de parts.",
     where: "Avis d'impôt, première page, cadre « Vos références », ligne « Revenu fiscal de référence ».",
   },
   parts: {
@@ -970,9 +970,15 @@ export const TAX_HELP: Record<string, HelpEntry> = {
   per_room: {
     source: ["per", "income_tax_brochure"],
     title: "Plafond épargne retraite disponible",
-    text: "Ce que tu peux verser sur un PER cette année en le déduisant de tes revenus, reports des années passées compris. Pour un couple, additionne les deux montants (on peut mutualiser).",
-    example: "Plafond 2026 de 4 710 € + 3 900 € non utilisés des années passées : 8 610 €.",
-    where: "Avis d'impôt, dernière page, cadre « Plafond épargne retraite », colonne « Plafond pour les cotisations versées en 2026 ».",
+    text: "Ce que tu peux verser sur un PER cette année en le déduisant de tes revenus, reports des années passées compris. Il ne vaut que pour l'année indiquée : l'année suivante, Thunes l'estime en attendant ton nouvel avis. Pour un couple, additionne les deux montants (on peut mutualiser).",
+    example: "Plafond de l'année de 4 710 € + 3 900 € non utilisés des années passées : 8 610 €.",
+    where: "Avis d'impôt, dernière page, cadre « Plafond épargne retraite », colonne « Plafond pour les cotisations versées en… ».",
+  },
+  extra_part: {
+    source: "income_tax_brochure",
+    title: "La part en plus",
+    text: "L'économie d'impôt de chaque demi-part est plafonnée, et ce plafond dépend de sa raison. Avec la bonne réponse, ton impôt est calculé juste.",
+    where: "Ta déclaration, cadre « Situation du foyer » : case L (enfant élevé seul), P ou F (invalidité), W ou S (ancien combattant).",
   },
   lives_alone: {
     source: "income_tax_brochure",
@@ -983,14 +989,14 @@ export const TAX_HELP: Record<string, HelpEntry> = {
   reductions: {
     source: "income_tax_brochure",
     title: "Réductions d'impôt",
-    text: "Dons aux associations, investissement locatif (Pinel, Denormandie), frais de scolarité, souscription au capital de PME… Elles diminuent l'impôt mais ne sont jamais remboursées : si ton impôt est déjà effacé par elles, un versement PER ne te fait rien gagner.",
+    text: "Dons aux associations, investissement locatif (Pinel, Denormandie), souscription au capital de PME… Elles diminuent l'impôt mais ne sont jamais remboursées : si ton impôt est déjà effacé par elles, un versement PER ne te fait rien gagner.",
     example: "1 000 € de dons : 660 € de réduction d'impôt.",
     where: "Avis d'impôt, cadre « Détail du calcul », ligne « Réductions d'impôt ». Additionne-les si l'avis les détaille.",
   },
   credits: {
     source: "income_tax_brochure",
     title: "Crédits d'impôt",
-    text: "Emploi d'un salarié à domicile (ménage, jardinage), garde d'enfant de moins de 6 ans, borne de recharge… Ils sont remboursés même si tu ne paies pas d'impôt : ils ne changent donc rien à l'intérêt du PER. Thunes les note pour te le montrer.",
+    text: "Emploi d'un salarié à domicile (ménage, jardinage), garde d'enfant de moins de 6 ans… Ils sont remboursés même si tu ne paies pas d'impôt : ils ne changent donc rien à l'intérêt du PER. Thunes les note pour te le montrer.",
     example: "4 000 € de ménage à domicile : 2 000 € de crédit d'impôt.",
     where: "Avis d'impôt, cadre « Détail du calcul », ligne « Crédits d'impôt » (ou « Restitution »).",
   },
@@ -1004,16 +1010,16 @@ export const TAX_HELP: Record<string, HelpEntry> = {
  */
 export const DECLARATION_HELP: Record<string, HelpEntry> = {
   guide: {
-    source: "income_tax_brochure",
+    source: ["income_tax_scale", "income_tax_brochure"],
     title: "Guide de ma déclaration",
-    text: "Thunes relit ce qu'il sait de ton année (bulletins, factures, PER, loyers, dividendes, cryptos, comptes, dépenses) et liste les cases qui te concernent. Les gains sont estimés avec ton impôt actuel : le barème des revenus 2026 sera fixé par la loi de finances 2027.",
+    text: "Thunes relit ce qu'il sait de ton année (bulletins, factures, PER, loyers, dividendes, cryptos, comptes, dépenses) et liste les cases qui te concernent. Les gains sont estimés avec ton impôt actuel.",
     example: "4 000 € versés sur un PER, revenu imposable de 40 000 € pour une part : environ 1 200 € d'impôt en moins (calcul exact fait par Thunes), à condition de remplir la case 6NS.",
     where: "Sur impots.gouv.fr, espace particulier, « Déclarer mes revenus », d'avril à début juin selon ton département.",
   },
   total: {
-    source: "income_tax_brochure",
+    source: "tax_breaks_cap",
     title: "Ce que ta déclaration peut te faire gagner",
-    text: "Somme des gains estimés ligne par ligne avec ton impôt actuel (chaque gain est calculé seul, le total est un ordre de grandeur). Les lignes « si ça te concerne » ne sont pas comptées. L'amende évitée est celle des comptes à l'étranger non déclarés.",
+    text: "Le gain de toutes les lignes ensemble : déductions d'abord, puis réductions dans la limite de l'impôt restant, puis crédits, avec le plafond global de 10 000 € par an. Il peut donc être plus petit que la somme des lignes. Les lignes « si ça te concerne » ne sont pas comptées. L'amende évitée est celle des comptes à l'étranger non déclarés.",
   },
   groupe_oublier: {
     source: "income_tax_brochure",
@@ -1070,18 +1076,18 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
     where: "Tes virements, le jugement ou la convention de divorce.",
   },
   enfant_majeur: {
-    source: "income_tax_brochure",
+    source: ["adult_child", "adult_child_pension"],
     title: "Enfant majeur : rattacher ou déduire",
-    text: "Un enfant majeur de moins de 21 ans (25 ans s'il étudie) peut être rattaché à ta déclaration (une demi-part, avantage plafonné) ou rester seul, et tu déduis alors l'aide que tu lui verses. S'il vit chez toi, un forfait de 4 075 € est admis sans justificatif. Pas les deux à la fois.",
-    example: "Forte tranche (41 %) : 4 075 € déduits font gagner environ 1 670 €, une demi-part au plus 1 807 € : à comparer.",
+    text: "Un enfant majeur de moins de 21 ans (25 ans s'il étudie) peut être rattaché à ta déclaration (une demi-part, avantage plafonné) ou rester seul, et tu déduis alors l'aide que tu lui verses. S'il vit chez toi, un forfait de 4 165 € est admis sans justificatif (revenus 2026). Pas les deux à la fois. À partir de septembre 2027, certains étudiants de plus de 20 ans dont les parents ont des revenus élevés perdent aussi leur aide au logement.",
+    example: "Forte tranche (41 %) : 4 165 € déduits font gagner environ 1 708 €, une demi-part au plus 1 847 € : à comparer.",
     where: "Déclaration 2042, case 6EL ; ton enfant fait sa propre déclaration et y reporte la pension reçue.",
   },
   scolarite: {
-    source: "income_tax_brochure",
+    source: "school_fees",
     title: "Frais de scolarité",
-    text: "Réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
+    text: "Supprimée à partir des revenus 2026. Pour les revenus 2025 et avant : réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
     example: "Un collégien et un lycéen : 1 en case 7EA, 1 en case 7EC, 214 € de moins.",
-    where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ». Montants des revenus 2025 : la loi de finances 2026 a gardé la réduction, celle de 2027 peut encore la changer.",
+    where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ».",
   },
   emploi_domicile: {
     source: "income_tax_brochure",
@@ -1165,7 +1171,7 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
   comptes_etranger: {
     source: "income_tax_brochure",
     title: "Comptes et contrats à l'étranger (3916)",
-    text: "Tout compte bancaire, de paiement ou titres ouvert, utilisé ou fermé à l'étranger dans l'année se déclare, même sans argent dessus (Revolut, N26, Trade Republic, Wise, PayPal…), comme les contrats d'assurance vie ou de capitalisation souscrits à l'étranger (au Luxembourg par exemple). Thunes les devine d'après l'établissement ; tu peux le corriger dans la fiche du compte. Même avec un IBAN français, déclare en cas de doute : c'est gratuit, l'oubli coûte 1 500 € par compte.",
+    text: "Tout compte bancaire, de paiement ou titres ouvert, utilisé ou fermé à l'étranger dans l'année se déclare, même sans argent dessus (Revolut, N26, Trade Republic, Wise, PayPal…), comme les contrats d'assurance vie ou de capitalisation souscrits à l'étranger (au Luxembourg par exemple). Thunes les devine d'après l'établissement ; tu peux le corriger dans la fiche du compte. Un compte tenu par la succursale française de l'établissement (IBAN en FR) est en principe un compte en France. En cas de doute, déclare-le : c'est gratuit, l'oubli coûte 1 500 € par compte.",
     where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Il faut le nom et l'adresse de l'établissement et le numéro du compte.",
   },
   frais_reels: {
@@ -1182,9 +1188,9 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
     where: "Bulletin de décembre, ligne « cumul net imposable ». Cases 1AJ (déclarant 1), 1BJ (déclarant 2).",
   },
   pensions: {
-    source: "income_tax_brochure",
+    source: ["pension_allowance", "income_tax_brochure"],
     title: "Retraite préremplie",
-    text: "Les caisses de retraite déclarent tes pensions, complémentaires comprises. Vérifie le total ; une pension étrangère n'est pas préremplie.",
+    text: "Les caisses de retraite déclarent tes pensions, complémentaires comprises. Vérifie le total ; une pension étrangère n'est pas préremplie. L'abattement de 10 % est appliqué pour toi, dans la limite de 1 000 € par foyer depuis les revenus 2026 (4 537 € si ton impôt sur les revenus 2025 était de moins de 61 €).",
     where: "Relevé fiscal annuel de chaque caisse (février), ou info-retraite.fr. Cases 1AS (déclarant 1), 1BS (déclarant 2).",
   },
   pension_recue: {
@@ -1251,10 +1257,10 @@ export const PER_HELP = {
     text: "La différence entre ton impôt sans le versement et avec, calculée tranche par tranche sur l'impôt que tu paies vraiment : après décote et réductions d'impôt. Un impôt inférieur à 61 € n'est pas réclamé. Les crédits d'impôt (emploi à domicile, garde d'enfant) sont remboursés de toute façon et ne comptent pas.",
   },
   useful: {
-    source: ["per", "income_tax_brochure"],
+    source: ["per", "income_tax_scale"],
     title: "Montant utile",
     text: "Au-delà, ton revenu passe dans la tranche du dessous : chaque euro versé en plus ne fait presque plus baisser l'impôt, alors qu'il sera imposé à la sortie. Thunes s'arrête là, même si ton plafond permet de verser plus.",
-    example: "45 000 € de revenu imposable, seul : utile jusqu'à environ 15 400 €, ce qui ramène le revenu à 29 579 €, bas de la tranche à 30 %.",
+    example: "45 000 € de revenu imposable, seul : utile jusqu'à environ 14 770 €, ce qui ramène le revenu à 30 230 €, bas de la tranche à 30 %.",
   },
   compare: {
     source: ["per", "income_tax_brochure"],
@@ -1589,18 +1595,18 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
   regime: {
     source: ["micro_contributions", "micro_thresholds"],
     title: "Type d'activité",
-    text: "Il fixe les cotisations URSSAF, l'abattement pour l'impôt et les plafonds. Vente : tu revends des marchandises, tu fais de la restauration ou de l'hébergement. Prestations commerciales ou artisanales : tu vends un service manuel, commercial ou artisanal (BIC). Libéral : tu vends un savoir-faire intellectuel (conseil, informatique, formation, création). Au réel : tu n'es pas en micro-entreprise, un comptable établit ton bénéfice.",
+    text: "Il fixe les cotisations URSSAF, l'abattement pour l'impôt et les plafonds. Vente : tu revends des marchandises, tu fais de la restauration ou de l'hébergement. Prestations commerciales ou artisanales : tu vends un service manuel, commercial ou artisanal (BIC). Libéral : tu vends un savoir-faire intellectuel (conseil, informatique, formation, création). Au réel : tu n'es pas en micro-entreprise, un comptable établit ton bénéfice. Meublés de tourisme, location meublée, auteurs et avocats ont des taux ou des seuils à part : indique ton taux dans « Taux particulier ».",
     where: "Sur ton attestation d'immatriculation (avis de situation Insee ou extrait du registre national des entreprises), et en haut de ta déclaration sur autoentrepreneur.urssaf.fr.",
   },
   artisan: {
     source: "cfp",
     title: "Activité artisanale",
-    text: "Coche si tu es inscrit comme artisan (métiers manuels : coiffure, bâtiment, réparation…). La contribution à la formation professionnelle passe de 0,1 % à 0,3 % du chiffre d'affaires.",
+    text: "Coche si tu es inscrit comme artisan (métiers manuels : coiffure, bâtiment, réparation…). La contribution à la formation professionnelle passe de 0,1 % à 0,3 % du chiffre d'affaires, et la taxe de la chambre de métiers remplace celle de la chambre de commerce (au-delà de 5 000 € par an). Thunes compte les deux.",
   },
   liberatoire: {
     source: "micro_liberatoire",
     title: "Versement libératoire de l'impôt",
-    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu n'est plus imposé au barème, mais son montant après abattement s'ajoute à tes autres revenus pour fixer leur taux (taux effectif) et compte dans ton revenu fiscal de référence. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer de l'avant-dernière année ne dépasse pas un plafond par part (29 579 € pour une personne seule en 2027). À la création, l'option se prend au plus tard le dernier jour du 3e mois. Si ton avis d'impôt est saisi, Thunes vérifie le plafond pour toi.",
+    text: "Option qui fait payer ton impôt sur le revenu avec tes cotisations : 1 % (vente), 1,7 % (prestations) ou 2,2 % (libéral) du chiffre d'affaires. Ce revenu n'est plus imposé au barème, mais son montant après abattement s'ajoute à tes autres revenus pour fixer leur taux (taux effectif) et compte dans ton revenu fiscal de référence. Intéressant si ta tranche d'imposition est d'au moins 11 % ; possible seulement si le revenu fiscal de référence de ton foyer de l'avant-dernière année ne dépasse pas un plafond par part (29 579 € pour une personne seule en 2027). À la création, l'option se prend avant la fin du 3e mois. Si ton avis d'impôt est saisi, Thunes vérifie le plafond pour toi.",
     where: "Sur ton compte autoentrepreneur.urssaf.fr : la ligne « versement libératoire » apparaît sur chaque déclaration si tu l'as choisi.",
   },
   vat_liable: {
@@ -1609,8 +1615,9 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
     text: "En micro-entreprise, tu es normalement en « franchise en base » : pas de TVA, et la mention « TVA non applicable, art. 293 B du CGI » sur tes factures. Coche si tu as dépassé le seuil ou choisi de facturer la TVA. Thunes surveille les seuils pour toi.",
   },
   quarterly: {
+    source: "micro_declaration",
     title: "Déclaration trimestrielle",
-    text: "Tu déclares ton chiffre d'affaires à l'URSSAF chaque mois ou chaque trimestre, selon ton choix à la création. Thunes calcule le montant à déclarer pour la bonne période et te rappelle la date limite.",
+    text: "Tu déclares ton chiffre d'affaires à l'URSSAF chaque mois ou chaque trimestre, selon ton choix à la création. Même sans recette, la déclaration est obligatoire (« néant »). La première couvre tes 3 premiers mois, ou le trimestre suivant celui de ta création. Thunes calcule le montant à déclarer pour la bonne période et te rappelle la date limite.",
     where: "Sur autoentrepreneur.urssaf.fr, rubrique « Mon compte » : périodicité de déclaration.",
   },
   started_on: {
@@ -1657,7 +1664,7 @@ export const FREELANCE_HELP: Record<string, HelpEntry> = {
   },
   expense_rate: {
     title: "Charges de l'activité",
-    text: "Au réel seulement : tes frais (matériel, loyer, déplacements…) en part de ton chiffre d'affaires. Sert à estimer ton bénéfice et tes cotisations, en attendant les chiffres de ton comptable.",
+    text: "Au réel seulement : tes frais (matériel, loyer, déplacements…) en part de ton chiffre d'affaires. Sert à estimer ton bénéfice. Les cotisations, environ 31 % du bénéfice, sont un ordre de grandeur : elles baissent quand le revenu monte et ont un minimum.",
     example: "20 000 € de frais pour 100 000 € de chiffre d'affaires : 20 %.",
   },
   number: {
@@ -1860,7 +1867,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
   },
   status: {
     title: "Ta situation",
-    text: "Elle décide des régimes qui continuent de s'alimenter jusqu'à ton départ. Salarié du privé : régime général et Agirc-Arrco. Fonctionnaire : pension calculée sur le traitement indiciaire. Indépendant : base alignée sur le régime général, complémentaire à saisir.",
+    text: "Elle décide des régimes qui continuent de s'alimenter jusqu'à ton départ. Salarié du privé : régime général et Agirc-Arrco. Fonctionnaire : pension calculée sur le traitement indiciaire. Artisan, commerçant, micro-entrepreneur : base alignée sur le régime général, complémentaire à saisir. Profession libérale réglementée : régimes en points, montants à saisir.",
     example: "Infirmière à l'hôpital public : fonctionnaire. Graphiste en micro-entreprise : indépendant.",
   },
   statement_date: {
@@ -1870,8 +1877,9 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     where: "En haut de la première page (« situation au », « édité le »).",
   },
   quarters: {
+    source: ["retirement_age", "quarter_income"],
     title: "Trimestres validés",
-    text: "Le total tous régimes, y compris les trimestres « assimilés » (chômage, maladie, maternité, service militaire). Il en faut entre 167 et 172 selon ton année de naissance pour partir sans décote.",
+    text: "Le total tous régimes, y compris les trimestres « assimilés » (chômage, maladie, maternité, service militaire). Il en faut entre 167 et 172 selon ton année de naissance pour partir sans décote. En 2027, 1 876,50 € brut de revenu valident un trimestre, 4 au plus par an.",
     example: "Né en 1990, en poste depuis 2013 : environ 52 trimestres fin 2025, 172 exigés.",
     where: "Relevé de carrière, ligne « total des trimestres » ou « durée d'assurance ».",
   },
@@ -1894,9 +1902,10 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     where: "Bulletin de décembre, ligne « brut cumulé » ou « cumul annuel brut ».",
   },
   civil_servant: {
+    source: "civil_pension",
     title: "Traitement indiciaire brut",
-    text: "La pension de base d'un fonctionnaire vaut 75 % du traitement indiciaire des 6 derniers mois au taux plein, sans les primes.",
-    example: "Indice majoré 500 : environ 2 470 € de traitement brut mensuel.",
+    text: "La pension de base d'un fonctionnaire vaut 75 % du traitement indiciaire des 6 derniers mois au taux plein, sans les primes. Au taux plein, elle ne descend pas sous le minimum garanti (1 390,94 € brut par mois pour 40 ans de services).",
+    example: "Traitement de 2 400 €, carrière complète : 1 800 € brut par mois.",
     where: "Fiche de paie, ligne « traitement brut » ou « traitement indiciaire ».",
   },
   stop_age: {
@@ -1911,9 +1920,33 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     text: "Avant l'âge du taux plein, une décote réduit la pension à vie ; après, une surcote l'augmente de 1,25 % par trimestre. À 67 ans, le taux plein est automatique.",
     example: "4 trimestres manquants à 64 ans : base réduite de 2,5 points (47,5 % au lieu de 50 %) et complémentaire de 4 %.",
   },
+  average: {
+    source: "basic_pension",
+    title: "Salaire annuel moyen",
+    text: "La moyenne de tes 25 meilleures années, dans la limite du plafond de la Sécurité sociale. Avec des trimestres pour enfants : 24 années pour un enfant, 23 à partir de deux.",
+  },
+  child_quarters: {
+    source: "pension_children",
+    title: "Trimestres pour enfants",
+    text: "Les trimestres gratuits de maternité, d'adoption et d'éducation déjà comptés dans ton total. Avec au moins un, ta moyenne porte sur moins d'années, et travailler l'année avant l'âge légal avec tous tes trimestres augmente ta pension (surcote parentale, 5 % au plus).",
+    where: "Relevé de carrière, ligne « majoration pour enfants ». Beaucoup de relevés ne les montrent qu'à l'approche de la retraite.",
+  },
+  contributed_quarters: {
+    source: "basic_pension",
+    title: "Trimestres cotisés",
+    text: "Ceux où tu as vraiment cotisé, sans le chômage, la maladie ni les enfants. À partir de 120, ils relèvent le minimum contributif : de 787,14 € à 940,81 € brut par mois au taux plein, dans la limite de 1 468 € toutes pensions comprises.",
+    where: "Relevé de carrière. Vide : Thunes les déduit de tes revenus.",
+  },
+  scheme_quarters: {
+    source: "basic_pension",
+    title: "Plusieurs régimes",
+    text: "Chaque régime paie les trimestres passés chez lui ; le total sert seulement au taux plein. Indique ceux de ton régime actuel, puis la pension de l'autre dans « Autres régimes ».",
+    example: "Fonctionnaire depuis 20 ans après 15 ans dans le privé : 80 trimestres ici.",
+  },
   children: {
+    source: "pension_children",
     title: "Enfants eus ou élevés",
-    text: "À partir de 3 enfants, la pension de base et la complémentaire sont majorées de 10 %. Les trimestres pour enfants (jusqu'à 8 par enfant pour la mère) figurent déjà sur le relevé.",
+    text: "À partir de 3 enfants, la pension de base et la complémentaire sont majorées de 10 % (la complémentaire dans la limite d'un plafond fixé chaque année). Fonctionnaire : 5 % de plus par enfant au-delà du troisième. Les trimestres pour enfants (jusqu'à 8 par enfant pour la mère) figurent déjà sur le relevé.",
     example: "3 enfants : 1 500 € deviennent 1 650 €.",
   },
   other: {
@@ -1935,14 +1968,15 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     where: "Relevé de paiement de ta caisse, ou les virements « CARSAT », « AGIRC-ARRCO » de ton compte.",
   },
   net: {
+    source: "pension_csg",
     title: "Pension nette",
-    text: "Après CSG, CRDS et Casa au taux normal (9,1 % sur la base, 10,1 % sur la complémentaire), avant impôt sur le revenu. En euros d'aujourd'hui : les pensions suivent à peu près l'inflation.",
-    example: "2 600 € brut ≈ 2 360 € nets.",
+    text: "Après CSG, CRDS et Casa, avant impôt sur le revenu. En euros d'aujourd'hui : les pensions suivent à peu près l'inflation. Le taux dépend du revenu fiscal de référence du foyer : 0, 4,3, 7,4 ou 9,1 % (1 point de plus sur la complémentaire, sauf au taux zéro). Thunes ne compte que les pensions du foyer : des loyers ou d'autres revenus peuvent le faire monter.",
+    example: "1 000 € de base et 500 € de complémentaire, seul : 4,3 % et 5,3 % retirés, 1 430 € nets.",
   },
   replacement: {
     source: "pass",
     title: "Taux de remplacement",
-    text: "Ta pension nette comparée à ton salaire net actuel. Les salariés du privé touchent souvent 60 à 75 % de leur dernier salaire ; moins quand le salaire dépasse le plafond de la Sécurité sociale (4 005 € brut par mois en 2026).",
+    text: "Ta pension nette comparée à ton salaire net actuel. Les salariés du privé touchent souvent 60 à 75 % de leur dernier salaire ; moins quand le salaire dépasse le plafond de la Sécurité sociale (4 075 € brut par mois en 2027).",
     example: "Pension de 2 100 € pour un salaire de 3 000 € : 70 %.",
   },
 };

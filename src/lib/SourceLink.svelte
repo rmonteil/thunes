@@ -1,10 +1,10 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { SOURCES, checkedOn, type SourceId } from "./sources";
+  import { checkedOn, sourcesOf, type SourceId } from "./sources";
 
   /** Short link to an official source from the single `sources.ts` table, opened in the browser. */
   let { id }: { id: SourceId } = $props();
-  const s = $derived(SOURCES[id]);
+  const s = $derived(sourcesOf(id)[0]);
 </script>
 
 <button

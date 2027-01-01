@@ -131,6 +131,11 @@ pub struct Inputs<'a> {
     /// Annual self-employment professional income from invoices (after the micro
     /// allowance or under the real regime), per person: takes precedence over the budget.
     pub freelance_pro: &'a BTreeMap<i64, Cents>,
+    /// Adults under 70 of the scope: each has a PER ceiling, even without
+    /// professional income (the floor, service-public.gouv.fr F34982).
+    pub per_adults: &'a [i64],
+    /// Employer match on a PER collectif, deducted from each person's ceiling.
+    pub per_match: &'a BTreeMap<i64, Cents>,
     /// MSCI World prices (euro ETF) to compare performance, if cached.
     pub msci_world: Option<&'a BTreeMap<NaiveDate, f64>>,
     /// Money reserved for savings projects, per account (projects::Summary):
@@ -462,6 +467,9 @@ pub struct PerCeiling {
     pub from_invoices: bool,
     /// Paid in this year into the person's PERs (increases of the total paid in).
     pub paid_this_year_cents: Cents,
+    /// Paid in the previous year: what the last tax notice's ceiling has left.
+    #[serde(default)]
+    pub paid_last_year_cents: Cents,
     /// Remaining deductible this year: ceiling minus this year's contributions.
     pub room_cents: Cents,
     /// Minimum ceiling of the year: 10 % of the previous year's PASS.
@@ -1733,7 +1741,12 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
     // net with a conservative factor, then apply the 10 % allowance.
     // Self-employment income has no 10 % allowance.
     const NET_PAID_TO_TAXABLE: f64 = 1.10;
-    let mut pro: BTreeMap<Option<i64>, (f64, f64)> = BTreeMap::new();
+    // Per person: taxable salaries, self-employment income.
+    let mut pro: BTreeMap<Option<i64>, (f64, f64)> = inp
+        .per_adults
+        .iter()
+        .map(|p| (Some(*p), (0.0, 0.0)))
+        .collect();
     let hh = household_factor(inp);
     // Payslips give the real taxable net: they replace the person's
     // salaries and bonuses from the budget.
@@ -1744,11 +1757,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         .filter(|p| inp.persons.contains(p))
         .collect();
     for p in &from_slips {
-        let annual = inp.salary_taxable[p] as f64;
-        let e = pro.entry(Some(*p)).or_default();
-        e.0 += annual;
-        e.1 += crate::salary::tax::taxable_from_salaries(inp.salary_taxable[p], today.year() - 1)
-            as f64;
+        pro.entry(Some(*p)).or_default().0 += inp.salary_taxable[p] as f64;
     }
     // Invoices give the real self-employment income (after the micro allowance):
     // they replace the "Revenu d'indépendant" line of the budget.
@@ -1759,10 +1768,7 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
         .filter(|p| inp.persons.contains(p))
         .collect();
     for p in &from_invoices {
-        let annual = inp.freelance_pro[p] as f64;
-        let e = pro.entry(Some(*p)).or_default();
-        e.0 += annual;
-        e.1 += annual;
+        pro.entry(Some(*p)).or_default().1 += inp.freelance_pro[p] as f64;
     }
     for l in inp
         .profile
@@ -1785,54 +1791,59 @@ fn ceilings(tracks: &[Track], inp: &Inputs) -> Ceilings {
             let annual = l.amount_cents as f64 * l.frequency.per_year() * f;
             let e = pro.entry(l.person_id).or_default();
             if l.kind == IncomeKind::SelfEmployed {
-                e.0 += annual;
                 e.1 += annual;
             } else {
                 e.0 += annual * NET_PAID_TO_TAXABLE;
-                e.1 += annual * NET_PAID_TO_TAXABLE * 0.9;
             }
         }
     }
-    let (floor, cap) = crate::rules::per_bounds(today.year());
-    let (floor, cap) = (floor as f64, cap as f64);
+    let (floor, _) = crate::rules::per_bounds(today.year());
     // This year's contributions to each holder's PERs.
-    let mut paid: BTreeMap<Option<i64>, Cents> = BTreeMap::new();
+    let mut paid: BTreeMap<Option<i64>, (Cents, Cents)> = BTreeMap::new();
     for t in tracks.iter().filter(|t| t.account.kind == AccountKind::Per) {
         let opened = inp
             .profile
             .accounts
             .get(&t.account.id)
             .and_then(|m| m.opened_on);
-        let p = crate::deposits::paid_in_year(
-            &t.invested,
-            today.year(),
-            opened.is_some_and(|o| o.year() == today.year()),
-        );
-        *paid.entry(holder(t.account.id)).or_default() += p;
+        let in_year = |y: i32| {
+            crate::deposits::paid_in_year(&t.invested, y, opened.is_some_and(|o| o.year() == y))
+        };
+        let e = paid.entry(holder(t.account.id)).or_default();
+        e.0 += in_year(today.year());
+        e.1 += in_year(today.year() - 1);
     }
     let mut per: Vec<PerCeiling> = pro
         .into_iter()
-        .map(|(person_id, (annual, base))| {
-            let ceiling = c((base * 0.10).clamp(floor, cap));
-            let p = paid.get(&person_id).copied().unwrap_or(0);
+        .map(|(person_id, (salaries, self_employed))| {
+            let matched = person_id.and_then(|p| inp.per_match.get(&p)).copied();
+            let ceiling = (crate::salary::per_ceiling_with(
+                c(salaries),
+                c(self_employed),
+                today.year(),
+            ) - matched.unwrap_or(0))
+            .max(0);
+            let (p, last) = paid.get(&person_id).copied().unwrap_or_default();
             PerCeiling {
                 person_id,
-                professional_income_cents: c(annual),
+                professional_income_cents: c(salaries + self_employed),
                 ceiling_cents: ceiling,
                 from_payslips: person_id.is_some_and(|p| from_slips.contains(&p)),
                 from_invoices: person_id.is_some_and(|p| from_invoices.contains(&p)),
                 paid_this_year_cents: p,
+                paid_last_year_cents: last,
                 room_cents: (ceiling - p).max(0),
-                floor_cents: c(floor),
+                floor_cents: floor,
             }
         })
         .collect();
     // PER without a known holder: contributions assigned to the first ceiling that doesn't already have them.
-    if let Some(p) = paid.get(&None).copied().filter(|p| *p > 0)
+    if let Some((p, last)) = paid.get(&None).copied().filter(|p| p.0 > 0 || p.1 > 0)
         && !per.iter().any(|x| x.person_id.is_none())
         && let Some(first) = per.first_mut()
     {
         first.paid_this_year_cents += p;
+        first.paid_last_year_cents += last;
         first.room_cents = (first.ceiling_cents - first.paid_this_year_cents).max(0);
     }
     Ceilings {

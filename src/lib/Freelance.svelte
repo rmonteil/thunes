@@ -554,7 +554,7 @@
       <div class="card kpi">
         <span class="muted small">Net pour toi, par mois</span>
         <b>{money0(netMonthly)}</b>
-        <span class="muted small">Après URSSAF{r.persons.some((p) => p.liberatoire_cents) ? " et impôt libératoire" : ""}, moyenne {r.persons[0]?.months && r.persons[0].months < 12 ? `des ${r.persons[0].months} derniers mois` : "des 12 derniers mois"}</span>
+        <span class="muted small">{ov.activities.some((a) => a.regime === "reel" && a.rate_override === null) ? "Ordre de grandeur, après" : "Après"} URSSAF{r.persons.some((p) => p.liberatoire_cents) ? " et impôt libératoire" : ""}, moyenne {r.persons[0]?.months && r.persons[0].months < 12 ? `des ${r.persons[0].months} derniers mois` : "des 12 derniers mois"}</span>
       </div>
       <div class="card kpi">
         <span class="muted small">À déclarer à l'URSSAF</span>
@@ -704,7 +704,7 @@
             {#if a.siret || s?.acre_until}
               <span class="muted small">{a.siret ? `SIRET ${a.siret.replace(/^(\d{3})(\d{3})(\d{3})(\d{5})$/, "$1 $2 $3 $4")}` : ""}{a.siret && s?.acre_until ? " · " : ""}{s?.acre_until ? (s.acre_until >= today() ? `ACRE jusqu'au ${longDate(s.acre_until)}` : `ACRE terminée le ${longDate(s.acre_until)}`) : ""}</span>
             {/if}
-            {#if !isEnded(a)}<span class="muted small">{regimeShort(a.regime)}{a.regime !== "reel" && s ? ` · ${pct(s.urssaf_rate)} du chiffre d'affaires à l'URSSAF` : ""}{a.liberatoire ? " (impôt compris)" : ""}{a.vat_liable ? " · TVA facturée" : " · sans TVA"}{a.regime !== "reel" ? (a.quarterly ? " · déclaration trimestrielle" : " · déclaration mensuelle") : ""}</span>{/if}
+            {#if !isEnded(a)}<span class="muted small">{regimeShort(a.regime)}{a.regime !== "reel" && s ? ` · ${pct(s.urssaf_rate)} du chiffre d'affaires à l'URSSAF` : ""}{a.regime === "reel" && a.rate_override === null ? " · cotisations estimées à 31 % du bénéfice" : ""}{a.liberatoire ? " (impôt compris)" : ""}{a.vat_liable ? " · TVA facturée" : " · sans TVA"}{a.regime !== "reel" ? (a.quarterly ? " · déclaration trimestrielle" : " · déclaration mensuelle") : ""}</span>{/if}
             {#if s?.vat_threshold_cents && !isEnded(a)}
               {@const share = Math.min(1, s.revenue_ytd_cents / s.vat_threshold_cents)}
               <span class="muted small">Seuil de TVA : {money0(s.revenue_ytd_cents)} sur {money0(s.vat_threshold_cents)}</span>

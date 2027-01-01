@@ -17,7 +17,7 @@
   let editing = $state(false);
   let error = $state("");
   let saving = $state(false);
-  let f = $state({ year: "", taxable: "", rfr: "", parts: "", rate: "", room: "", reductions: "", credits: "", alone: false });
+  let f = $state({ year: "", taxable: "", rfr: "", parts: "", rate: "", room: "", reductions: "", credits: "", alone: false, extra: "" });
 
   // Notice read from a file (PDF or photo): shown above the form until saved.
   let reading = $state<NoticeReading | null>(null);
@@ -92,6 +92,7 @@
         reductions: n.reductions_cents != null ? amountField(n.reductions_cents) : "",
         credits: n.credits_cents != null ? amountField(n.credits_cents) : "",
         alone: n.lives_alone ?? false,
+        extra: n.extra_part ?? "",
       };
       editing = true;
     } catch (e) {
@@ -99,11 +100,17 @@
     }
   }
 
+  // More parts than the family explains: the reason decides the cap of the saving.
+  const moreParts = $derived.by(() => {
+    const p = num(f.parts);
+    return p !== null && !!tax && p - tax.computed_parts >= 0.25;
+  });
+
   // Checks are never blocking: we flag, the user decides.
   const warnings = $derived.by(() => {
     const out: string[] = [];
     const parts = num(f.parts);
-    if (parts !== null && tax && Math.abs(parts - tax.computed_parts) >= 0.25)
+    if (parts !== null && tax && !(moreParts && f.extra) && Math.abs(parts - tax.computed_parts) >= 0.25)
       out.push(`${String(parts).replace(".", ",")} parts sur l'avis, Thunes en compte ${String(tax.computed_parts).replace(".", ",")} d'après ton foyer : un enfant en garde alternée, une personne invalide ? Sinon, vérifie les personnes du foyer.`);
     if (parts !== null && (parts < 1 || (parts * 4) % 1 !== 0)) out.push("Le nombre de parts va de 1 à 10, par quarts de part (1 ; 1,5 ; 2,25…).");
     const t = cents(f.taxable);
@@ -134,6 +141,7 @@
       lives_alone: f.alone || null,
       reductions_cents: cents(f.reductions),
       credits_cents: cents(f.credits),
+      extra_part: moreParts && f.extra ? (f.extra as TaxNotice["extra_part"]) : null,
     };
     const bad = ([["taxable", "revenu imposable"], ["rfr", "revenu fiscal de référence"], ["room", "plafond épargne retraite"], ["reductions", "réductions d'impôt"], ["credits", "crédits d'impôt"]] as const)
       .filter(([k]) => f[k].trim() && cents(f[k]) === null)
@@ -156,7 +164,7 @@
     }
   }
   async function clear() {
-    await api.setTaxNotice({ year: null, taxable_cents: null, rfr_cents: null, parts: null, withholding_rate: null, per_room_cents: null, lives_alone: null, reductions_cents: null, credits_cents: null });
+    await api.setTaxNotice({ year: null, taxable_cents: null, rfr_cents: null, parts: null, withholding_rate: null, per_room_cents: null, lives_alone: null, reductions_cents: null, credits_cents: null, extra_part: null });
     editing = false;
     onChanged();
   }
@@ -184,6 +192,7 @@
       <div><span class="muted small">Foyer fiscal</span><b>{parts(tax.parts)}</b>
         <button class="bridge" onclick={() => go("famille", "foyer")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
     </div>
+    {#if tax.high_income_note}<p class="field-warn small">{#if (tax.high_income_cents ?? 0) > 0}Contribution sur les hauts revenus : {money0(tax.high_income_cents ?? 0)} en plus. {/if}{tax.high_income_note} <SourceLink id="high_income" /></p>{/if}
     {#if declarationGain > 0}
       <p class="small">Avec ta déclaration : jusqu'à <b>{money0(declarationGain)}</b> de moins. <button class="bridge" onclick={() => document.getElementById("declaration")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir les cases</button></p>
     {/if}
@@ -196,8 +205,10 @@
       {#if tax.from_notice}Calcul au barème des revenus {tax.income_year}, l'année de ton avis.{/if}
       {#if tax.credits_cents > 0}Tes crédits d'impôt ({money0(tax.credits_cents)}) te sont remboursés ou déduits en plus.{/if}
       {#if !tax.from_notice}Estimation au barème des revenus {tax.income_year} d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
+      {#if tax.parts_note}{tax.parts_note}{/if}
+      Les règles propres à l'outre-mer ne sont pas appliquées. <SourceLink id="income_tax_scale" />
     </p></details>
-    {#if tax.rules_note}<p class="field-warn small">{tax.rules_note} <SourceLink id={tax.rules_status === "bill" ? "plf_2027" : "income_tax_brochure"} /></p>{/if}
+    {#if tax.rules_note}<p class="field-warn small">{tax.rules_note} <SourceLink id="income_tax_scale" /></p>{/if}
   {:else}
     <p class="muted small">Thunes ne connaît pas encore tes revenus. Saisis ton dernier avis d'impôt (ou tes bulletins de paie) : ta tranche sert à chiffrer le PER, l'intéressement, les projections et l'impôt sur tes cryptos.</p>
   {/if}
@@ -231,7 +242,7 @@
     {/if}
     <form class="notice" onsubmit={(e) => { e.preventDefault(); save(); }}>
       <label class="field"><span>Revenus de l'année {@render tag("year")}<Help entry={TAX_HELP.year} /></span>
-        <input class="input" inputmode="numeric" bind:value={f.year} placeholder="2025" /></label>
+        <input class="input" inputmode="numeric" bind:value={f.year} placeholder={String(new Date().getFullYear() - 1)} /></label>
       <label class="field"><span>Revenu net imposable {@render tag("taxable")}<Help entry={TAX_HELP.taxable} /></span>
         <input class="input" inputmode="decimal" bind:value={f.taxable} placeholder="ex. 54 000" /></label>
       <label class="field"><span>Nombre de parts {@render tag("parts")}<Help entry={TAX_HELP.parts} /></span>
@@ -248,6 +259,14 @@
         <input class="input" inputmode="decimal" bind:value={f.credits} placeholder="ex. 2 000" /></label>
       {#if tax && !tax.couple}
         <label class="check"><input type="checkbox" bind:checked={f.alone} /><span>Je vis seul(e) avec mes enfants (case T) <Help entry={TAX_HELP.lives_alone} /></span></label>
+      {/if}
+      {#if moreParts}
+        <label class="field"><span>D'où vient la part en plus ? <Help entry={TAX_HELP.extra_part} /></span>
+          <select class="input" bind:value={f.extra}>
+            <option value="">Je ne sais pas</option>
+            <option value="raised_alone">J'ai élevé seul(e) un enfant (case L)</option>
+            <option value="disabled_or_veteran">Invalidité ou ancien combattant</option>
+          </select></label>
       {/if}
       {#each warnings as w}<p class="field-warn">{w}</p>{/each}
       <p class="muted small">Tous les champs sont facultatifs : un champ vide garde l'estimation.</p>

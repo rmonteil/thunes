@@ -5,6 +5,8 @@
 //! progressive-scale option). If the tax notice is entered, its figures take
 //! precedence; otherwise it's an estimate from salaries, flagged as such.
 
+use serde::{Deserialize, Serialize};
+
 use crate::model::Cents;
 
 // The yearly figures (scale, allowances, quotient familial cap, décote)
@@ -30,6 +32,16 @@ pub fn taxable_from_salaries(net_taxable_cents: Cents, income_year: i32) -> Cent
 /// Net taxable income from the household's pensions, after the 10% allowance:
 /// floor per retiree, cap shared by the whole tax household.
 pub fn taxable_from_pensions(pensions_cents: &[Cents], income_year: i32) -> Cents {
+    let cap = rules::pension_cap(income_year, false);
+    taxable_from_pensions_capped(pensions_cents, income_year, cap)
+}
+
+/// Same, with the household's own cap (`rules::pension_cap`).
+pub fn taxable_from_pensions_capped(
+    pensions_cents: &[Cents],
+    income_year: i32,
+    cap_cents: Cents,
+) -> Cents {
     let r = rules::income_tax(income_year);
     let total: Cents = pensions_cents.iter().map(|p| (*p).max(0)).sum();
     let allowance: Cents = pensions_cents
@@ -37,7 +49,7 @@ pub fn taxable_from_pensions(pensions_cents: &[Cents], income_year: i32) -> Cent
         .filter(|p| **p > 0)
         .map(|p| (p / 10).max(r.pension_allowance_floor_cents.min(*p)))
         .sum::<Cents>()
-        .min(r.pension_allowance_cap_cents);
+        .min(cap_cents);
     (total - allowance).max(0)
 }
 
@@ -60,14 +72,27 @@ fn gross(taxable_cents: Cents, parts: f64, income_year: i32) -> (f64, f64) {
     (tax * parts, marginal)
 }
 
+/// Why a household has half-parts that don't come from its children: each
+/// reason has its own cap (CGI art. 197, I-2; service-public.gouv.fr F2702).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtraPart {
+    /// Living alone after raising a child alone for five years (box L).
+    RaisedAlone,
+    /// Disability card, pension of at least 40 %, or veteran.
+    DisabledOrVeteran,
+}
+
 /// Tax household: number of parts, couple taxed jointly, single parent (box T).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Household {
     pub parts: f64,
     pub couple: bool,
     pub single_parent: bool,
     /// Income year: selects the scale, the quotient cap and the décote.
     pub year: i32,
+    /// Half-parts among `parts` with a cap of their own, and why.
+    pub extra: Option<(ExtraPart, f64)>,
 }
 
 impl Household {
@@ -79,12 +104,26 @@ impl Household {
     pub fn qf_cap(&self) -> f64 {
         let r = rules::income_tax(self.year);
         let half = r.qf_half_part_cap_cents as f64;
-        let halves = ((self.parts - self.base_parts()) * 2.0).round().max(0.0);
-        if self.single_parent && halves >= 2.0 {
-            r.qf_single_parent_cap_cents as f64 + (halves - 2.0) * half
+        // Quarter parts (shared custody) get half of the half-part cap.
+        let halves = ((self.parts - self.base_parts()) * 2.0).max(0.0);
+        let special = self.extra.map_or(0.0, |(why, n)| {
+            let n = n.clamp(0.0, halves);
+            match why {
+                ExtraPart::RaisedAlone if n > 0.0 => {
+                    (rules::qf_raised_alone_cap(self.year) - r.qf_half_part_cap_cents) as f64
+                }
+                ExtraPart::DisabledOrVeteran => n * rules::qf_disabled_extra(self.year) as f64,
+                ExtraPart::RaisedAlone => 0.0,
+            }
+        });
+        // Box T: the first two half-parts share the single-parent cap (one full
+        // child), or half of it each in shared custody (F35120).
+        let single = if self.single_parent {
+            halves.min(2.0) * (r.qf_single_parent_cap_cents as f64 / 2.0 - half)
         } else {
-            halves * half
-        }
+            0.0
+        };
+        halves * half + single + special
     }
 }
 
@@ -109,6 +148,18 @@ pub fn compute(taxable_cents: Cents, h: Household) -> Computed {
 /// computed on R + X, then only the share R / (R + X) is due; the décote
 /// applies afterwards. The bracket is the one reached by R + X.
 pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household) -> Computed {
+    let (tax, bracket_rate, qf_capped, decote) = exact(taxable_cents, extra_cents, h);
+    Computed {
+        // The tax is rounded to the nearest euro (CGI art. 1657).
+        tax_cents: (tax / 100.0).round() as Cents * 100,
+        bracket_rate,
+        qf_capped,
+        decote_cents: decote.round() as Cents,
+    }
+}
+
+/// Tax before rounding, bracket, quotient cap reached, décote.
+fn exact(taxable_cents: Cents, extra_cents: Cents, h: Household) -> (f64, f64, bool, f64) {
     let extra = extra_cents.max(0);
     let total = taxable_cents.max(0) + extra;
     let base = h.base_parts().min(h.parts.max(1.0));
@@ -138,12 +189,7 @@ pub fn compute_effective(taxable_cents: Cents, extra_cents: Cents, h: Household)
         decote = (limit - r.decote_rate * tax).min(tax);
         tax -= decote;
     }
-    Computed {
-        tax_cents: tax.round() as Cents,
-        bracket_rate,
-        qf_capped,
-        decote_cents: decote.round() as Cents,
-    }
+    (tax, bracket_rate, qf_capped, decote)
 }
 
 /// Actual marginal rate: extra tax per €1,000 of extra income. The only
@@ -154,9 +200,9 @@ pub fn effective_marginal(taxable_cents: Cents, h: Household) -> f64 {
 
 /// Actual marginal rate, with income counted for the effective rate.
 pub fn effective_marginal_with(taxable_cents: Cents, extra_cents: Cents, h: Household) -> f64 {
-    let a = compute_effective(taxable_cents, extra_cents, h).tax_cents;
-    let b = compute_effective(taxable_cents + 1_000_00, extra_cents, h).tax_cents;
-    ((b - a) as f64 / 1_000_00.0).max(0.0)
+    let a = exact(taxable_cents, extra_cents, h).0;
+    let b = exact(taxable_cents + 1_000_00, extra_cents, h).0;
+    ((b - a) / 1_000_00.0).max(0.0)
 }
 
 /// Tax avoided by a deduction (PER contribution…), computed bracket by bracket.
@@ -174,19 +220,6 @@ pub fn saving_from_deduction_with(
     let d = deduction_cents.clamp(0, taxable_cents.max(0));
     compute_effective(taxable_cents, extra_cents, h).tax_cents
         - compute_effective(taxable_cents - d, extra_cents, h).tax_cents
-}
-
-/// Gross tax (after cap and décote) and bracket, for a single person
-/// or a household of which only the parts are known.
-pub fn income_tax(taxable_cents: Cents, parts: f64, income_year: i32) -> (Cents, f64) {
-    let h = Household {
-        parts,
-        couple: parts >= 2.0,
-        single_parent: false,
-        year: income_year,
-    };
-    let r = compute(taxable_cents, h);
-    (r.tax_cents, r.bracket_rate)
 }
 
 /// Number of parts: 1 per adult taxed jointly, + 0.5 for each of the first
@@ -218,7 +251,71 @@ mod tests {
             couple,
             single_parent,
             year: 2025,
+            extra: None,
         }
+    }
+
+    fn h26(parts: f64, couple: bool, single_parent: bool) -> Household {
+        Household {
+            year: 2026,
+            ..h(parts, couple, single_parent)
+        }
+    }
+
+    /// Official examples for 2026 income (service-public.gouv.fr F1419, F2705,
+    /// F35120), rounded to the euro like the tax itself.
+    #[test]
+    fn official_examples_for_2026_income() {
+        for (taxable, house, expected) in [
+            (35_000, h26(1.0, false, false), 3_452),
+            (70_000, h26(2.0, true, false), 6_905),
+            (90_000, h26(2.0, true, false), 12_905),
+            (90_000, h26(2.5, true, false), 11_058),
+            (70_000, h26(3.0, true, false), 3_788),
+            (90_000, h26(3.0, true, false), 9_211),
+            (80_000, h26(2.0, false, true), 12_596),
+        ] {
+            let tax = compute(taxable * 100, house).tax_cents;
+            assert!((tax - expected * 100).abs() <= 1_00, "{taxable}: {tax}");
+            assert_eq!(tax % 100, 0);
+        }
+    }
+
+    #[test]
+    fn half_parts_have_their_own_caps() {
+        let cap = |h: Household| (h.qf_cap() / 100.0).round() as i64;
+        // Shared custody: a quarter part is worth half the cap (€924).
+        assert_eq!(cap(h26(2.25, true, false)), 924);
+        // Single parent: €4,356 for a full child, €2,178 per half-part when shared.
+        assert_eq!(cap(h26(2.0, false, true)), 4_356);
+        assert_eq!(cap(h26(1.5, false, true)), 2_178);
+        assert_eq!(cap(h26(2.5, false, true)), 4_356 + 1_847);
+        let extra = |why| Household {
+            extra: Some((why, 1.0)),
+            ..h26(1.5, false, false)
+        };
+        // Box L: €1,103. Disability or veteran: €1,847 + €1,841.
+        assert_eq!(cap(extra(ExtraPart::RaisedAlone)), 1_103);
+        assert_eq!(cap(extra(ExtraPart::DisabledOrVeteran)), 3_688);
+    }
+
+    /// Finance act for 2027: €1,000 cap per household from 2026 income (F415).
+    #[test]
+    fn pension_cap_of_2026_income() {
+        let couple = taxable_from_pensions(&[33_000_00, 33_000_00], 2026);
+        assert_eq!(couple, 65_000_00);
+        let tax = compute(couple, h26(2.0, true, false)).tax_cents;
+        assert!((tax - 5_404_50).abs() <= 50, "{tax}");
+        let single = taxable_from_pensions(&[30_000_00], 2026);
+        assert_eq!(single, 29_000_00);
+        let tax = compute(single, h26(1.0, false, false)).tax_cents;
+        assert!((tax - 1_824_00).abs() <= 1_00, "{tax}");
+        // Household with pensions in 2025 and no tax on that year: €4,537.
+        let cap = rules::pension_cap(2026, true);
+        assert_eq!(
+            taxable_from_pensions_capped(&[33_000_00, 33_000_00], 2026, cap),
+            66_000_00 - 4_537_00
+        );
     }
 
     #[test]
@@ -228,7 +325,7 @@ mod tests {
         assert_eq!(r.bracket_rate, 0.30);
         assert_eq!(
             r.tax_cents,
-            ((17_979.0 * 0.11 + 421.0 * 0.30) * 100.0_f64).round() as Cents
+            (17_979.0 * 0.11 + 421.0 * 0.30_f64).round() as Cents * 100
         );
         assert_eq!(compute(10_000_00, h(1.0, false, false)).tax_cents, 0);
         assert_eq!(compute(200_000_00, h(1.0, false, false)).bracket_rate, 0.45);
@@ -343,6 +440,7 @@ mod tests {
             couple: false,
             single_parent: false,
             year,
+            extra: None,
         };
         // Same income: less tax each year as the brackets are indexed.
         let t24 = compute(40_000_00, single(2024)).tax_cents;
@@ -351,7 +449,7 @@ mod tests {
         assert!(t24 > t25 && t25 > t26, "{t24} {t25} {t26}");
         // 2024 income: (29,315 − 11,497) × 11% + (40,000 − 29,315) × 30%
         let expected = (17_818.0 * 0.11 + 10_685.0 * 0.30) * 100.0;
-        assert!((t24 as f64 - expected).abs() < 2.0, "{t24}");
+        assert!((t24 as f64 - expected).abs() <= 50.0, "{t24}");
         // Allowance of the year
         assert_eq!(
             taxable_from_salaries(200_000_00, 2024),

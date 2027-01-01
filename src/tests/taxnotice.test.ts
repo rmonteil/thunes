@@ -101,4 +101,22 @@ describe("TaxCard: reading the notice", () => {
     expect(text).toContain("a peut-être été modifié");
     expect(text).not.toContain("certifié ");
   });
+
+  it("asks where extra parts come from, and saves the reason", async () => {
+    app = mount(TaxCard, { target, props: { tax: { ...tax, parts: 2, computed_parts: 2.5, high_income_cents: 450000, high_income_note: "Au-delà de 250 000 €." } } });
+    await settle();
+    expect(target.textContent).toContain("Contribution sur les hauts revenus");
+    nav.taxNoticeFile = new File([new Uint8Array([1])], "avis.pdf");
+    await settle();
+    expect(target.textContent).toContain("3 parts sur l'avis, Thunes en compte 2,5");
+    const select = target.querySelector("form select") as HTMLSelectElement;
+    select.value = "raised_alone";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(target.textContent).not.toContain("parts sur l'avis, Thunes en compte");
+    (target.querySelector("form button.primary") as HTMLButtonElement).click();
+    await settle();
+    const saved = calls.find((c) => c.cmd === "set_tax_notice")?.args as { notice: Record<string, unknown> };
+    expect(saved.notice.extra_part).toBe("raised_alone");
+  });
 });
