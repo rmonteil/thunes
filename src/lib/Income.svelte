@@ -70,7 +70,7 @@
                   : p.from_invoices
                     ? `De ton revenu d'indépendant d'après tes factures (${money0(p.professional_income_cents)} par an${p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé. Le montant exact figure sur ton avis d'impôt.`
                     : p.from_payslips
-                      ? `Du net imposable de tes bulletins de paie (${money0(p.professional_income_cents)} par an), abattement de 10 % déduit. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.`
+                      ? `Du net imposable de tes bulletins de paie (${money0(p.professional_income_cents)} par an), abattement de 10 % déduit. À retrancher toi-même : les cotisations à un PER obligatoire (ancien « article 83 ») et les jours de compte épargne-temps versés sur un plan retraite. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.`
                       : p.professional_income_cents === 0 ? `Sans revenu d'activité, le plafond est de ${money0(p.floor_cents)} par an. Un couple marié ou pacsé peut mettre ses deux plafonds en commun.`
                       : `Estimation : 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins ${money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.` }} />{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
                 Reste <b class="num big">{money0(p.room_cents ?? p.ceiling_cents)}</b> déductibles avant le 31 décembre.</p>
