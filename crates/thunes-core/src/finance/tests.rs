@@ -809,6 +809,47 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
 }
 
 #[test]
+fn principal_repaid_on_a_home_left_out_does_not_feed_the_fire_assets() {
+    let mut f = Fixture::new();
+    f.age = Some(40);
+    let loan = Loan::simple(220_000_00, 3.4, 300, d("2025-03-05"));
+    let month = loan.month_at(d("2026-12-03"));
+    f.properties.push(flat(1, Some(loan), Usage::MainResidence));
+    f.add(
+        acc(1, AccountKind::RealEstate, ""),
+        vec![val(1, "2025-03-05", 260_000_00, None)],
+    );
+    f.weights.insert(1, 1.0);
+    f.profile.incomes = vec![income(
+        Some(1),
+        IncomeKind::Salary,
+        4_000_00,
+        Frequency::Monthly,
+    )];
+    // Savings of the budget: 4 000 − payment, plus the principal repaid.
+    f.profile.savings_source = SavingsSource::Declared;
+    let i = f.run();
+    let principal = i.budget.loan_principal_monthly_cents;
+    assert!((principal - month.principal_cents).abs() <= 1 && principal > 300_00);
+    assert_eq!(
+        i.budget.savings_capacity_monthly_cents,
+        4_000_00 - month.total_cents()
+    );
+    // The home is not in the assets: what goes into it each month isn't either.
+    assert_eq!(i.fire.assets_cents, 0);
+    assert_eq!(i.fire.home_principal_monthly_cents, principal);
+    assert_eq!(i.fire.monthly_savings_cents, 4_000_00 - month.total_cents());
+    // Counted in the assets, its principal is savings like the rest.
+    f.profile.fire_include_main_residence = true;
+    let i = f.run();
+    assert_eq!(i.fire.home_principal_monthly_cents, 0);
+    assert_eq!(
+        i.fire.monthly_savings_cents,
+        4_000_00 - month.total_cents() + principal
+    );
+}
+
+#[test]
 fn ifi_scale_and_reduction() {
     use super::ifi_duty;
     assert_eq!(ifi_duty(1_200_000_00), 0);

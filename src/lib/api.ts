@@ -1688,6 +1688,8 @@ export interface Indicators {
     passive_income_monthly_cents: number;
     expected_real_return: number;
     monthly_savings_cents: number;
+    /** Loan principal of the main residence, taken off the savings above when the home is left out. */
+    home_principal_monthly_cents?: number;
     savings_source: SavingsSource;
     months_to_fire: number | null;
     fire_date: string | null;

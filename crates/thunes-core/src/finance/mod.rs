@@ -361,6 +361,9 @@ pub struct Fire {
     /// Expected real return (after inflation) of the selected assets.
     pub expected_real_return: f64,
     pub monthly_savings_cents: Cents,
+    /// Loan principal repaid on a main residence that is left out of the assets,
+    /// taken off the savings above: it builds a wealth that is not counted here.
+    pub home_principal_monthly_cents: Cents,
     pub savings_source: SavingsSource,
     pub months_to_fire: Option<u32>,
     pub fire_date: Option<NaiveDate>,
@@ -2327,6 +2330,23 @@ fn fire(
         (SavingsSource::Measured, None) => (0.0, SavingsSource::Measured),
     };
     let monthly = monthly.max(0.0);
+    // Every measure of the savings counts the loan principal repaid. On a main
+    // residence left out of the assets it builds equity that is not in them: adding
+    // it to them each month would bring the date forward for no reason.
+    let home_principal = if p.fire_include_main_residence {
+        0.0
+    } else {
+        tracks
+            .iter()
+            .filter_map(|t| {
+                let pr = t.property?;
+                (pr.usage == Usage::MainResidence)
+                    .then(|| pr.loan_month(inp.today).principal_cents as f64 * t.weight)
+            })
+            .sum::<f64>()
+            .clamp(0.0, monthly)
+    };
+    let monthly = monthly - home_principal;
     // Pensions: they take over from spending at their start date. If work
     // stops earlier, they are lower (fewer quarters and points).
     let plans = inp.pensions;
@@ -2419,6 +2439,7 @@ fn fire(
         passive_income_monthly_cents: c(assets.max(0.0) * p.withdrawal_rate / 12.0),
         expected_real_return: real,
         monthly_savings_cents: c(monthly),
+        home_principal_monthly_cents: c(home_principal),
         savings_source: source,
         months_to_fire: months,
         fire_date,

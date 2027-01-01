@@ -626,7 +626,7 @@
             En <b>{thisYear + s.horizon_years}</b>, ton patrimoine vaudrait environ <b class="num">{money0(pick(last)[2])}</b>
             {real ? "d'aujourd'hui" : "(euros courants)"}, entre {moneyCompact(pick(last)[0])} et {moneyCompact(pick(last)[4])} dans 8 cas sur 10. <Help topic="glossary.mediane" />
           </p>
-          <p class="muted small">Dont {moneyCompact(r.years[0].contributed)} de patrimoine de départ et {moneyCompact((real ? last.contributed_real : last.contributed) - r.years[0].contributed)} de versements.
+          <p class="muted small">Dont {moneyCompact(r.years[0].contributed)} de patrimoine de départ et {moneyCompact((real ? last.contributed_real : last.contributed) - r.years[0].contributed)} de versements{last.contributed - r.years[0].contributed - r.by_kind.reduce((a, k) => a + k.contributed_cents, 0) > 100 ? " et de crédit remboursé" : ""}.
             Après impôts, si tout était retiré : {money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)} (règles fiscales d'aujourd'hui).</p>
           {#if s.goal_cents}
             <div class="goal">

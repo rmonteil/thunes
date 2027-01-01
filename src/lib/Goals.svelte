@@ -105,7 +105,7 @@
           <button class="bridge small" onclick={() => go("revenus", "patrimoine")}>Ce que tu touches déjà</button></div>
       </div>
       {#if (f.progress ?? 0) < 1 && f.months_to_fire !== null}
-        <p class="muted small">En épargnant {money0(f.monthly_savings_cents)} par mois ({f.savings_source === "measured" ? "ton rythme mesuré" : "ton budget prévu"}) avec un rendement de
+        <p class="muted small">En épargnant {money0(f.monthly_savings_cents)} par mois ({f.savings_source === "measured" ? "ton rythme mesuré" : "ton budget prévu"}{f.home_principal_monthly_cents ? `, sans les ${money0(f.home_principal_monthly_cents)} de crédit remboursé sur ta résidence principale, qui n'est pas comptée ici` : ""}) avec un rendement de
           {pct(f.expected_real_return, 1)} par an au-dessus de l'inflation, après frais.{f.months_saved_per_100 ? ` 100 € de plus par mois : ${f.months_saved_per_100} mois plus tôt.` : ""}</p>
       {/if}
 
