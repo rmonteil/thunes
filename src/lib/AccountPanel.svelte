@@ -119,7 +119,7 @@
     ["prevu", "Seulement les opérations prévues"],
     ["sans_alerte", "Ne pas m'alerter d'un découvert"],
   ];
-  const showMeta = $derived(showFee || showOpened || showRate || showOwn);
+  const showMeta = $derived(showFee || showOpened || showRate || showOwn || account.kind === "per");
   /** Fees used by the engine (the single estimate, the same as in Mes comptes). */
   let fee = $state<FeeEstimate | null>(null);
   const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
@@ -197,6 +197,7 @@
       showOpened ? (meta.opened_on ? `ouvert le ${frDate(meta.opened_on)}` : "date d'ouverture à préciser") : "",
       showRate && meta.interest_rate != null ? `taux ${pctText(meta.interest_rate)} %` : "",
       showOwn && meta.own_property ? "bien propre" : "",
+      account.kind === "per" && meta.securities_per ? "compte-titres" : "",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -212,7 +213,7 @@
   }
 
   // Beneficiary clause: summarized here, managed in Famille › Transmission › Assurances vie (the only place where it is edited).
-  const hasClause = $derived(account.kind === "assurance_vie" || account.kind === "per");
+  const hasClause = $derived(account.kind === "assurance_vie" || (account.kind === "per" && !meta.securities_per));
   let clause = $state<string | null>(null);
   async function loadClause() {
     if (!hasClause) return;
@@ -931,6 +932,14 @@
             onchange={(e) => { meta.own_property = e.currentTarget.checked; saveMeta(); }} />
           Bien propre (déjà à toi avant le mariage, ou reçu par donation ou héritage)
           <Help entry={ESTATE_HELP.own_property} />
+        </label>
+      {/if}
+      {#if account.kind === "per"}
+        <label class="check">
+          <input type="checkbox" data-field="securities_per" checked={!!meta.securities_per}
+            onchange={async (e) => { meta.securities_per = e.currentTarget.checked; await saveMeta(); loadClause(); }} />
+          PER compte-titres (banque ou courtier), sans clause bénéficiaire
+          <Help entry={ESTATE_HELP.securities_per} />
         </label>
       {/if}
       {#each feeChecks as c}<small class={c.level === "block" ? "field-error" : "field-warn"}>{c.message}</small>{/each}

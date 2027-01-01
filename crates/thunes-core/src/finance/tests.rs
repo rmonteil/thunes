@@ -122,6 +122,7 @@ impl Fixture {
             profile: &self.profile,
             weights: &self.weights,
             flow_weights: &self.weights,
+            ifi_weights: &HashMap::new(),
             persons: &self.persons,
             household: &self.household,
             age: self.age,
@@ -798,6 +799,8 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
 fn ifi_scale_and_reduction() {
     use super::ifi_duty;
     assert_eq!(ifi_duty(1_200_000_00), 0);
+    // due above €1,300,000 only (F138)
+    assert_eq!(ifi_duty(1_300_000_00), 0);
     // €1,350,000: 2,500 + 350 − (17,500 − 16,875) = €2,225
     assert_eq!(ifi_duty(1_350_000_00), 2_225_00);
     // €2,000,000: 2,500 + 700,000 × 0.7 % = €7,400

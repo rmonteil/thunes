@@ -1,6 +1,6 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { SOURCES, SOURCES_CHECKED_ON, type SourceId } from "./sources";
+  import { SOURCES, checkedOn, type SourceId } from "./sources";
 
   /** Short link to an official source from the single `sources.ts` table, opened in the browser. */
   let { id }: { id: SourceId } = $props();
@@ -10,7 +10,7 @@
 <button
   type="button"
   class="srclink"
-  title={`${s.label} (vérifié le ${SOURCES_CHECKED_ON})`}
+  title={`${s.label} (vérifié le ${checkedOn([s])})`}
   onclick={(e) => {
     e.preventDefault();
     e.stopPropagation();

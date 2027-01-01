@@ -171,7 +171,9 @@ pub fn simulate_gift(
             .filter(|d| d.donor_id == donor_id && d.donee_id == donee_id)
             .collect();
         let persons = s.list_persons()?;
-        let mut status = transmission::status(donor_id, donee_id, kinship, &pair, &persons, today);
+        let room = transmission::cash_room(&donations, donor_id, donee_id, &persons, today);
+        let mut status =
+            transmission::status(donor_id, donee_id, kinship, &pair, &persons, today, room);
         transmission::cap_housing_left(&mut status, &donations, &persons, today);
         Ok(GiftPlan {
             status,
@@ -184,6 +186,7 @@ pub fn simulate_gift(
                 donor_id,
                 donee_id,
                 &persons,
+                room,
             ),
         })
     })
@@ -227,9 +230,14 @@ pub fn succession_report(
 pub fn transmission_overview(
     state: State<'_, AppState>,
     years: Option<u32>,
+    renounced: Option<Vec<i64>>,
 ) -> Result<thunes_core::store::TransmissionOverview> {
     state.with_reader(|s| {
-        s.transmission_overview_in(Local::now().date_naive(), years.unwrap_or(0).min(50))
+        s.transmission_overview_in(
+            Local::now().date_naive(),
+            years.unwrap_or(0).min(50),
+            &renounced.unwrap_or_default(),
+        )
     })
 }
 

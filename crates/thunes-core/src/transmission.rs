@@ -1,13 +1,16 @@
 //! Wealth transfer: donations (including donation-partage), allowances and duties.
 //!
-//! French rules in force in 2026 (CGI art. 777, 779, 784, 790 A bis,
-//! 790 G). These are estimates to steer one's wealth, not a notarial
-//! deed: the notary's figures prevail.
+//! French rules (CGI art. 777, 779, 784, 790 A bis, 790 G), dated where the law
+//! changes: scales and allowances unchanged on 01/01/2027; cash gifts of 2027 follow
+//! article 9 of the 2027 finance act (law n° 2026-1330 of 30/12/2026). These are
+//! estimates to steer one's wealth, not a notarial deed: the notary's figures prevail.
 //!
 //! - Allowance per donor and per donee, which is restored 15 years
 //!   after each donation (rappel fiscal / tax look-back).
 //! - Family gift of cash (don familial de sommes d'argent): €31,865 more if the donor is
-//!   under 80 and the donee is an adult (child, grandchild…).
+//!   under 80 and the donee is an adult (child, grandchild…). For a gift made in 2027:
+//!   €70,000, whatever the donor's age, then a flat 6 % up to €150,000, outside the
+//!   look-back; both within €300,000 per donee, all donors combined.
 //! - Gift for a new home or an energy renovation: up to
 //!   €100,000 per donor and donee, paid between 15/02/2025 and
 //!   31/12/2026.
@@ -15,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Months, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Cents;
@@ -213,7 +216,73 @@ impl Kinship {
     }
 }
 
+/// Family gift of cash, outside 2027 (art. 790 G).
 pub const FAMILY_CASH_CENTS: Cents = 31_865_00;
+/// Family gift of cash made in 2027 (2027 finance act, art. 9, IV).
+pub const FAMILY_CASH_2027_CENTS: Cents = 70_000_00;
+/// Cash gifts of 2027 beyond the exemption: flat rate (2027 finance act, art. 9, I).
+pub const FLAT_RATE_2027: f64 = 0.06;
+/// Ceiling of the flat rate per donor and donee.
+pub const FLAT_RATE_2027_CENTS: Cents = 150_000_00;
+/// Ceiling per donee, all donors combined: one for the exempt gifts, one for
+/// the flat-rate ones.
+pub const CASH_2027_DONEE_CENTS: Cents = 300_000_00;
+
+fn is_2027(date: NaiveDate) -> bool {
+    date.year() == 2027
+}
+
+/// Ceiling of the family gift of cash for a gift made on `date`.
+pub fn family_cash_ceiling(date: NaiveDate) -> Cents {
+    if is_2027(date) {
+        FAMILY_CASH_2027_CENTS
+    } else {
+        FAMILY_CASH_CENTS
+    }
+}
+
+/// What a donee can still receive in cash in 2027 under the two ceilings of
+/// €300,000, given what the other donors gave.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CashRoom {
+    pub exempt_cents: Cents,
+    pub flat_cents: Cents,
+}
+
+impl Default for CashRoom {
+    fn default() -> Self {
+        Self {
+            exempt_cents: CASH_2027_DONEE_CENTS,
+            flat_cents: CASH_2027_DONEE_CENTS,
+        }
+    }
+}
+
+/// Room left to `donor_id` by the other donors' 2027 cash gifts to the same donee.
+pub fn cash_room(
+    donations: &[Donation],
+    donor_id: i64,
+    donee_id: i64,
+    persons: &[Person],
+    date: NaiveDate,
+) -> CashRoom {
+    let mut donors: BTreeMap<i64, Vec<&Donation>> = BTreeMap::new();
+    for d in donations.iter().filter(|d| {
+        d.donee_id == donee_id
+            && d.donor_id != donor_id
+            && d.kind == DonationKind::FamilyCashGift
+            && d.date <= date
+    }) {
+        donors.entry(d.donor_id).or_default().push(d);
+    }
+    let mut room = CashRoom::default();
+    for list in donors.values() {
+        let r = recall(list, persons, date, room);
+        room.exempt_cents = (room.exempt_cents - r.exempt_2027).max(0);
+        room.flat_cents = (room.flat_cents - r.flat).max(0);
+    }
+    room
+}
 pub const HOUSING_GIFT_CENTS: Cents = 100_000_00;
 /// Housing gift: exemption capped at €300,000 per donee,
 /// all donors combined (art. 790 A bis).
@@ -318,6 +387,10 @@ pub struct AllowanceStatus {
     pub allowance_left_cents: Cents,
     /// Family gift of cash still possible (0 if conditions are not met).
     pub family_cash_left_cents: Cents,
+    /// Ceiling of that gift on the date: €70,000 in 2027, €31,865 otherwise.
+    pub family_cash_ceiling_cents: Cents,
+    /// Cash still taxable at the flat 6 % once the exemption is used (2027 only).
+    pub flat_rate_left_cents: Cents,
     /// Reason why the family gift is not available, if applicable.
     pub family_cash_note: Option<String>,
     /// "Housing" gift still possible until 31/12/2026.
@@ -326,6 +399,8 @@ pub struct AllowanceStatus {
     pub tax_free_left_cents: Cents,
     /// Estimated duties already owed over the period (scale applied to the cumulative total).
     pub duties_estimated_cents: Cents,
+    /// Same, if the allowance turns out to apply before the 6 % on the 2027 cash gifts.
+    pub duties_low_cents: Cents,
     pub duties_paid_cents: Cents,
     /// Date on which the oldest recalled donation leaves the look-back period.
     pub next_recharge: Option<(NaiveDate, Cents)>,
@@ -342,6 +417,10 @@ fn plus_years(d: NaiveDate, years: u32) -> NaiveDate {
 pub(crate) struct Recall {
     pub(crate) taxable: Cents,
     family_cash_used: Cents,
+    /// Part of `family_cash_used` from 2027 gifts (ceiling per donee).
+    exempt_2027: Cents,
+    /// Cash given in 2027 taxed at the flat 6 %: outside the look-back of art. 784.
+    flat: Cents,
     housing_used: Cents,
     paid: Cents,
     /// (date leaving the look-back period, taxable amount leaving)
@@ -365,11 +444,15 @@ pub(crate) fn exemption_ok(d: &Donation, persons: &[Person]) -> bool {
         DonationKind::FamilyCashGift => {
             d.kinship.family_cash_eligible()
                 && nephew_ok
-                && age(d.donor_id).is_none_or(|a| a < 80)
+                && (is_2027(d.date) || age(d.donor_id).is_none_or(|a| a < 80))
                 && age(d.donee_id).is_none_or(|a| a >= 18)
         }
         DonationKind::HousingGift => {
-            d.kinship.family_cash_eligible() && nephew_ok && housing_window_open(d.date)
+            // art. 790 A bis stopped at nephews and nieces: no grand-nephew
+            d.kinship.family_cash_eligible()
+                && d.kinship != Kinship::GrandNephew
+                && nephew_ok
+                && housing_window_open(d.date)
         }
         _ => true,
     }
@@ -395,10 +478,17 @@ fn parent_died_by(p: &Person, persons: &[Person], date: NaiveDate) -> bool {
     }
 }
 
-pub(crate) fn recall(donations: &[&Donation], persons: &[Person], date: NaiveDate) -> Recall {
+pub(crate) fn recall(
+    donations: &[&Donation],
+    persons: &[Person],
+    date: NaiveDate,
+    room: CashRoom,
+) -> Recall {
     let mut r = Recall {
         taxable: 0,
         family_cash_used: 0,
+        exempt_2027: 0,
+        flat: 0,
         housing_used: 0,
         paid: 0,
         expiries: vec![],
@@ -413,12 +503,21 @@ pub(crate) fn recall(donations: &[&Donation], persons: &[Person], date: NaiveDat
         let taxable = match d.kind {
             DonationKind::CustomaryGift => 0,
             DonationKind::FamilyCashGift if exemption_ok(d, persons) => {
-                let exempt = d
+                let mut exempt = d
                     .value_cents
-                    .min(FAMILY_CASH_CENTS - r.family_cash_used)
+                    .min(family_cash_ceiling(d.date) - r.family_cash_used)
                     .max(0);
+                let mut flat = 0;
+                if is_2027(d.date) {
+                    exempt = exempt.min(room.exempt_cents - r.exempt_2027).max(0);
+                    r.exempt_2027 += exempt;
+                    flat = (d.value_cents - exempt)
+                        .min(FLAT_RATE_2027_CENTS.min(room.flat_cents) - r.flat)
+                        .max(0);
+                    r.flat += flat;
+                }
                 r.family_cash_used += exempt;
-                d.value_cents - exempt
+                d.value_cents - exempt - flat
             }
             DonationKind::HousingGift if exemption_ok(d, persons) => {
                 let exempt = d
@@ -459,7 +558,7 @@ pub fn housing_received_cents(
     }
     donors
         .values()
-        .map(|list| recall(list, persons, date).housing_used)
+        .map(|list| recall(list, persons, date, CashRoom::default()).housing_used)
         .sum()
 }
 
@@ -495,7 +594,8 @@ pub fn allowances(
                 .max_by_key(|d| d.date)
                 .map(|d| d.kinship)
                 .unwrap_or(Kinship::Other);
-            let mut st = status(donor, donee, kinship, &list, persons, date);
+            let room = cash_room(donations, donor, donee, persons, date);
+            let mut st = status(donor, donee, kinship, &list, persons, date, room);
             cap_housing_left(&mut st, donations, persons, date);
             st
         })
@@ -552,7 +652,8 @@ pub fn household_pairs(
         if matches!(kinship, Kinship::Other | Kinship::FourthDegree) {
             continue;
         }
-        let mut st = status(donor.id, donee.id, kinship, &[], persons, date);
+        let room = cash_room(donations, donor.id, donee.id, persons, date);
+        let mut st = status(donor.id, donee.id, kinship, &[], persons, date, room);
         cap_housing_left(&mut st, donations, persons, date);
         out.push(st);
     }
@@ -567,8 +668,9 @@ pub fn status(
     list: &[&Donation],
     persons: &[Person],
     date: NaiveDate,
+    room: CashRoom,
 ) -> AllowanceStatus {
-    let r = recall(list, persons, date);
+    let r = recall(list, persons, date, room);
     // art. 779 II: a disabled donee has €159,325 more, whatever the kinship
     let disabled = persons
         .iter()
@@ -602,25 +704,29 @@ pub fn status(
         Some("pour un petit-neveu ou une petite-nièce, seulement si son parent est décédé".to_string())
     } else {
         match (age(donor_id), age(donee_id)) {
-            (Some(a), _) if a >= 80 => Some("le donateur doit avoir moins de 80 ans".into()),
+            (Some(a), _) if a >= 80 && !is_2027(date) => Some("le donateur doit avoir moins de 80 ans".into()),
             (_, Some(a)) if a < 18 => Some("le bénéficiaire doit être majeur (ou émancipé)".into()),
-            (None, _) | (_, None) => {
+            (None, _) if !is_2027(date) => {
                 Some("renseigne les dates de naissance pour vérifier les conditions d'âge".into())
             }
+            (_, None) => Some("renseigne la date de naissance du bénéficiaire (il doit être majeur)".into()),
             _ => None,
         }
     };
-    let family_cash_left = if family_cash_note.is_none() {
-        FAMILY_CASH_CENTS - r.family_cash_used
-    } else {
-        0
-    };
+    let (mut family_cash_left, mut flat_left) = (0, 0);
+    if family_cash_note.is_none() {
+        family_cash_left = family_cash_ceiling(date) - r.family_cash_used;
+        if is_2027(date) {
+            family_cash_left = family_cash_left.min(room.exempt_cents - r.exempt_2027);
+            flat_left = FLAT_RATE_2027_CENTS.min(room.flat_cents) - r.flat;
+        }
+    }
     // Art. 790 A bis: children, grandchildren, great-grandchildren and, failing
     // descendants, nephews and nieces.
     let housing_eligible = matches!(
         kinship,
         Kinship::DirectLine | Kinship::Grandchild | Kinship::GreatGrandchild | Kinship::NephewNiece
-    ) || (kinship == Kinship::GrandNephew && !grand_nephew_blocked);
+    );
     let housing_left = if housing_eligible && !nephew_blocked && housing_window_open(date) {
         HOUSING_GIFT_CENTS - r.housing_used
     } else {
@@ -637,22 +743,38 @@ pub fn status(
         recalled_cents: r.taxable,
         allowance_left_cents: allowance_left,
         family_cash_left_cents: family_cash_left.max(0),
+        family_cash_ceiling_cents: family_cash_ceiling(date),
+        flat_rate_left_cents: flat_left.max(0),
         family_cash_note,
         housing_left_cents: housing_left.max(0),
         tax_free_left_cents: allowance_left + family_cash_left.max(0),
-        duties_estimated_cents: kinship.duties_cents(taxable_net),
+        duties_estimated_cents: kinship.duties_cents(taxable_net) + flat_duties(r.flat),
+        duties_low_cents: kinship.duties_cents(taxable_net)
+            + flat_duties((r.flat - allowance_left).max(0)),
         duties_paid_cents: r.paid,
         next_recharge: expiries.first().copied(),
         total_given_cents: list.iter().map(|d| d.value_cents).sum(),
     }
 }
 
+fn flat_duties(cents: Cents) -> Cents {
+    (cents as f64 * FLAT_RATE_2027).round() as Cents
+}
+
 /// Simulation of a new donation: additional duties owed.
+///
+/// 2027 cash gifts: the law taxes what exceeds the exemption at 6 % and says nothing of
+/// the allowance (€100,000 for a child…). The official example ignores it, notaries
+/// apply it first: `duties_cents` follows the text, `duties_low_cents` the other reading.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GiftSimulation {
     pub value_cents: Cents,
     pub taxable_cents: Cents,
     pub duties_cents: Cents,
+    /// Part of the gift taxed at the flat 6 % (2027 cash gifts).
+    pub flat_rate_cents: Cents,
+    /// Duties if the remaining allowance applies before the 6 %.
+    pub duties_low_cents: Cents,
     /// Average duty rate on the amount given.
     pub effective_rate: f64,
 }
@@ -667,8 +789,9 @@ pub fn simulate(
     donor_id: i64,
     donee_id: i64,
     persons: &[Person],
+    room: CashRoom,
 ) -> GiftSimulation {
-    let before = recall(previous, persons, date);
+    let before = recall(previous, persons, date, room);
     let probe = Donation {
         id: 0,
         date,
@@ -685,7 +808,7 @@ pub fn simulate(
     };
     let mut all: Vec<&Donation> = previous.to_vec();
     all.push(&probe);
-    let after = recall(&all, persons, date);
+    let after = recall(&all, persons, date, room);
     let allowance = kinship.allowance_cents()
         + if persons.iter().any(|p| p.id == donee_id && p.disabled) {
             crate::life_insurance::DISABLED_ALLOWANCE
@@ -693,12 +816,18 @@ pub fn simulate(
             0
         };
     let net = |t: Cents| (t - allowance).max(0);
-    let duties =
-        kinship.duties_cents(net(after.taxable)) - kinship.duties_cents(net(before.taxable));
+    let scale = kinship.duties_cents(net(after.taxable)) - kinship.duties_cents(net(before.taxable));
+    let flat = after.flat - before.flat;
+    let allowance_left = (allowance - after.taxable).max(0);
+    let beyond_allowance = |flat: Cents| (flat - allowance_left).max(0);
+    let duties = scale + flat_duties(flat);
     GiftSimulation {
         value_cents,
-        taxable_cents: net(after.taxable) - net(before.taxable),
+        taxable_cents: net(after.taxable) - net(before.taxable) + flat,
         duties_cents: duties,
+        flat_rate_cents: flat,
+        duties_low_cents: scale + flat_duties(beyond_allowance(after.flat))
+            - flat_duties(beyond_allowance(before.flat)),
         effective_rate: if value_cents > 0 {
             duties as f64 / value_cents as f64
         } else {
@@ -936,6 +1065,7 @@ pub fn plan_gift(
                         && d.date <= deed.date
                 })
                 .collect();
+            let room = cash_room(previous, deed.donor_id, share.person_id, persons, deed.date);
             Ok(GiftLine {
                 donee_id: share.person_id,
                 kinship,
@@ -947,6 +1077,7 @@ pub fn plan_gift(
                     &pair,
                     persons,
                     deed.date,
+                    room,
                 ),
                 simulation: simulate(
                     kinship,
@@ -957,6 +1088,7 @@ pub fn plan_gift(
                     deed.donor_id,
                     share.person_id,
                     persons,
+                    room,
                 ),
             })
         })
@@ -1099,6 +1231,7 @@ mod tests {
             1,
             2,
             &persons,
+            CashRoom::default(),
         );
         assert_eq!(sim.taxable_cents, 50_000_00);
         assert_eq!(sim.duties_cents, 8_194_35);
@@ -1112,6 +1245,7 @@ mod tests {
             1,
             2,
             &persons,
+            CashRoom::default(),
         );
         assert_eq!(sim.duties_cents, 0);
     }
@@ -1130,6 +1264,7 @@ mod tests {
             1,
             2,
             &old,
+            CashRoom::default(),
         );
         assert_eq!(sim.duties_cents, 4_567_35);
         // housing gift outside the art. 790 A bis window
@@ -1143,6 +1278,7 @@ mod tests {
             1,
             2,
             &persons,
+            CashRoom::default(),
         );
         assert_eq!(sim.duties_cents, 4_567_35);
         let sim = simulate(
@@ -1154,6 +1290,7 @@ mod tests {
             1,
             2,
             &persons,
+            CashRoom::default(),
         );
         assert_eq!(sim.duties_cents, 0);
         // nephew: only if the donor has no child
@@ -1172,6 +1309,80 @@ mod tests {
         };
         assert!(!exemption_ok(&probe, &fam));
         assert!(exemption_ok(&probe, &fam[..2]));
+    }
+
+    /// Gift of cash in 2027 from 1 to 2.
+    fn cash_2027(previous: &[&Donation], value: Cents, persons: &[Person], room: CashRoom) -> GiftSimulation {
+        simulate(
+            Kinship::DirectLine,
+            DonationKind::FamilyCashGift,
+            previous,
+            value,
+            d("2027-02-01"),
+            1,
+            2,
+            persons,
+            room,
+        )
+    }
+
+    #[test]
+    fn cash_gifts_of_2027() {
+        let all = CashRoom::default();
+        let used_up = gift("2022-01-01", DonationKind::ManualGift, 100_000_00);
+        // service-public F10203: 85-year-old donor, €90,000: €20,000 at 6 % = €1,200
+        let persons = [person(1, "1941-06-01"), person(2, "1990-01-01")];
+        let sim = cash_2027(&[&used_up], 90_000_00, &persons, all);
+        assert_eq!(sim.flat_rate_cents, 20_000_00);
+        assert_eq!(sim.taxable_cents, 20_000_00);
+        assert_eq!((sim.duties_cents, sim.duties_low_cents), (1_200_00, 1_200_00));
+        // €50,000 with the allowance used up: nothing to pay
+        assert_eq!(cash_2027(&[&used_up], 50_000_00, &persons, all).duties_cents, 0);
+        // allowance intact: the two readings of the law differ
+        let sim = cash_2027(&[], 90_000_00, &persons, all);
+        assert_eq!((sim.duties_cents, sim.duties_low_cents), (1_200_00, 0));
+        // €30,000 exempted in 2025 leave €40,000
+        let y2025 = gift("2025-01-01", DonationKind::FamilyCashGift, 30_000_00);
+        let young = [person(1, "1965-01-01"), person(2, "1990-01-01")];
+        let sim = cash_2027(&[&used_up, &y2025], 90_000_00, &young, all);
+        assert_eq!(sim.flat_rate_cents, 50_000_00);
+        // beyond 70,000 + 150,000: back to the allowance and the scale
+        let sim = cash_2027(&[&used_up], 240_000_00, &persons, all);
+        assert_eq!(sim.flat_rate_cents, 150_000_00);
+        assert_eq!(sim.duties_cents, 9_000_00 + 2_194_35);
+
+        // no look-back for the flat-rate part, and the 2027 ceiling does not outlive 2027
+        let given = gift("2027-02-01", DonationKind::FamilyCashGift, 90_000_00);
+        let st = &allowances(std::slice::from_ref(&given), &persons, d("2027-03-01"))[0];
+        assert_eq!(st.recalled_cents, 0);
+        assert_eq!(st.allowance_left_cents, 100_000_00);
+        assert_eq!(st.family_cash_left_cents, 0);
+        assert_eq!(st.flat_rate_left_cents, 130_000_00);
+        assert_eq!((st.duties_estimated_cents, st.duties_low_cents), (1_200_00, 0));
+        let st = &allowances(&[given], &young, d("2028-03-01"))[0];
+        assert_eq!((st.family_cash_left_cents, st.flat_rate_left_cents), (0, 0));
+        assert_eq!(st.recalled_cents, 0);
+    }
+
+    #[test]
+    fn cash_gifts_of_2027_capped_per_donee() {
+        let persons: Vec<Person> = (1..=6)
+            .map(|i| person(i, if i == 2 { "1990-01-01" } else { "1950-01-01" }))
+            .collect();
+        // four donors have given €70,000 each, exempt: €20,000 of exemption left
+        let gifts: Vec<Donation> = [3, 4, 5, 6]
+            .map(|donor| Donation {
+                donor_id: donor,
+                ..gift("2027-01-15", DonationKind::FamilyCashGift, 70_000_00)
+            })
+            .into();
+        let room = cash_room(&gifts, 1, 2, &persons, d("2027-02-01"));
+        assert_eq!(room.exempt_cents, 20_000_00);
+        assert_eq!(room.flat_cents, 300_000_00);
+        let sim = cash_2027(&[], 70_000_00, &persons, room);
+        assert_eq!(sim.flat_rate_cents, 50_000_00);
+        let st = status(1, 2, Kinship::DirectLine, &[], &persons, d("2027-02-01"), room);
+        assert_eq!(st.family_cash_left_cents, 20_000_00);
     }
 
     #[test]
@@ -1346,12 +1557,26 @@ mod tests {
         gn.relation = Relation::GrandNephew;
         gn.parent_id = Some(2);
         let mut persons = vec![me, nephew, gn];
-        let st = status(1, 3, Kinship::GrandNephew, &[], &persons, d("2026-12-12"));
+        // the housing gift never extended to them, parent alive or not
+        let housing = |persons: &[Person]| {
+            exemption_ok(
+                &Donation {
+                    donee_id: 3,
+                    kinship: Kinship::GrandNephew,
+                    ..gift("2026-06-01", DonationKind::HousingGift, 1)
+                },
+                persons,
+            )
+        };
+        assert!(!housing(&persons));
+        let st = status(1, 3, Kinship::GrandNephew, &[], &persons, d("2026-12-12"), CashRoom::default());
         assert_eq!(st.family_cash_left_cents, 0);
         assert!(st.family_cash_note.unwrap().contains("parent est décédé"));
         persons[1].death_date = Some(d("2020-01-01"));
-        let st = status(1, 3, Kinship::GrandNephew, &[], &persons, d("2026-12-12"));
+        let st = status(1, 3, Kinship::GrandNephew, &[], &persons, d("2026-12-12"), CashRoom::default());
         assert_eq!(st.family_cash_left_cents, FAMILY_CASH_CENTS);
         assert_eq!(st.allowance_cents, 0);
+        assert!(!housing(&persons));
+        assert_eq!(st.housing_left_cents, 0);
     }
 }
