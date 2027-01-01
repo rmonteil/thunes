@@ -45,7 +45,7 @@
     premier_deces: "Au premier des deux décès",
     second_deces: "Au second décès (le survivant garde le contrat)",
   };
-  const NO_EXTRA = { exemption: "aucune" as const, disabled: false };
+  const NO_EXTRA = { exemption: "aucune" as const, disabled: false, represented: false };
 
   let contracts = $state<LifeContract[]>([]);
   let estimates = $state<InsuredEstimate[]>([]);
@@ -276,6 +276,7 @@
     if (value === "other") {
       row.other = true;
       row.b.person_id = null;
+      row.b.represented = false;
       row.b.kinship = "autre";
       return;
     }
@@ -307,7 +308,7 @@
     }
     const split = (rank: number, right: Right): Row[] =>
       kids.map((k, i) => toRow({
-        rank, person_id: k.id, label: "", kinship: "ligne_directe", right, birth_date: null, accepted: false, ...NO_EXTRA,
+        rank, person_id: k.id, label: "", kinship: "ligne_directe", right, birth_date: null, accepted: false, ...NO_EXTRA, represented: true,
         share_bp: Math.floor(10000 / kids.length) + (i === 0 ? 10000 % kids.length : 0),
       }));
     edit.error = "";
@@ -609,7 +610,7 @@
                       {#if i > 0}<span class="muted small">à défaut</span>{/if}
                       <span class="n" aria-hidden="true">{NUM[r - 1] ?? r}</span>
                       {c.beneficiaries.filter((b) => b.rank === r).map((b) =>
-                        `${benName(b)}${b.right !== "pleine_propriete" ? ` (${RIGHT_LABELS[b.right].toLowerCase()})` : ""}${c.beneficiaries.filter((x) => x.rank === r && x.right === b.right).length > 1 ? ` ${shareOf(b.share_bp / 10000)}` : ""}${b.accepted ? ", a accepté" : ""}`,
+                        `${benName(b)}${b.right !== "pleine_propriete" ? ` (${RIGHT_LABELS[b.right].toLowerCase()})` : ""}${c.beneficiaries.filter((x) => x.rank === r && x.right === b.right).length > 1 ? ` ${shareOf(b.share_bp / 10000)}` : ""}${b.represented ? ", ou ses descendants" : ""}${b.accepted ? ", a accepté" : ""}`,
                       ).join(" + ")}
                       {#if ce.rank_used === r}<span class="badge">appliqué</span>{/if}
                     </li>
@@ -630,13 +631,13 @@
       <summary>Comment c'est calculé</summary>
       <ul>
         <li><b>Avant 70 ans.</b> Capital issu des versements faits avant 70 ans, gains compris (art. 990 I du CGI) : 152&nbsp;500&nbsp;€ d'abattement par bénéficiaire, tous contrats de l'assuré confondus, puis 20 % jusqu'à 700&nbsp;000&nbsp;€ taxables et 31,25 % au-delà.</li>
-        <li><b>Après 70 ans et héritage.</b> Versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. L'héritage hors assurance vie (comptes et biens de l'assuré, usufruit exclu) passe d'abord : il consomme l'abattement de succession et place ces primes dans les tranches suivantes. Héritiers retenus : ceux de la Vue d'ensemble, avec l'option du conjoint qui y est choisie (usufruit de tout par défaut) ; en communauté, les biens du couple comptent pour moitié.</li>
-        <li><b>Qui est exonéré.</b> L'époux et le partenaire de PACS (art. 796-0 bis), mais pas le concubin ; le frère ou la sœur qui remplit les conditions de l'art. 796-0 ter ; les organismes listés à l'art. 795 (État, collectivités, associations et fondations reconnues d'utilité publique, fonds de dotation…), pas une simple association d'intérêt général. Bénéficiaire handicapé : 159&nbsp;325&nbsp;€ d'abattement en plus sur le 757 B. Clause démembrée : usufruit et nue-propriété taxés selon le barème de l'art. 669.</li>
+        <li><b>Après 70 ans et héritage.</b> Assurance vie, versements faits après 70 ans (art. 757 B) : les gains sont exonérés ; les primes sont taxées au barème des successions au-delà de 30&nbsp;500&nbsp;€ au total, partagés entre les bénéficiaires taxables. PER d'assurance, décès après 70 ans : tout le capital est taxé ainsi, gains compris ; avant 70 ans, il suit la règle « avant 70 ans ». L'héritage hors assurance vie (comptes et biens de l'assuré, usufruit exclu) passe d'abord : il consomme l'abattement de succession et place ces primes dans les tranches suivantes. Héritiers retenus : ceux de la Vue d'ensemble, avec l'option du conjoint qui y est choisie (usufruit de tout par défaut) ; en communauté, les biens du couple comptent pour moitié.</li>
+        <li><b>Qui est exonéré.</b> L'époux et le partenaire de PACS (art. 796-0 bis), mais pas le concubin ; le frère ou la sœur qui remplit les conditions de l'art. 796-0 ter ; les organismes listés à l'art. 795 (État, collectivités, associations et fondations reconnues d'utilité publique, fonds de dotation…), pas une simple association d'intérêt général. Bénéficiaire handicapé : 159&nbsp;325&nbsp;€ d'abattement en plus sur le 757 B. Clause démembrée : usufruit et nue-propriété taxés selon le barème de l'art. 669, avec un abattement de 152&nbsp;500&nbsp;€ à partager par couple usufruitier / nu-propriétaire (jamais plus d'un entier par personne).</li>
         <li><b>Couples et contrats à deux.</b> Dénouement au premier décès, le capital est versé au décès de chacun ; au second décès, le contrat continue pour le survivant et n'est taxé qu'à son décès (le plus jeune est supposé survivre). Contrats non dénoués en communauté (ceux du conjoint, ou co-souscrits au second décès) : la moitié entre dans le partage civil (Praslicka) sans être taxée (réponse Ciot, 2016).</li>
         <li><b>Prévoyance.</b> Le capital décès d'un contrat d'employeur (ou Madelin) n'est pas soumis au prélèvement de l'assurance vie ; pour un contrat individuel, seule la prime annuelle compte, pas le capital. Les rentes de conjoint et d'éducation ne sont pas comptées.</li>
         <li><b>Prélèvements sociaux et limites.</b> Au décès, 17,2 % sur les gains des unités de compte d'une assurance vie (estimés au prorata de la part en unités de compte), retenus avant les droits ; rien sur un PER. « Mes héritiers » est réparti selon les parts d'héritage : enfants à parts égales, conjoint marié pour un quart (exonéré). Petits-enfants venant à la place d'un enfant décédé, enfants d'une autre union, parents et frères et sœurs sans enfant : d'après les fiches de Mon foyer. L'assureur et le notaire font foi.</li>
       </ul>
-      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="inheritance_tax" /> <SourceLink id="death_cover_tax" /></p>
+      <p class="small muted">Sources officielles : <SourceLink id="assurance_vie" /> <SourceLink id="per" /> <SourceLink id="inheritance_tax" /> <SourceLink id="death_cover_tax" /></p>
     </details>
   {/if}
 </section>
@@ -764,6 +765,12 @@
                   <label class="check small" title="Un bénéficiaire qui a accepté doit donner son accord pour modifier la clause, et pour tout rachat ou avance (art. L132-9 du Code des assurances).">
                     <input type="checkbox" bind:checked={row.b.accepted} /> A accepté
                   </label>
+                  {#if !row.other && row.b.kinship !== "epoux"}
+                    <span class="check small">
+                      <label class="check"><input type="checkbox" bind:checked={row.b.represented} /> Vivant ou représenté</label>
+                      <Help topic="life.represented" />
+                    </span>
+                  {/if}
                   {#if !heirs && row.b.exemption === "aucune" && row.b.kinship !== "epoux"}
                     <span class="check small">
                       <label class="check"><input type="checkbox" bind:checked={row.b.disabled} /> En situation de handicap</label>

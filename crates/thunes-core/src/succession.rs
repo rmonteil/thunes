@@ -15,14 +15,20 @@
 //! - F2529 (16/06/2026): four orders of heirs, each excluding the next: descendants;
 //!   parents with brothers and sisters and their descendants; other ascendants;
 //!   ordinary collaterals (uncles, aunts, cousins). Without parents, siblings or their
-//!   descendants, the estate is split in two halves, the father's side and the
-//!   mother's side, and in each side the closest generation inherits (ascendants
-//!   before collaterals). Collaterals beyond the 6th degree do not inherit (art. 745
+//!   descendants, the ascendants inherit, half for each side of the family (a parent
+//!   alone: half, the other half to the ascendants of the other side, art. 738-1); a
+//!   side without ascendants leaves everything to the other. Uncles, aunts and cousins
+//!   come only when no ascendant is alive, again half for each side, the closest
+//!   degree first. Collaterals beyond the 6th degree do not inherit (art. 745
 //!   of the Civil Code).
 //! - Representation (art. 751 to 755): the descendants of a child, or of a brother or
 //!   sister, who died first take their part, shared per branch.
 //!
-//! Simplifications, said in the interface: no right of return of the parents, the
+//! - Renouncing (F35794): an heir who renounces is represented by their descendants,
+//!   like one who died first ([`with_predeceased`]).
+//!
+//! Simplifications, said in the interface: no right of return of the parents, brothers
+//! and sisters, the
 //! PACS or cohabiting partner's will gives them the disposable quota, a relative
 //! whose side is not said is put on the side that has nobody else; when Thunes cannot
 //! tell who takes a part (the other side of the family is not tracked), the estate
@@ -377,20 +383,34 @@ pub fn devolution(
         .filter(|q| far_rank(q.relation).is_some())
         .collect();
     if let Some(parent) = parents.first() {
-        // One parent: half for them, half for the other side (art. 738-1 and 746).
-        out.heirs.push(share(parent.id, 0.5));
+        // One parent: half for them, half for the ascendants of the other side (art.
+        // 738-1); without any, everything for the parent. Uncles and cousins are of a
+        // further order: excluded.
         let other: Vec<&Person> = far
             .iter()
             .copied()
+            .filter(|q| q.relation == Relation::Grandparent)
             .filter(|q| parent.family_side.is_none() || q.family_side != parent.family_side)
             .collect();
         let found = closest(&other);
+        out.heirs
+            .push(share(parent.id, if found.is_empty() { 1.0 } else { 0.5 }));
         for q in &found {
             out.heirs.push(share(q.id, 0.5 / found.len() as f64));
         }
+        // no ascendant recorded on the other side: one may still be alive
         out.complete = !found.is_empty();
         return out;
     }
+    // Ascendants exclude collaterals: the split between the two sides is made within
+    // one order, never across (art. 734, 747 to 749).
+    let ascendants: Vec<&Person> = far
+        .iter()
+        .copied()
+        .filter(|q| q.relation == Relation::Grandparent)
+        .collect();
+    let only_ascendants = !ascendants.is_empty();
+    let far = if only_ascendants { ascendants } else { far };
     let side = |s: Option<FamilySide>| -> Vec<&Person> {
         far.iter().copied().filter(|q| q.family_side == s).collect()
     };
@@ -413,16 +433,34 @@ pub fn devolution(
         (false, true) => mat = unknown,
         (false, false) => {}
     }
-    let mut complete = true;
-    for group in [pat, mat] {
-        let found = closest(&group);
-        complete &= !found.is_empty();
-        for q in &found {
-            out.heirs.push(share(q.id, 0.5 / found.len() as f64));
-        }
+    let sides: Vec<Vec<&Person>> = [pat, mat]
+        .iter()
+        .map(|group| closest(group))
+        .filter(|found| !found.is_empty())
+        .collect();
+    // a side without an heir leaves its half to the other
+    for found in &sides {
+        let each = 1.0 / sides.len() as f64 / found.len() as f64;
+        out.heirs.extend(found.iter().map(|q| share(q.id, each)));
     }
-    out.complete = complete;
+    out.complete = sides.len() == 2;
     out
+}
+
+/// The same people, those in `ids` taken as dead before `date`: an heir who renounces
+/// is represented by their descendants as if they had died first (art. 754 and 805 of
+/// the Civil Code; service-public F35794).
+pub fn with_predeceased(persons: &[Person], ids: &[i64], date: NaiveDate) -> Vec<Person> {
+    persons
+        .iter()
+        .cloned()
+        .map(|mut p| {
+            if ids.contains(&p.id) && p.alive_at(date) {
+                p.death_date = Some(date);
+            }
+            p
+        })
+        .collect()
 }
 
 /// Rank of a third- or fourth-order heir in one side of the family: ascendants
@@ -488,7 +526,7 @@ fn represented<'a>(
 
 /// Living descendants of `head` through the "child of" links, with their fraction of
 /// `head`'s part.
-fn descendants_of<'a>(
+pub(crate) fn descendants_of<'a>(
     head: &Person,
     persons: &'a [Person],
     date: NaiveDate,
@@ -737,20 +775,32 @@ mod tests {
         p[4].family_side = Some(FamilySide::Maternal);
         let dv = devolution(&p[0], &p, &CoupleSetup::default(), d());
         let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
-        assert_eq!(full(20), Some(0.5));
-        assert_eq!(full(21), None);
+        // the ascendant excludes the uncle and the cousins, even of the other side
+        assert_eq!(full(20), Some(1.0));
+        assert_eq!(dv.heirs.len(), 1);
+        // without any ascendant: half for each side, the closest degree
+        let mut r = p.clone();
+        r.remove(1);
+        let dv = devolution(&r[0], &r, &CoupleSetup::default(), d());
+        let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
+        assert_eq!(full(21), Some(0.5));
         assert_eq!(full(22), Some(0.25));
         assert!(dv.complete);
-        // one parent alive: half for them, half for the other side
+        // one parent alive: everything for them, never the other side's cousins
         let mut q = p.clone();
         let mut dad = person(5, Relation::Parent, "1932-01-01");
         dad.family_side = Some(FamilySide::Paternal);
         q.push(dad);
         let dv = devolution(&q[0], &q, &CoupleSetup::default(), d());
         let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
-        assert_eq!(full(5), Some(0.5));
-        assert_eq!(full(20), None);
-        assert_eq!(full(22), Some(0.25));
+        assert_eq!(full(5), Some(1.0));
+        assert_eq!(dv.heirs.len(), 1);
+        // a grandparent on the other side: half each (art. 738-1)
+        q[1].family_side = Some(FamilySide::Maternal);
+        let dv = devolution(&q[0], &q, &CoupleSetup::default(), d());
+        let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
+        assert_eq!((full(5), full(20), full(22)), (Some(0.5), Some(0.5), None));
+        assert!(dv.complete);
         // sides not said: the closest take all, flagged as unsure
         for x in &mut p {
             x.family_side = None;
@@ -759,6 +809,20 @@ mod tests {
         assert_eq!(dv.heirs.len(), 1);
         assert_eq!(dv.heirs[0].full, 1.0);
         assert!(!dv.complete);
+    }
+
+    #[test]
+    fn renouncing_opens_representation() {
+        let mut p = family();
+        p.push(person(8, Relation::Grandchild, "2015-01-01"));
+        p.push(person(9, Relation::Grandchild, "2017-01-01"));
+        p[4].parent_id = Some(4);
+        p[5].parent_id = Some(4);
+        let q = with_predeceased(&p, &[4], d());
+        let dv = devolution(&q[0], &q, &setup(Union::CivilPartnership, false, None), d());
+        let full = |id| dv.heirs.iter().find(|h| h.person_id == id).map(|h| h.full);
+        assert_eq!((full(3), full(4)), (Some(0.5), None));
+        assert_eq!((full(8), full(9)), (Some(0.25), Some(0.25)));
     }
 
     #[test]

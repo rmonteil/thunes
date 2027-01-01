@@ -645,6 +645,44 @@ impl Ownership {
             .min(1.0)
     }
 
+    /// Share (0..1) of an account these people declare for the IFI: a usufructuary
+    /// declares the full-ownership value and the bare owner nothing (art. 968 of the
+    /// CGI; service-public F563). `split`: legal usufruct of a surviving spouse, where
+    /// each declares their part of the art. 669 scale.
+    pub fn ifi_share_of(
+        &self,
+        account_id: i64,
+        selected: &[i64],
+        persons: &[Person],
+        date: NaiveDate,
+        split: bool,
+    ) -> f64 {
+        if split {
+            return self.share_of(account_id, selected, persons, date);
+        }
+        let us = self.usufruct_at(account_id, persons, date);
+        let alive = |id: i64| {
+            persons
+                .iter()
+                .find(|p| p.id == id)
+                .is_none_or(|p| p.alive_at(date))
+        };
+        self.owners_at(account_id, date)
+            .iter()
+            .filter(|o| selected.contains(&o.person_id))
+            .map(|o| {
+                f64::from(o.share_bp) / f64::from(FULL_SHARE)
+                    * match o.right {
+                        Right::FullOwnership => 1.0,
+                        Right::Usufruct if alive(o.person_id) => us.reverted,
+                        Right::Usufruct => 0.0,
+                        Right::BareOwnership => 1.0 - us.alive_fraction,
+                    }
+            })
+            .sum::<f64>()
+            .min(1.0)
+    }
+
     /// Weight of each account in the scope (0..1) at a date. An excluded account is 0.
     pub fn weights_at(
         &self,
@@ -1230,5 +1268,36 @@ mod tests {
         assert!((o.after_reunion - 0.5).abs() < 1e-9);
         assert!((o.usufructuary_age.unwrap() - 68.7).abs() < 0.1);
         assert!(ownership.share_outlook(42, &[1], &persons, t, 5).is_none());
+    }
+
+    #[test]
+    fn ifi_falls_on_the_usufructuary() {
+        let mut parent = person(1, Relation::Me, true);
+        parent.birth_date = NaiveDate::from_ymd_opt(1952, 6, 1); // 74: usufruct 30 %
+        let child = person(2, Relation::Child, true);
+        let mut persons = [parent, child];
+        let o = |id, right| Owner {
+            person_id: id,
+            share_bp: 10_000,
+            right,
+        };
+        let ownership = Ownership {
+            default_person: 1,
+            owners: HashMap::from([(7, vec![o(1, Right::Usufruct), o(2, Right::BareOwnership)])]),
+            ..Default::default()
+        };
+        let t = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let share = |persons: &[Person], id, split| ownership.ifi_share_of(7, &[id], persons, t, split);
+        // €2,000,000 house: declared in full by the usufructuary, nothing for the child
+        assert_eq!(share(&persons, 1, false), 1.0);
+        assert_eq!(share(&persons, 2, false), 0.0);
+        assert_eq!(crate::finance::ifi_duty(2_000_000_00), 7_400_00);
+        assert_eq!(crate::finance::ifi_duty(1_000_000_00), 0);
+        // legal usufruct of the surviving spouse: split on the art. 669 scale
+        assert!((share(&persons, 1, true) - 0.3).abs() < 1e-9);
+        assert!((share(&persons, 2, true) - 0.7).abs() < 1e-9);
+        // the usufruct has ended: the child owns, and declares, everything
+        persons[0].death_date = NaiveDate::from_ymd_opt(2026, 1, 1);
+        assert_eq!(share(&persons, 2, false), 1.0);
     }
 }

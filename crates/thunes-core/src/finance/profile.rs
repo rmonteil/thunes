@@ -235,6 +235,10 @@ pub struct AccountMeta {
     /// community. Used by the estate.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_property: bool,
+    /// PER held on a securities account (« PER bancaire »): no beneficiary clause, it
+    /// joins the estate. An insurance-based PER otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub securities_per: bool,
     /// Current account: what the balance forecast relies on.
     #[serde(default, skip_serializing_if = "ForecastMode::is_auto")]
     pub forecast: ForecastMode,
