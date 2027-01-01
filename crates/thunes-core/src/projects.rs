@@ -498,8 +498,16 @@ pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
     }
 }
 
+/// End of the exceptional release of employee savings opened on 29/12/2026.
+const EXCEPTIONAL_RELEASE_END: NaiveDate = NaiveDate::from_ymd_opt(2027, 12, 29).unwrap();
+
 /// Is the account suitable for this project?
-fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -> Vec<Note> {
+fn account_notes(
+    kind: AccountKind,
+    months: Option<i64>,
+    project: ProjectKind,
+    today: NaiveDate,
+) -> Vec<Note> {
     let mut out = vec![];
     let short = months.is_none_or(|m| m < 60);
     match kind {
@@ -512,6 +520,10 @@ fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -
                 out.push(info("L'épargne salariale (PEE) se débloque pour ce type d'événement : demande-le dans les 6 mois qui suivent (acte d'achat, mariage ou pacs, naissance d'un 3e enfant ; de tout enfant pour la participation)."));
             } else {
                 out.push(warn("L'épargne salariale (PEE) est bloquée 5 ans, sauf cas précis (résidence principale, mariage, 3e enfant…). Vérifie que l'argent sera disponible à la date."));
+            }
+            // Exceptional release, one year from 29/12/2026 (F2142).
+            if today < EXCEPTIONAL_RELEASE_END {
+                out.push(info("Jusqu'au 28/12/2027, tu peux débloquer une seule fois jusqu'à 7 500 € d'intéressement et de participation placés avant 2027, pour acheter un bien ou un service. L'argent investi en actions de l'entreprise demande son accord."));
             }
         }
         AccountKind::Pel => out.push(info("Retirer de l'argent d'un PEL le clôture. Il convient si tu le vides pour ce projet.")),
@@ -682,7 +694,7 @@ pub fn summarize(
             if a.archived {
                 pnotes.push(warn(format!("Le compte {} est archivé : choisis le compte qui porte maintenant l'argent du projet.", a.name)));
             }
-            pnotes.extend(account_notes(a.kind, months_left, p.kind));
+            pnotes.extend(account_notes(a.kind, months_left, p.kind, today));
         } else if p.account_id.is_some() {
             pnotes.push(warn(
                 "Le compte de ce projet a été supprimé : choisis-en un autre.",
@@ -1537,5 +1549,22 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn employee_savings_exceptional_release_is_dated() {
+        let notes = |day| {
+            account_notes(
+                AccountKind::EmployeeSavings,
+                Some(12),
+                ProjectKind::Other,
+                NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap(),
+            )
+            .iter()
+            .filter(|n| n.text.contains("7 500 €"))
+            .count()
+        };
+        assert_eq!(notes("2027-12-28"), 1);
+        assert_eq!(notes("2027-12-29"), 0);
     }
 }

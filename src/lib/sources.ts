@@ -17,6 +17,14 @@ export interface OfficialSource {
 
 /** Date of the last review of the whole table. */
 export const SOURCES_CHECKED_ON = "12/12/2026";
+/** Sources re-read since then (the tax administration's sites were closed on 01/01/2027). */
+const CHECKED_SINCE: Record<string, string> = Object.fromEntries(
+  ["pel", "assurance_vie", "lep", "pea", "fgdr", "fgdr_accounts", "fgdr_securities", "employee_savings", "profit_sharing", "securities_sale"].map((id) => [id, "01/01/2027"]),
+);
+/** Date of the oldest check among the sources quoted together. */
+export function checkedOn(ids: string[]): string {
+  return ids.length && ids.every((id) => CHECKED_SINCE[id]) ? CHECKED_SINCE[ids[0]] : SOURCES_CHECKED_ON;
+}
 
 const SP = "service-public.gouv.fr";
 const SPE = "entreprendre.service-public.gouv.fr";
@@ -41,6 +49,19 @@ export const SOURCES = {
   pel: { label: "PEL : plafond, taux selon la date d'ouverture, fiscalité", site: SP, url: sp("F16140") },
   cel: { label: "CEL : plafond, taux, fiscalité", site: SP, url: sp("F16136") },
   fgdr: { label: "Garantie des dépôts : 100 000 € par banque", site: "garantiedesdepots.fr", url: "https://www.garantiedesdepots.fr/fr" },
+  fgdr_accounts: {
+    label: "Garantie des dépôts : par personne et par banque, compte joint partagé, livrets garantis par l'État à part",
+    site: "garantiedesdepots.fr",
+    url: "https://www.garantiedesdepots.fr/fr/connaitre-mes-garanties/je-detiens-des-comptes-et-des-livrets-bancaires-quelles-sont-mes-garanties",
+  },
+  fgdr_securities: {
+    label: "Garantie des titres : 70 000 € par personne et par établissement",
+    site: "garantiedesdepots.fr",
+    url: "https://www.garantiedesdepots.fr/fr/connaitre-mes-garanties/je-possede-des-titres",
+  },
+  employee_savings: { label: "Plan d'épargne entreprise (PEE) : abondement, blocage, cas de déblocage", site: SP, url: sp("F2142") },
+  profit_sharing: { label: "Intéressement et participation : exonération et déblocage", site: SP, url: sp("F2140") },
+  securities_sale: { label: "Vente de titres : flat tax ou barème, moins-values reportables, renonciation à l'option", site: SP, url: sp("F21618") },
   // Stock market
   pea: { label: "PEA : plafonds, retraits avant et après 5 ans", site: SP, url: sp("F2385") },
   pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },

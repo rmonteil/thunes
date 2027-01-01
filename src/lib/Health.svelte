@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclaimer from "./Disclaimer.svelte";
   import SourceLink from "./SourceLink.svelte";
   // Financial health, on Home: score, benchmarks and tips. Each benchmark
   // leads to the screen where the data lives. Anything with a date (projected overdraft…) is
@@ -72,7 +73,7 @@
         <b class="num" class:down={(ind.debt.ratio ?? 0) > ind.debt.limit}>{pct(ind.debt.ratio, 1)}</b></span>
       <span class="kpi"><span class="muted small">Indépendance</span><b class="num">{pct(ind.fire.progress)}</b></span>
     </span>
-    <span class="chev">{#if !open && warnings}<span class="warn-count">{warnings} conseil{warnings > 1 ? "s" : ""} à lire</span>{/if}<span aria-hidden="true">{open ? "▴" : "▾"}</span></span>
+    <span class="chev">{#if !open && warnings}<span class="warn-count">{warnings} point{warnings > 1 ? "s" : ""} à lire</span>{/if}<span aria-hidden="true">{open ? "▴" : "▾"}</span></span>
   </button>
 
   {#if open}
@@ -99,7 +100,7 @@
         </div>
       </div>
       <div class="insights">
-        <h3>Conseils</h3>
+        <h3>Repères</h3>
         {#if ind.insights.length === 0 && !housingGift}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
           {#each ind.insights.slice(0, allTips ? 6 : FIRST) as i}
@@ -118,8 +119,9 @@
           {/if}
         </ul>
         {#if !allTips && Math.min(ind.insights.length, 6) + (housingGift ? 1 : 0) > FIRST}
-          <button class="link small" onclick={() => (allTips = true)}>Voir les {Math.min(ind.insights.length, 6) + (housingGift ? 1 : 0) - FIRST} autres conseils</button>
+          <button class="link small" onclick={() => (allTips = true)}>Voir les {Math.min(ind.insights.length, 6) + (housingGift ? 1 : 0) - FIRST} autres repères</button>
         {/if}
+        {#if ind.insights.length}<Disclaimer />{/if}
       </div>
     </div>
   {/if}

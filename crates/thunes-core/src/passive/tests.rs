@@ -227,6 +227,21 @@ fn dividends_from_notices_are_not_counted_twice() {
     assert_eq!(year(&r, 2026).done_cents, 115_00);
 }
 
+/// SCPI distributions are received gross and taxed as rental income.
+#[test]
+fn scpi_distributions_are_taxed_like_rents() {
+    let mut f = F::new("2026-06-30");
+    f.account(3, AccountKind::CurrentAccount);
+    f.op(
+        op(3, "2026-04-10", "VIR SCPI PIERRE T1", 100_00),
+        OpCategory::Income(IncomeKind::Dividends),
+    );
+    f.tmi = 0.30;
+    let r = f.run();
+    assert_eq!(r.next_12m.dividends_cents, 100_00);
+    assert_eq!(r.next_12m_after_tax.dividends_cents, 52_80);
+}
+
 #[test]
 fn rents_from_operations_then_budget() {
     let mut f = F::new("2026-06-30");

@@ -7,6 +7,7 @@
   // in the step itself (it was in Preferences before v0.56).
   import { api, type FinanceProfile, type SalaryAdvice, type SavingsStep, type Scope } from "./api";
   import Help from "./Help.svelte";
+  import Disclaimer from "./Disclaimer.svelte";
   import PerVerdict from "./PerVerdict.svelte";
   import { GLOSSARY, HYPOTHESIS_HELP } from "./help";
   import { decimalField, money0, parseDecimal, shareOf } from "./format";
@@ -83,6 +84,7 @@
       {/each}
     </ol>
     {#if a.tax}<p class="muted small">Tranche d'imposition {shareOf(a.tax.marginal_rate)} {a.tax.from_notice ? "d'après ton avis d'impôt" : "estimée d'après tes revenus"}.</p>{/if}
+    <Disclaimer />
   </section>
 {/if}
 

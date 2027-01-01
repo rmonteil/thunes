@@ -96,13 +96,16 @@
     hasLines ? "Noter un versement ou corriger la valeur" : isDebt(account.kind) ? "Mettre à jour le restant dû" : INVESTMENT_KINDS.includes(account.kind) ? "Mettre à jour" : "Mettre à jour le solde",
   );
   const FEE_KINDS: AccountKind[] = ["pea", "pea_pme", "cto", "assurance_vie", "per", "epargne_salariale", "crypto", "scpi", "metaux", "autre"];
-  const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel"];
+  const OPENED_KINDS: AccountKind[] = ["assurance_vie", "pea", "pea_pme", "per", "pel", "cel"];
+  /** Accounts that may have to be declared as held abroad (form 3916, or 3916-bis for cryptos). */
+  const ABROAD_KINDS: AccountKind[] = ["compte_courant", "autre_livret", "cto", "assurance_vie", "crypto", "autre"];
   const OPENED_HELP: Partial<Record<AccountKind, string>> = {
     assurance_vie: "Après 8 ans, abattement annuel sur les gains retirés.",
     pea: "Après 5 ans, gains soumis aux seuls prélèvements sociaux.",
     pea_pme: "Après 5 ans, gains soumis aux seuls prélèvements sociaux.",
     per: "Sert au suivi de l'ancienneté du plan.",
-    pel: "Le taux du PEL est fixé à l'ouverture (2 % en 2026, 1 % entre 2016 et 2022…).",
+    pel: "Le taux du PEL est fixé à l'ouverture (2,5 % en 2027, 2 % en 2026, 1 % d'août 2016 à 2022…).",
+    cel: "Ouvert avant 2018, ses intérêts ne paient que les prélèvements sociaux.",
   };
   let meta = $state<AccountMeta>({ annual_fee: null, opened_on: null });
   const showFee = $derived(FEE_KINDS.includes(account.kind));
@@ -119,7 +122,8 @@
     ["prevu", "Seulement les opérations prévues"],
     ["sans_alerte", "Ne pas m'alerter d'un découvert"],
   ];
-  const showMeta = $derived(showFee || showOpened || showRate || showOwn);
+  const showAbroad = $derived(ABROAD_KINDS.includes(account.kind));
+  const showMeta = $derived(showFee || showOpened || showRate || showOwn || showAbroad);
   /** Fees used by the engine (the single estimate, the same as in Mes comptes). */
   let fee = $state<FeeEstimate | null>(null);
   const loadFee = () => (showFee ? api.feeEstimate(account.id).then((f) => (fee = f)).catch(() => (fee = null)) : Promise.resolve());
@@ -197,6 +201,7 @@
       showOpened ? (meta.opened_on ? `ouvert le ${frDate(meta.opened_on)}` : "date d'ouverture à préciser") : "",
       showRate && meta.interest_rate != null ? `taux ${pctText(meta.interest_rate)} %` : "",
       showOwn && meta.own_property ? "bien propre" : "",
+      meta.held_abroad ? "à l'étranger" : "",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -924,7 +929,19 @@
               onchange={(e) => setRate("interest_rate", e.currentTarget.value)} /><em>%</em></span>
           </label>
         {/if}
+        {#if showAbroad}
+          <label class="field">
+            <span>{account.kind === "assurance_vie" ? "Contrat" : "Compte"} à l'étranger <Help topic="account.held_abroad" /></span>
+            <select class="input" data-field="held_abroad" value={meta.held_abroad == null ? "" : meta.held_abroad ? "oui" : "non"}
+              onchange={(e) => { const v = e.currentTarget.value; meta.held_abroad = v ? v === "oui" : null; saveMeta(); }}>
+              <option value="">Deviné d'après l'établissement</option>
+              <option value="oui">Oui</option>
+              <option value="non">Non</option>
+            </select>
+          </label>
+        {/if}
       </div>
+      {#if account.kind === "pel" && !meta.opened_on}<small class="field-warn">Sans date d'ouverture, le taux{meta.interest_rate == null ? " (celui d'un PEL ouvert aujourd'hui)" : ""} et l'impôt (30 %) sont supposés : ils peuvent être faux.</small>{/if}
       {#if showOwn}
         <label class="check">
           <input type="checkbox" data-field="own_property" checked={!!meta.own_property}

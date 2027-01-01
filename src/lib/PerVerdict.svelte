@@ -4,6 +4,7 @@
   // PER, a PEA or a life insurance for the same effort. Shown in the savings
   // plan and in "Mon impôt": same figures everywhere.
   import type { PerAdvice } from "./api";
+  import Disclaimer from "./Disclaimer.svelte";
   import Help from "./Help.svelte";
   import { PER_HELP } from "./help";
   import { money0 } from "./format";
@@ -14,10 +15,10 @@
   let { p, compact = false, brief = false, titled = false }: { p: PerAdvice; compact?: boolean; brief?: boolean; titled?: boolean } = $props();
 
   const LABEL: Record<PerAdvice["verdict"], string> = {
-    interessant: "Intéressant pour toi",
-    neutre: "Possible, pas prioritaire",
-    pas_interessant: "Pas intéressant pour toi",
-    pas_maintenant: "Intéressant, mais plus tard",
+    interessant: "Calcul favorable",
+    neutre: "Écart faible",
+    pas_interessant: "Calcul défavorable",
+    pas_maintenant: "Favorable, mais plus tard",
     impot_nul: "Aucune économie d'impôt",
     plafond_atteint: "Plafond atteint",
     trop_age: "Plus déductible après 70 ans",
@@ -65,6 +66,7 @@
     </div>
     </details>
   {/if}
+  {#if !titled}<Disclaimer />{/if}
 </div>
 
 <style>

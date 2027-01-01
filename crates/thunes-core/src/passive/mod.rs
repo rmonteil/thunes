@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{Datelike, Duration, Months, NaiveDate};
 use serde::Serialize;
 
-use crate::finance::categorize::{OpCategory, Operation, normalize};
+use crate::finance::categorize::{OpCategory, Operation, normalize, is_scpi};
 use crate::finance::profile::{ExpenseKind, FinanceProfile, IncomeKind};
 use crate::model::{Account, AccountKind, Cents, Valuation};
 use crate::realestate::{Property, Usage};
@@ -631,6 +631,8 @@ pub fn report(inp: &Inputs) -> Report {
         }
     };
     let mut gross_12m = 0.0;
+    // SCPI distributions: received gross, taxed as rental income (régime réel).
+    let mut scpi_12m = 0.0;
     let mut tax_12m = 0.0;
     for t in &div_txs {
         let amount = t.net_cents as f64 * w(t.account_id);
@@ -665,6 +667,9 @@ pub fn report(inp: &Inputs) -> Report {
                     });
                 if !dup {
                     book(2, o.date, amount);
+                    if o.date > ttm_from && o.date <= today && is_scpi(&o.full_label()) {
+                        scpi_12m += amount;
+                    }
                     add_line(&mut div_lines, &label, o.date, amount);
                     div_receipts.push((o.date, label.clone(), amount));
                 }
@@ -813,7 +818,7 @@ pub fn report(inp: &Inputs) -> Report {
     }
 
     let next = split(next_12m);
-    let after_tax = after_tax(inp, &livrets, next_12m);
+    let after_tax = after_tax(inp, &livrets, next_12m, scpi_12m);
     let cover = |total: Cents| {
         (inp.expenses_monthly_cents > 0)
             .then(|| total as f64 / 12.0 / inp.expenses_monthly_cents as f64)
@@ -964,7 +969,7 @@ fn upcoming(
 }
 
 /// Passive income over the next 12 months after tax and charges.
-fn after_tax(inp: &Inputs, livrets: &[Livret], next_12m: [f64; 3]) -> Split {
+fn after_tax(inp: &Inputs, livrets: &[Livret], next_12m: [f64; 3], scpi_12m: f64) -> Split {
     let interest: f64 = livrets
         .iter()
         .map(|l| l.next_12m_cents as f64 * (1.0 - l.tax_rate))
@@ -972,7 +977,8 @@ fn after_tax(inp: &Inputs, livrets: &[Livret], next_12m: [f64; 3]) -> Split {
     let rents = next_12m[1];
     let rents_net = rents * (1.0 - RENT_CHARGES_SHARE)
         - rents * RENT_TAXABLE_SHARE * (inp.tmi.max(0.0) + RENT_SOCIAL_RATE);
-    Split::new(interest, rents_net.max(0.0), next_12m[2])
+    let scpi_tax = scpi_12m * (inp.tmi.max(0.0) + RENT_SOCIAL_RATE);
+    Split::new(interest, rents_net.max(0.0), next_12m[2] - scpi_tax)
 }
 
 fn fr_date(d: NaiveDate) -> String {

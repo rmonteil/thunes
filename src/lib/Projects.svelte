@@ -3,6 +3,7 @@
   // and, at the bottom of the same card, recurring expenses (Provisions.svelte).
   // A single engine (thunes_core::projects): the savings plan takes the total monthly
   // effort, the emergency fund ignores the money reserved here.
+  import Disclaimer from "./Disclaimer.svelte";
   import { api, errorMessage, type Account, type Project, type ProjectKind, type ProjectStatus, type ProjectsSummary, type Scope } from "./api";
   import { amountField, money0, moneyCompact, parseAmount } from "./format";
   import { nav, openAccount } from "./nav.svelte";
@@ -281,7 +282,7 @@
           {#if s.state !== "atteint" || s.notes.some((n) => n.level !== "warning")}
             <details class="more"><summary>{s.state !== "atteint" ? "Où placer cet argent ?" : "Détail"}</summary>
               {#each s.notes.filter((n) => n.level !== "warning") as n}<p class="small muted">{n.text}</p>{/each}
-              {#if s.state !== "atteint"}<p class="small muted">{s.placement}</p>{/if}
+              {#if s.state !== "atteint"}<p class="small muted">{s.placement}</p><Disclaimer />{/if}
             </details>
           {/if}
           <div class="actions">

@@ -588,7 +588,7 @@ pub fn report(inp: &Inputs) -> Report {
                 "Après 5 ans, les retraits ne paient plus que les prélèvements sociaux, sans clôturer le plan.",
             ),
             AccountKind::Pel => Some(
-                "Le taux et la fiscalité des intérêts dépendent de l'année d'ouverture (avant ou après 2018) ; après 15 ans, le PEL devient un livret ordinaire, rémunéré au taux de la banque et imposé.",
+                "Sans elle, Thunes suppose le taux d'un PEL ouvert aujourd'hui et 30 % d'impôt. Les deux dépendent de la date d'ouverture ; après 15 ans, le PEL devient un livret ordinaire, rémunéré au taux de la banque et imposé.",
             ),
             AccountKind::Per => Some(
                 "Elle date ton effort d'épargne retraite et sert de point de départ à son historique.",

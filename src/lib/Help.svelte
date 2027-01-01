@@ -1,7 +1,7 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { helpFor, type HelpCtx, type HelpKey, type HelpEntry } from "./help";
-  import { SOURCES_CHECKED_ON, sourcesOf } from "./sources";
+  import { checkedOn, sourcesOf } from "./sources";
 
   /**
    * Small « ? » next to a label: a click (or Enter) shows the field's explanation,
@@ -69,7 +69,7 @@
       {#if h.where}<p class="where"><span>Où le trouver</span> {h.where}</p>{/if}
       {#if sources.length}
         <div class="src">
-          <span>Source officielle{sources.length > 1 ? "s" : ""}, vérifiée le {SOURCES_CHECKED_ON}</span>
+          <span>{sources.length > 1 ? "Sources officielles, vérifiées" : "Source officielle, vérifiée"} le {checkedOn(sources.map((s) => s.id))}</span>
           {#each sources as s (s.id)}
             <button type="button" class="srclink" title={s.url} onclick={() => openUrl(s.url).catch(() => {})}>{s.label}<small>{s.site} ↗</small></button>
           {/each}

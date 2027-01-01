@@ -798,7 +798,9 @@ export interface ProjectionContext {
   defaults: Record<AccountKind, Assumption>;
   scenarios: Scenario[];
   ceilings: Partial<Record<AccountKind, number>>;
+  /** Livret A rate in force, and since when. */
   rates_as_of: string;
+  livret_a_rate: number;
   /** General inflation (set in Projections, applies everywhere). */
   reference_inflation: number;
   current_tmi: number | null;
@@ -1368,6 +1370,8 @@ export interface AccountMeta {
   opened_on: string | null;
   /** Rate of a bank savings account, a Livret jeune or a PEL (0.03 = 3 %). */
   interest_rate?: number | null;
+  /** Held abroad, to declare on form 3916 (missing: guessed from the institution). */
+  held_abroad?: boolean | null;
   /** Legal community: the account is the holder's own property, outside the community. */
   own_property?: boolean;
   /** Current account: what the balance forecast relies on (missing: "auto"). */
@@ -1434,7 +1438,10 @@ export interface FinanceProfile {
   inflation: number;
   category_rules: CategoryRule[];
   custom_categories?: CustomCategory[];
+  /** Where the household lives (LEP income ceiling). */
+  territory?: Territory;
 }
+export type Territory = "metropole" | "antilles_reunion" | "guyane_mayotte";
 
 /** User-created category, placed under a Thunes category. */
 export interface CustomCategory {
@@ -1679,8 +1686,12 @@ export interface Indicators {
     accounts: {
       account_id: number; name: string; kind: AccountKind; limit_cents: number; used_cents: number;
       from_invested: boolean; fill: number; room_cents: number;
+      /** PEA of an adult child attached to their parents' tax household: €20,000. */
+      attached_child: boolean;
     }[];
-    maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean; tax_free_withdrawal_cents: number | null }[];
+    maturities: { account_id: number; name: string; kind: AccountKind; opened_on: string | null; matures_on: string | null; mature: boolean; opened_estimated: boolean }[];
+    /** Withdrawal covered by the yearly life-insurance allowance, per tax household. */
+    life_insurance: { joint: boolean; allowance_cents: number; withdrawal_cents: number; gains_cents: number; accounts: string[] }[];
     per: { person_id: number | null; professional_income_cents: number; ceiling_cents: number; from_payslips: boolean; from_invoices?: boolean; paid_this_year_cents?: number; room_cents?: number; floor_cents: number }[];
   };
   diversification: {
@@ -1690,7 +1701,7 @@ export interface Indicators {
     crypto_share: number | null;
     largest_category: KindAmount<Category> | null;
     largest_category_share: number | null;
-    institutions: { institution: string; deposits_cents: number; total_cents: number; over_guarantee: boolean }[];
+    institutions: { institution: string; deposits_cents: number; total_cents: number; max_person_cents: number; over_guarantee: boolean }[];
   };
   runway: { liquid_months: number | null; financial_months: number | null };
   health: { score: number | null; parts: { key: string; label: string; score: number; weight: number; detail: string }[] };
