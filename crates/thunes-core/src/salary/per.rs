@@ -122,15 +122,18 @@ pub fn guess_exit(
         .collect();
     match current {
         Some(t) if !pensions.is_empty() => {
+            // The exit lies ahead: latest known rules, not those of an older
+            // notice (pension allowance capped at €1,000 from 2026 income, F415).
+            let year = t.income_year.max(crate::rules::latest_income_year());
             // In retirement, children are usually no longer dependent: base parts.
             let h = tax::Household {
                 parts: t.household().base_parts() + t.extra.map_or(0.0, |(_, n)| n / 2.0),
                 couple: t.couple,
                 single_parent: false,
-                year: t.income_year,
+                year,
                 extra: t.extra,
             };
-            let taxable = tax::taxable_from_pensions(&pensions, t.income_year);
+            let taxable = tax::taxable_from_pensions(&pensions, year);
             ExitGuess {
                 tmi: tax::effective_marginal(taxable, h),
                 years,
@@ -375,7 +378,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
         "d'après ton avis d'impôt, reports compris".to_string()
     } else if inp.carried_cents > 0 {
         format!(
-            "estimé d'après tes revenus, avec {} restants de ton dernier avis (ton prochain avis donnera le montant exact)",
+            "estimé d'après tes revenus, avec {} restants de ton dernier avis, dont la part la plus ancienne a pu expirer (ton prochain avis donnera le montant exact)",
             euros(inp.carried_cents)
         )
     } else {
@@ -689,5 +692,12 @@ mod tests {
             (g.tmi, g.years, g.from_pension),
             (0.11, DEFAULT_HORIZON_YEARS, false)
         );
+        // A notice on 2025 income, but the exit follows the latest rules: €2,600
+        // net per month is €32,292 taxable, less the €1,000 allowance of 2026
+        // income (F415) = €31,292, above €30,230: 30 %. With the former cap it
+        // would be €29,063, in the 11 % bracket.
+        assert_eq!(t.income_year, 2025);
+        let g = guess_exit(Some(&t), &[2_600_00], None, d("2026-12-05"));
+        assert!((g.tmi - 0.30).abs() < 0.005, "{}", g.tmi);
     }
 }

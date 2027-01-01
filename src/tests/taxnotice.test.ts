@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
 let reading: unknown;
+let profile: unknown = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: unknown) => {
@@ -16,6 +17,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         return reading;
       case "set_tax_notice":
         return null;
+      case "finance_profile":
+        return profile;
       default:
         return null;
     }
@@ -100,6 +103,21 @@ describe("TaxCard: reading the notice", () => {
     expect(text).toContain("Code 2D-Doc non vérifié");
     expect(text).toContain("a peut-être été modifié");
     expect(text).not.toContain("certifié ");
+  });
+
+  it("says next to the tax what the figure leaves out", async () => {
+    app = mount(TaxCard, { target, props: { tax: { ...tax, parts_note: "Veuf ou veuve avec enfants : réduction non calculée." } } });
+    await settle();
+    // Outside the folded « Comment c'est calculé ».
+    const visible = () => [...target.querySelectorAll("p.field-warn")].map((p) => p.textContent ?? "").join(" ");
+    expect(visible()).toContain("Veuf ou veuve avec enfants");
+    expect(visible()).not.toContain("outre-mer");
+    unmount(app);
+    profile = { territory: "antilles_reunion" };
+    app = mount(TaxCard, { target, props: { tax } });
+    await settle();
+    expect(visible()).toContain("Tu habites outre-mer");
+    profile = null;
   });
 
   it("asks where extra parts come from, and saves the reason", async () => {

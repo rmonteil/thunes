@@ -971,7 +971,7 @@ export const TAX_HELP: Record<string, HelpEntry> = {
     source: ["per", "income_tax_brochure"],
     title: "Plafond épargne retraite disponible",
     text: "Ce que tu peux verser sur un PER cette année en le déduisant de tes revenus, reports des années passées compris. Il ne vaut que pour l'année indiquée : l'année suivante, Thunes l'estime en attendant ton nouvel avis. Pour un couple, additionne les deux montants (on peut mutualiser).",
-    example: "Plafond de l'année de 4 710 € + 3 900 € non utilisés des années passées : 8 610 €.",
+    example: "Avis 2026 : plafond de l'année de 4 710 € + 3 900 € non utilisés des années passées, soit 8 610 € pour les versements de 2026.",
     where: "Avis d'impôt, dernière page, cadre « Plafond épargne retraite », colonne « Plafond pour les cotisations versées en… ».",
   },
   extra_part: {
@@ -1085,7 +1085,7 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
   scolarite: {
     source: "school_fees",
     title: "Frais de scolarité",
-    text: "Supprimée à partir des revenus 2026. Pour les revenus 2025 et avant : réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
+    text: "Supprimée par la loi de finances 2027 : Thunes ne la compte plus à partir des revenus 2026 (année à confirmer à la sortie de la déclaration 2027). Pour les revenus 2025 et avant : réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
     example: "Un collégien et un lycéen : 1 en case 7EA, 1 en case 7EC, 214 € de moins.",
     where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ».",
   },

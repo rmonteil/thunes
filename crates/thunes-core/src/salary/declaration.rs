@@ -1135,13 +1135,32 @@ pub fn guide(inp: &Inputs) -> Guide {
             "2042 RICI",
             "Frais de scolarité de tes enfants",
             format!(
-                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. C'est la dernière année : la loi de finances 2027 supprime cette réduction.",
+                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. La loi de finances 2027 supprime cette réduction pour la suite.",
                 euros(school_total)
             ),
             school,
             e.map(|e| usable_reduction(e, school_total)),
             Some(Link::Family),
         );
+    } else if year == 2026
+        && inp.children.iter().any(|c| {
+            c.counted && age_at(c.birth_date, end).is_some_and(|a| (11..=25).contains(&a))
+        })
+    {
+        // F9 says the reduction is gone but not from which income year, and the
+        // 2027 forms are not out: said on screen, no saving counted.
+        b.push(
+            "scolarite_fin",
+            "scolarite",
+            Group::Save,
+            "2042 RICI",
+            "Frais de scolarité : réduction supprimée, à confirmer",
+            "La loi de finances 2027 supprime la réduction pour les enfants au collège, au lycée ou dans le supérieur. Thunes ne la compte plus dès les revenus 2026 ; l'année exacte reste à confirmer. Si ta déclaration propose encore les cases 7EA, 7EC ou 7EF, remplis-les.",
+            vec![],
+            None,
+            Some(Link::Family),
+        );
+        b.items.last_mut().expect("pushed").uncertain = true;
     }
 
     // Home help and childcare share the global cap on tax breaks (F31179).
@@ -1817,6 +1836,7 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
         "per_mutualisation" => "Coche la case 6QR pour partager vos plafonds.".into(),
         "pension_alimentaire" => format!("Reporte {} en case 6EL (enfant majeur) ou 6GU (enfant mineur, ex-conjoint).", first_amount(it)),
         "enfant_majeur" => format!("Compare : déduire {} en case 6EL peut rapporter plus que la demi-part.", first_amount(it)),
+        "scolarite" if it.cases.is_empty() => "Rien à reporter, sauf si les cases 7EA, 7EC ou 7EF figurent encore sur ta déclaration.".into(),
         "scolarite" => format!("Indique le nombre d'enfants dans chaque case ({}) : pas un montant.", codes(it)),
         "emploi_domicile" if inp.home_help_advance => "Garde le montant prérempli en case 7DB : il contient déjà le total.".into(),
         "emploi_domicile" => format!("Reporte le total de ton attestation fiscale (reçue en février) en case 7DB. Thunes a repéré {} pour l'instant.", euros(inp.home_help.total_cents)),
@@ -2139,9 +2159,13 @@ mod tests {
                 in_household: true,
             },
         ];
-        // Abolished from 2026 income (F9).
+        // Abolished from 2026 income (F9): no saving, but the unconfirmed year is said.
         assert!(item(&guide(&inp), "scolarite").is_none());
         assert_eq!(guide(&inp).total_gain_cents, 0);
+        let g26 = guide(&inp);
+        let gone = item(&g26, "scolarite_fin").unwrap();
+        assert!(gone.uncertain && gone.gain_cents.is_none() && gone.cases.is_empty());
+        assert!(gone.title.contains("à confirmer"));
         inp.year = 2025;
         inp.today = NaiveDate::from_ymd_opt(2026, 4, 1);
         inp.children[0].birth_date = NaiveDate::from_ymd_opt(2012, 5, 1);

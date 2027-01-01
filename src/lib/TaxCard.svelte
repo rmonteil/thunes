@@ -25,6 +25,13 @@
   let fileInput = $state<HTMLInputElement | null>(null);
   const NOTICE_FILES = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"];
 
+  // Overseas, the tax is lower than what Thunes computes: said next to the figure.
+  let overseas = $state(false);
+  $effect(() => {
+    void tax;
+    api.financeProfile().then((p) => (overseas = (p?.territory ?? "metropole") !== "metropole")).catch(() => {});
+  });
+
   const num = parseDecimal;
   const cents = (s: string) => (s.trim() ? parseAmount(s) : null);
 
@@ -193,6 +200,8 @@
         <button class="bridge" onclick={() => go("famille", "foyer")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
     </div>
     {#if tax.high_income_note}<p class="field-warn small">{#if (tax.high_income_cents ?? 0) > 0}Contribution sur les hauts revenus : {money0(tax.high_income_cents ?? 0)} en plus. {/if}{tax.high_income_note} <SourceLink id="high_income" /></p>{/if}
+    {#if tax.parts_note}<p class="field-warn small">{tax.parts_note}</p>{/if}
+    {#if overseas}<p class="field-warn small">Tu habites outre-mer : la réduction d'impôt qui s'y applique n'est pas déduite, ton impôt réel est plus bas. <SourceLink id="income_tax_calculation" /></p>{/if}
     {#if declarationGain > 0}
       <p class="small">Avec ta déclaration : jusqu'à <b>{money0(declarationGain)}</b> de moins. <button class="bridge" onclick={() => document.getElementById("declaration")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir les cases</button></p>
     {/if}
@@ -205,8 +214,7 @@
       {#if tax.from_notice}Calcul au barème des revenus {tax.income_year}, l'année de ton avis.{/if}
       {#if tax.credits_cents > 0}Tes crédits d'impôt ({money0(tax.credits_cents)}) te sont remboursés ou déduits en plus.{/if}
       {#if !tax.from_notice}Estimation au barème des revenus {tax.income_year} d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
-      {#if tax.parts_note}{tax.parts_note}{/if}
-      Les règles propres à l'outre-mer ne sont pas appliquées. <SourceLink id="income_tax_scale" />
+      Non calculés : l'année d'un mariage, d'un pacs, d'une séparation ou d'un décès, et les règles propres à l'outre-mer. <SourceLink id="income_tax_scale" />
     </p></details>
     {#if tax.rules_note}<p class="field-warn small">{tax.rules_note} <SourceLink id="income_tax_scale" /></p>{/if}
   {:else}
