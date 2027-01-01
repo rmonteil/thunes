@@ -336,6 +336,8 @@ pub struct Debt {
     /// look at that month, so the borrowing capacity does too.
     pub deferred: Vec<DeferredLoan>,
     pub peak_payments_cents: Cents,
+    /// Debt ratio in that month, when a deferred loan raises it above today's.
+    pub peak_ratio: Option<f64>,
     /// Outstanding principal / value of the properties.
     pub loan_to_value: Option<f64>,
     pub loans: Vec<LoanLine>,
@@ -1533,6 +1535,9 @@ fn debt(
         ratio: ratio(monthly as f64, income),
         limit: DEBT_RATIO_LIMIT,
         remaining_cents: wealth.debt_cents,
+        peak_ratio: (peak > monthly)
+            .then(|| ratio(peak as f64, income))
+            .flatten(),
         deferred,
         peak_payments_cents: peak,
         loan_to_value: (remaining > 0)
@@ -2722,18 +2727,36 @@ fn insights(
             src!("hcsf");
         }
         if let Some(d) = debt.deferred.iter().min_by_key(|d| d.from) {
+            // Lenders count the payments after the deferral: above 35 % then,
+            // a new loan is as unlikely as if it were above today.
+            let over = debt.peak_ratio.filter(|p| *p > DEBT_RATIO_LIMIT);
             push!(
-                Level::Info,
+                if over.is_some() {
+                    Level::Warning
+                } else {
+                    Level::Info
+                },
                 "Un prêt en différé s'ajoutera à tes mensualités".into(),
                 format!(
-                    "« {} » : {} par mois à partir de {}. Les banques en tiennent déjà compte ; la capacité d'emprunt affichée aussi.",
+                    "« {} » : {} par mois à partir de {}.{} Les banques en tiennent déjà compte ; la capacité d'emprunt affichée aussi.",
                     d.name,
                     euros(d.monthly_cents),
                     crate::recap::month_label(&format!(
                         "{:04}-{:02}",
                         d.from.year(),
                         d.from.month()
-                    ))
+                    )),
+                    debt.peak_ratio
+                        .map(|p| format!(
+                            " Ton endettement passera alors à {}{}.",
+                            pct(p),
+                            if over.is_some() {
+                                ", au-dessus des 35 %"
+                            } else {
+                                ""
+                            }
+                        ))
+                        .unwrap_or_default()
                 )
             );
             src!("hcsf");
