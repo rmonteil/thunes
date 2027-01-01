@@ -137,6 +137,19 @@ fn same_figures_on(today: NaiveDate) {
 
         // ---- debts: indicators, PDF
         assert_eq!(ind.debt.remaining_cents, ind.wealth.debt_cents, "{name}");
+        // The loan table under the debt ratio adds up to the debt shown above it.
+        near(
+            ind.debt.loans.iter().map(|l| l.remaining_cents).sum(),
+            ind.debt.remaining_cents,
+            cents,
+            &at("loan table"),
+        );
+        near(
+            ind.debt.loans.iter().map(|l| l.monthly_cents).sum(),
+            ind.debt.monthly_payments_cents,
+            cents,
+            &at("loan payments table"),
+        );
         near(
             bilan.debts.iter().map(|x| x.counted_cents).sum(),
             ind.wealth.debt_cents,
