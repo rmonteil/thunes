@@ -1871,11 +1871,20 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
         "crypto_3cn" => "Coche la case 3CN : ta plus-value crypto sera imposée à ta tranche.".into(),
         "crypto_3916bis" => {
             let n = inp.crypto_platforms.len();
-            format!("Déclare tes {n} compte{} ({}) sur le formulaire 3916-bis, même vides, puis coche la case 8UU.", if n > 1 { "s" } else { "" }, inp.crypto_platforms.join(", "))
+            let names = inp.crypto_platforms.join(", ");
+            if n > 1 {
+                format!("Déclare tes {n} comptes ({names}) sur le formulaire 3916-bis, même vides, puis coche la case 8UU.")
+            } else {
+                format!("Déclare ton compte ({names}) sur le formulaire 3916-bis, même vide, puis coche la case 8UU.")
+            }
         }
         "comptes_etranger" => {
             let n = inp.foreign_accounts.len();
-            format!("Déclare tes {n} compte{} sur le formulaire 3916, même vides, puis coche la case 8UU.", if n > 1 { "s" } else { "" })
+            if n > 1 {
+                format!("Déclare tes {n} comptes sur le formulaire 3916, même vides, puis coche la case 8UU.")
+            } else {
+                "Déclare ton compte sur le formulaire 3916, même vide, puis coche la case 8UU.".into()
+            }
         }
         "pension_recue" => format!("Reporte {} en case 1AO : rien n'est prérempli.", first_amount(it)),
         "interets_etranger" => format!("Reporte {} d'intérêts en case 2TR.", first_amount(it)),

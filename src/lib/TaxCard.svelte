@@ -199,9 +199,9 @@
       <div><span class="muted small">Foyer fiscal</span><b>{parts(tax.parts)}</b>
         <button class="bridge" onclick={() => go("famille", "foyer")}>{tax.from_notice ? "Mon foyer" : "calculées d'après ton foyer"}</button></div>
     </div>
-    {#if tax.high_income_note}<p class="field-warn small">{#if (tax.high_income_cents ?? 0) > 0}Contribution sur les hauts revenus : {money0(tax.high_income_cents ?? 0)} en plus. {/if}{tax.high_income_note} <SourceLink id="high_income" /></p>{/if}
+    {#if tax.high_income_note}<p class="field-warn small">{(tax.high_income_cents ?? 0) > 0 ? `S'y ajoutent ${money0(tax.high_income_cents ?? 0)} de` : "S'y ajoute la"} {tax.high_income_note} <SourceLink id="high_income" /></p>{/if}
     {#if tax.parts_note}<p class="field-warn small">{tax.parts_note}</p>{/if}
-    {#if overseas}<p class="field-warn small">Tu habites outre-mer : la réduction d'impôt qui s'y applique n'est pas déduite, ton impôt réel est plus bas. <SourceLink id="income_tax_calculation" /></p>{/if}
+    {#if overseas}<p class="field-warn small">Tu habites outre-mer : la réduction d'impôt qui s'y applique n'est pas déduite. Ton impôt réel est plus bas, l'économie d'un versement PER aussi. <SourceLink id="income_tax_calculation" /></p>{/if}
     {#if declarationGain > 0}
       <p class="small">Avec ta déclaration : jusqu'à <b>{money0(declarationGain)}</b> de moins. <button class="bridge" onclick={() => document.getElementById("declaration")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir les cases</button></p>
     {/if}
@@ -213,7 +213,7 @@
       {#if tax.reductions_cents > 0}Après tes réductions d'impôt ({money0(tax.reductions_cents)}), il reste {money0(tax.net_tax_cents)} à payer{tax.net_tax_cents === 0 && tax.tax_cents > tax.reductions_cents ? " (moins de 61 €, non réclamés)" : ""}.{/if}
       {#if tax.from_notice}Calcul au barème des revenus {tax.income_year}, l'année de ton avis.{/if}
       {#if tax.credits_cents > 0}Tes crédits d'impôt ({money0(tax.credits_cents)}) te sont remboursés ou déduits en plus.{/if}
-      {#if !tax.from_notice}Estimation au barème des revenus {tax.income_year} d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
+      {#if !tax.from_notice}Estimation{tax.rules_note ? "" : ` au barème des revenus ${tax.income_year}`} d'après tes salaires (abattement de 10 % par personne) et les revenus de ton budget, {tax.reductions_cents || tax.credits_cents ? "avec les réductions et crédits d'impôt saisis" : "sans réductions ni crédits d'impôt"}. Ton avis d'impôt fait foi : dépose son PDF ici pour des conseils exacts.{/if}
       Non calculés : l'année d'un mariage, d'un pacs, d'une séparation ou d'un décès, et les règles propres à l'outre-mer. <SourceLink id="income_tax_scale" />
     </p></details>
     {#if tax.rules_note}<p class="field-warn small">{tax.rules_note} <SourceLink id="income_tax_scale" /></p>{/if}
@@ -298,7 +298,7 @@
   .figures b { font-size: 20px; }
   .notice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
   .notice .check, .notice .field-warn, .notice .muted, .notice .actions { grid-column: 1 / -1; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .small { font-size: 13px; }
   .reading { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }

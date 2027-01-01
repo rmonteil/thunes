@@ -43,7 +43,7 @@ const REGULATORY = [
   "70 000 €", "150 000 €", "300 000 € par", "300 000 € reçus", "à 6 %", "puis 6 %", "taux de 6 %",
 ];
 
-type Entry = { text?: unknown; example?: unknown; where?: unknown; source?: SourceId | SourceId[] };
+type Entry = { text?: unknown; more?: unknown; example?: unknown; where?: unknown; source?: SourceId | SourceId[] };
 const entries: [string, Entry][] = [];
 for (const [name, value] of Object.entries(HELP)) {
   if (!value || typeof value !== "object") continue;
@@ -78,7 +78,7 @@ describe("official sources", () => {
   it("every help entry quoting a regulatory figure carries its source", () => {
     const missing = entries
       .filter(([, e]) => !e.source)
-      .filter(([, e]) => REGULATORY.some((r) => [e.text, e.example, e.where].some((t) => cites(t, r))))
+      .filter(([, e]) => REGULATORY.some((r) => [e.text, e.more, e.example, e.where].some((t) => cites(t, r))))
       .map(([k]) => k);
     expect(missing).toEqual([]);
   });

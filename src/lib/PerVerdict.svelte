@@ -44,8 +44,8 @@
   {#if p.verdict !== "trop_age" && p.verdict !== "plafond_atteint" && !(titled && p.saving_cents > 0 && !(p.useful_cents > 0 && p.useful_cents < p.room_cents))}
     <p class="small">
       {#if p.saving_cents > 0}
-        {#if !titled}Verser <b class="num">{money0(p.amount_cents)}</b> : <b class="num">{money0(p.saving_cents)}</b> d'impôt en moins ({pc(p.saving_rate)} du versement) <Help entry={PER_HELP.saving} />.{/if}
-        {#if p.useful_cents > 0 && p.useful_cents < p.room_cents}<span class="muted">Utile jusqu'à {money0(p.useful_cents)} sur {money0(p.room_cents)} de plafond <Help entry={PER_HELP.useful} />.</span>{/if}
+        {#if !titled}Verser <b class="num">{money0(p.amount_cents)}</b> : <b class="num">{money0(p.saving_cents)}</b> d'impôt en moins ({pc(p.saving_rate)} du versement). <Help entry={PER_HELP.saving} />{/if}
+        {#if p.useful_cents > 0 && p.useful_cents < p.room_cents}<span class="muted">Utile jusqu'à {money0(p.useful_cents)} sur {money0(p.room_cents)} de plafond. <Help entry={PER_HELP.useful} /></span>{/if}
       {:else}
         Ton impôt après réductions est de <b class="num">{money0(p.net_tax_cents)}</b> : un versement ne le ferait pas baisser <Help entry={PER_HELP.saving} />.
       {/if}

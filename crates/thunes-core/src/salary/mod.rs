@@ -1232,7 +1232,7 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
     let parts_note = if surplus > 0.01 && extra_part.is_none() && r.qf_capped {
         Some("Ton avis compte plus de parts que ta famille dans Thunes : le plafond de l'avantage est approximatif, l'impôt affiché aussi. Indique d'où vient la part en plus dans ton avis.".to_owned())
     } else if widowed && r.qf_capped {
-        Some("Veuf ou veuve avec enfants : la réduction d'impôt propre à ta situation n'est pas calculée. L'impôt affiché peut être trop haut, ton avis d'impôt fait foi.".to_owned())
+        Some("Veuf ou veuve avec enfants : la réduction d'impôt propre à ta situation n'est pas calculée. L'impôt affiché peut être trop haut : le montant de ton avis d'impôt fait foi.".to_owned())
     } else {
         None
     };
@@ -1253,7 +1253,7 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         } else {
             ""
         };
-        format!("S'y ajoute la contribution sur les hauts revenus, {basis}.{differential}")
+        format!("contribution sur les hauts revenus, {basis}.{differential}")
     });
     Some(TaxEstimate {
         taxable_cents: taxable,

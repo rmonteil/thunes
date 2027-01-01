@@ -467,7 +467,7 @@
         {/each}
       </ul>
       {#if view.sold_also_elsewhere?.length}
-        <p class="small down">À vérifier : {view.sold_also_elsewhere.join(", ")} figure aussi sur un autre de tes comptes-titres. Thunes calcule un prix moyen par compte ; calculé sur tous tes comptes, le gain peut être différent.</p>
+        <p class="field-warn">À vérifier : {view.sold_also_elsewhere.join(", ")} figure aussi sur un autre de tes comptes-titres. Thunes calcule un prix moyen par compte ; calculé sur tous tes comptes, le gain peut être différent.</p>
       {/if}
       <ul class="txs">
         {#each view.realized as r (r.tx_id)}

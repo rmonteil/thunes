@@ -62,9 +62,10 @@
       {#if ind}
         <div class="card per" id="per-card">
           <h3>Plafond PER : ce que tu peux encore déduire</h3>
-          {#each ind.ceilings.per as p}
+          <!-- A deceased person keeps no ceiling to use. -->
+          {#each ind.ceilings.per.filter((c) => !persons.find((x) => x.id === c.person_id)?.death_date) as p}
             <div class="line">
-              <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>
+              <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
                 <Help label="D'où vient ce plafond" entry={{ title: "D'où vient ce plafond", source: "per", text: tax?.from_notice && tax.per_room_cents != null && tax.per_room_year === new Date().getFullYear()
                   ? `Estimation d'après tes revenus de l'an dernier. Ton avis d'impôt donne le montant exact pour le foyer, plafonds non utilisés des années passées compris : ${money0(tax.per_room_cents)}. C'est lui que Thunes retient pour le calcul ci-dessous.`
                   : p.from_invoices
@@ -72,7 +73,7 @@
                     : p.from_payslips
                       ? `Du net imposable de tes bulletins de paie (${money0(p.professional_income_cents)} par an), abattement de 10 % déduit. À retrancher toi-même : les cotisations à un PER obligatoire (ancien « article 83 ») et les jours de compte épargne-temps versés sur un plan retraite. Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.`
                       : p.professional_income_cents === 0 ? `Sans revenu d'activité, le plafond est de ${money0(p.floor_cents)} par an. Un couple marié ou pacsé peut mettre ses deux plafonds en commun.`
-                      : `Estimation : 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins ${money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.` }} />{#if p.paid_this_year_cents}, dont <b class="num">{money0(p.paid_this_year_cents)}</b> déjà versés cette année{/if}.
+                      : `Estimation : 10 % de tes revenus d'activité remontés du net versé au net imposable (au moins ${money0(p.floor_cents)}). Le montant exact figure sur ton avis d'impôt, avec les plafonds non utilisés des années passées.` }} />
                 Reste <b class="num big">{money0(p.room_cents ?? p.ceiling_cents)}</b> déductibles avant le 31 décembre.</p>
               <!-- Where the ceiling comes from: in the « ? » (audit v19, R5); the action stays visible. -->
               {#if !tax?.from_notice && p.from_invoices}

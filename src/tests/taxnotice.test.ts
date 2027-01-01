@@ -121,9 +121,9 @@ describe("TaxCard: reading the notice", () => {
   });
 
   it("asks where extra parts come from, and saves the reason", async () => {
-    app = mount(TaxCard, { target, props: { tax: { ...tax, parts: 2, computed_parts: 2.5, high_income_cents: 450000, high_income_note: "Au-delà de 250 000 €." } } });
+    app = mount(TaxCard, { target, props: { tax: { ...tax, parts: 2, computed_parts: 2.5, high_income_cents: 450000, high_income_note: "contribution sur les hauts revenus." } } });
     await settle();
-    expect(target.textContent).toContain("Contribution sur les hauts revenus");
+    expect(target.textContent?.replace(/\s+/g, " ")).toContain("de contribution sur les hauts revenus");
     nav.taxNoticeFile = new File([new Uint8Array([1])], "avis.pdf");
     await settle();
     expect(target.textContent).toContain("3 parts sur l'avis, Thunes en compte 2,5");

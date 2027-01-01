@@ -864,7 +864,7 @@
           <p class="muted small">
             Binance : depuis le 1er juillet 2026, Binance France SAS n'est plus autorisée en France (fin du statut PSAN au 30 juin,
             sans agrément MiCA) et tes cryptos peuvent être conservées par une entité étrangère. Vérifie l'entité dans tes conditions d'utilisation ; dans le doute, déclare le
-            compte : c'est gratuit, l'oubli coûte 750 €, ou 1 500 € si tes comptes crypto à l'étranger ont dépassé 50 000 € dans l'année.
+            compte : c'est gratuit, et l'oubli coûte l'amende ci-dessus.
           </p>
         {/if}
         {#if editInfo}

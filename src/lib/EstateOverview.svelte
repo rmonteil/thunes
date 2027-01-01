@@ -58,6 +58,9 @@
   const canRenounce = $derived([
     ...new Set([...renounced, ...(event?.succession?.estate.devolution?.heirs ?? []).filter((h) => h.represents === null).map((h) => h.person_id)]),
   ]);
+  /** Heirs whose duties rest on an unsettled reading: the engine counts the higher amount. */
+  const unsureHeirs = $derived((event?.succession?.heirs ?? []).filter((h) => h.duties_low_cents < h.duties_cents));
+  const unsureGap = $derived(unsureHeirs.reduce((s, h) => s + h.duties_cents - h.duties_low_cents, 0));
   const toggleRenounce = (id: number) =>
     (renounced = renounced.includes(id) ? renounced.filter((x) => x !== id) : [...renounced, id]);
   const name = (id: number | null | undefined) => (id === null || id === undefined ? "?" : (personById(id)?.name ?? "?"));
@@ -188,7 +191,10 @@
             <span class="muted small">Transmis, net de droits</span><b class="num good">{money0(event.net_cents)}</b>
             {#if event.insurance_cents}<span class="muted small">dont {money0(event.insurance_cents)} d'assurance vie et PER{event.cover_cents ? ` (prévoyance comprise : ${money0(event.cover_cents)})` : ""}</span>{/if}
           </div>
-          <div><span class="muted small">Droits à payer</span><b class="num" class:down={event.duties_cents > 0}>{money0(event.duties_cents)}{succ && !succ.estate.complete ? " au moins" : ""}</b></div>
+          <div>
+            <span class="muted small">Droits à payer</span><b class="num" class:down={event.duties_cents > 0}>{money0(event.duties_cents)}{succ && !succ.estate.complete ? " au moins" : ""}</b>
+            {#if unsureGap}<span class="field-warn">à confirmer : {money0(event.duties_cents - unsureGap)} selon une autre lecture</span>{/if}
+          </div>
           {#if event.gifts_cents}<div><span class="muted small">Déjà donné de son vivant</span><b class="num">{money0(event.gifts_cents)}</b></div>{/if}
         </div>
 
@@ -246,7 +252,10 @@
                     {#if r.cover_cents > 0 && r.cover_cents < r.insurance_cents}<span class="muted small block">dont {money0(r.cover_cents)} de prévoyance</span>{:else if r.cover_cents > 0}<span class="muted small block">prévoyance</span>{/if}
                   </td>
                   {#if event.recipients.some((x) => x.recovered_cents)}<td class="num">{r.recovered_cents ? money0(r.recovered_cents) : "—"}</td>{/if}
-                  <td class="num" class:down={r.duties_cents > 0}>{r.exempt && !r.duties_cents ? "exonéré" : money0(r.duties_cents)}</td>
+                  <td class="num" class:down={r.duties_cents > 0}>
+                    {r.exempt && !r.duties_cents ? "exonéré" : money0(r.duties_cents)}
+                    {#if unsureHeirs.some((h) => h.person_id === r.person_id)}<span class="muted small block">à confirmer</span>{/if}
+                  </td>
                   <td class="num strong">{money0(r.net_cents)}</td>
                 </tr>
               {/each}
@@ -254,8 +263,8 @@
           </table>
         </div>
 
-        {#each (succ?.heirs ?? []).filter((h) => h.duties_low_cents < h.duties_cents) as h (h.person_id)}
-          <p class="warning small" role="note">À confirmer : {h.name} paierait entre {money0(h.duties_low_cents)} et {money0(h.duties_cents)} sur l'héritage. Thunes compte le plus élevé. <Help entry={SUCCESSION_HELP.unsure} /></p>
+        {#each unsureHeirs as h (h.person_id)}
+          <p class="field-warn" role="note">À confirmer : {h.name} paierait entre {money0(h.duties_low_cents)} et {money0(h.duties_cents)} sur l'héritage. Thunes compte le plus élevé. <Help entry={SUCCESSION_HELP.unsure} /></p>
         {/each}
         {#if event.after_id === null && spouse && setup?.union !== "concubin"}
           <p class="muted small">Le logement : {married ? "le conjoint peut y rester au moins un an, et toute sa vie s'il le demande dans l'année" : "le partenaire de PACS peut y rester un an"}. <Help entry={ESTATE_HELP.housing_right} /></p>
@@ -411,7 +420,7 @@
       {/if}
       {#if canRenounce.length}
         <span class="chip" role="group" aria-label="Simuler une renonciation">
-          Et si… renonçait à l'héritage <Help entry={ESTATE_HELP.renounce} />
+          Simuler une renonciation à l'héritage <Help entry={ESTATE_HELP.renounce} />
           {#each canRenounce as id (id)}
             <button class="link" aria-pressed={renounced.includes(id)} onclick={() => toggleRenounce(id)}>{renounced.includes(id) ? "✓ " : ""}{name(id)}</button>
           {/each}
@@ -439,7 +448,7 @@
         Si {name(optionSet.first_id)} décède en premier : {married ? `le choix de ${name(optionSet.survivor_id)}` : "avec ou sans testament"}
         <Help entry={married ? ESTATE_HELP.option : ESTATE_HELP.provision_will} />
       </h3>
-      <p class="muted small">Les droits de succession sur les deux décès, {values}. {married ? "Choisis l'option à appliquer dans les calculs." : "Coche votre situation."}</p>
+      <p class="muted small">Les droits de succession sur les deux décès, {values}. {married ? "Choisis l'option à appliquer dans les calculs." : "Coche votre situation."}{unsureGap ? " Là où les droits sont à confirmer, le montant le plus élevé." : ""}</p>
       <fieldset>
         <legend class="sr-only">{married ? "Option du conjoint" : "Testament"}</legend>
         <div class="table-wrap">

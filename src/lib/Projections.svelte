@@ -732,14 +732,18 @@
           <p class="muted small note">
             Simulation de {r.paths.toLocaleString("fr-FR")} trajectoires de marché. La médiane de chaque enveloppe est calculée à part :
             leur somme n'est pas exactement la médiane du total. L'impôt est estimé sur la médiane, comme si tout était retiré cette année-là.
-            Règles fiscales d'aujourd'hui, si tout est retiré : PEA 18,6 % après 5 ans (31,4 % avant) ; compte-titres, crypto et livrets
-            bancaires 31,4 % ; PEL et CEL 30 % ; assurance vie après 8 ans 17,2 %, plus 7,5 % (12,8 % pour la part des versements
-            au-delà de 150 000 €, tous tes contrats comptés ensemble) sur les gains qui dépassent 4 600 €, ou 9 200 € en imposition commune (30 % avant 8 ans) ;
-            PER retiré en une fois : versements déduits imposés au barème, tranche après tranche, + 31,4 % sur les gains. Livrets réglementés
-            et résidence principale exonérés ; autre bien immobilier : impôt sur la plus-value comme sur sa fiche, selon les années de détention.
-            L'immobilier est projeté valeur brute moins le crédit restant.
-            * frais déduits. Ce sont des ordres de grandeur, pas un conseil en investissement.
+            L'immobilier est projeté valeur brute moins le crédit restant. * frais déduits.
           </p>
+          <p class="muted small note">Impôt retenu si tout est retiré, règles d'aujourd'hui :</p>
+          <ul class="muted small rules">
+            <li>PEA : 18,6 % après 5 ans, 31,4 % avant.</li>
+            <li>Compte-titres, crypto, livrets bancaires : 31,4 %.</li>
+            <li>PEL et CEL : 30 %, même ouverts avant 2018.</li>
+            <li>Assurance vie : 30 % avant 8 ans. Après, 17,2 %, plus 7,5 % sur les gains au-delà de 4 600 € (9 200 € en imposition commune) ; 12,8 % pour la part des versements au-delà de 150 000 €, tous tes contrats comptés ensemble.</li>
+            <li>PER retiré en une fois : versements déduits imposés au barème, tranche après tranche, plus 31,4 % sur les gains.</li>
+            <li>Livrets réglementés et résidence principale : exonérés. Autre bien immobilier : plus-value comme sur sa fiche, selon les années de détention.</li>
+          </ul>
+          <p class="muted small note">Ce sont des ordres de grandeur, pas un conseil en investissement.</p>
         </details>
       {/if}
     </div>
@@ -814,6 +818,7 @@
   .gauge span { display: block; height: 100%; background: var(--accent); }
   .right, .cmp th.right { text-align: right; }
   .note { margin: 12px 0 0; line-height: 1.5; }
+  .rules { margin: 4px 0 0; padding-left: 18px; line-height: 1.5; }
   p { margin: 0; }
   /* Narrow window (audit audit-ux-ecrans): one column. */
   @media (max-width: 1000px) {

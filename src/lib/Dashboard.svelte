@@ -684,7 +684,7 @@
   </table>
   </div>
   {#if ind && ind.fees.accounts.some((f) => f.estimated && f.fee > 0)}
-    <details class="more foot"><summary>Lire le tableau</summary><p class="muted small">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}</p></details>
+    <details class="more foot"><summary>Lire le tableau</summary><p class="muted small">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}{#if ind?.ceilings.accounts.some((c) => c.attached_child)} * PEA d'un enfant de 18 à 24 ans : 20 000 € de plafond, en le supposant rattaché au foyer fiscal de ses parents (150 000 € sinon).{/if}</p></details>
   {/if}
 </section>
 {/if}

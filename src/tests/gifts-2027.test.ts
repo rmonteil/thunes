@@ -92,7 +92,7 @@ describe("transmission rules of 2027", () => {
     button("Simuler un don").click();
     await settle();
     expect(text(target)).toContain("entre 0 € et 1 200 €");
-    expect(text(target)).toContain("À confirmer. Don d'argent de 2027");
+    expect(text(target)).toContain("À confirmer : au-delà de l'enveloppe « don d'argent »");
     expect(text(target)).toContain("la loi taxe à 6 % sans citer l'abattement");
   });
 

@@ -144,7 +144,7 @@
     if (gains.every((g) => g.exempt)) return "exonérée";
     const net = gains.reduce((s, g) => s + g.net_gain_cents, 0);
     const tax = gains.reduce((s, g) => s + g.ir_cents + g.ps_cents + (g.surtax_cents ?? 0), 0);
-    return `${signedMoney(net)} après ${money0(tax)} d'impôt`;
+    return `${signedMoney(net)} après ${money0(tax)} d'impôt${ownUsufruct ? ", hors usufruit" : ""}`;
   });
   const marketSummary = $derived.by(() => {
     const pts = report?.index?.points ?? [];
@@ -184,7 +184,7 @@
     <b class="num" class:good={g.net_gain_cents > 0} class:bad={g.net_gain_cents < 0}>{signedMoney(g.net_gain_cents)}</b>
   </div>
   <p class="muted small">
-    Détention : {g.years_held} an{g.years_held > 1 ? "s" : ""} pleins. Exonération d'impôt sur le revenu après
+    Détention : {g.years_held ? `${g.years_held} an${g.years_held > 1 ? "s" : ""} révolu${g.years_held > 1 ? "s" : ""}` : "moins d'un an"}. Exonération d'impôt sur le revenu après
     22 ans, de prélèvements sociaux après 30 ans.
   </p>
   {#if !g.exempt && g.total_tax_cents > 0}
@@ -271,8 +271,8 @@
           <p class="muted small">
             Bien démembré : le prix de vente se répartit selon le barème fiscal à l'âge actuel de l'usufruitier, et
             chacun calcule sa plus-value sur sa part (prix d'acquisition ventilé au même barème, au jour de l'acte).
-            {#if ownUsufruct}La plus-value de l'usufruitier n'est pas calculée ici.{/if}
           </p>
+          {#if ownUsufruct}<p class="field-warn">Non calculé : la plus-value de l'usufruitier, imposé lui aussi sur sa part du prix. Le total ci-dessous ne la compte pas.</p>{/if}
           {#each ownGains as og (og.person_id)}
             <div class="owner-gain">
               <div class="kv"><span class="who-gain">{personName(og.person_id)} · {og.right === "nue_propriete" ? "nue-propriété" : "pleine propriété"}</span>

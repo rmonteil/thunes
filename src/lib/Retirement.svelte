@@ -207,7 +207,7 @@
     approximative: "ordre de grandeur",
   };
   const SOURCE: Record<string, string> = {
-    saisi: "saisi",
+    saisi: "ta saisie",
     bulletins: "tes bulletins de paie (12 derniers mois)",
     budget: "ton budget (salaire net × 1,28)",
     traitement: "ton traitement indiciaire",
@@ -350,7 +350,7 @@
       <section class="card hero">
         <div class="hero-head">
           <div>
-            <span class="muted">{est.already_retired ? (current.person.relation === "moi" ? "Ta pension" : `Pension de ${current.person.name}`) : `Pension estimée à ${ageLabel(est.chosen.age_months)}`} <Help entry={est.already_retired ? H.current_pension : H.net} /></span>
+            <span class="muted">{est.already_retired ? (current.person.relation === "moi" ? "Ta pension" : `Pension de ${current.person.name}`) : `${liberal ? "Pensions saisies, à" : "Pension estimée à"} ${ageLabel(est.chosen.age_months)}`} <Help entry={est.already_retired ? H.current_pension : H.net} /></span>
             {#if est.already_retired && est.pension_source === "inconnue"}
               <label class="pension-entry">
                 <input class="input" inputmode="decimal" placeholder="ex. 1 970" bind:this={pensionInput} disabled={pensionSaving}
@@ -365,7 +365,7 @@
               <b class="big num">{money0(est.chosen.net_cents)} <span class="unit">nets / mois</span></b>
             {/if}
             {#if !est.already_retired}
-              <span class="muted small">à partir de {date(est.chosen.date)} · en euros d'aujourd'hui, avant impôt sur le revenu · {liberal ? "montants saisis, non calculés par Thunes" : CONFIDENCE[est.confidence]}</span>
+              <span class="muted small">à partir du {date(est.chosen.date)} · en euros d'aujourd'hui, avant impôt sur le revenu · {liberal ? "montants saisis, non calculés par Thunes" : CONFIDENCE[est.confidence]}</span>
               <span class="muted small">Non comptés : départ anticipé, réversion, cumul emploi-retraite <Help entry={H.not_computed} /></span>
             {:else if est.pension_source === "budget"}
               <span class="muted small">d'après ton budget · <button class="bridge" onclick={() => openBudgetEditor()}>modifier</button></span>

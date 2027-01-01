@@ -2761,7 +2761,7 @@ fn insights(
                 },
                 "Un prêt en différé s'ajoutera à tes mensualités".into(),
                 format!(
-                    "« {} » : {} par mois à partir de {}.{} Les banques en tiennent déjà compte ; la capacité d'emprunt affichée aussi.",
+                    "« {} » : {} par mois dès {}.{} Les banques en tiennent déjà compte ; la capacité d'emprunt affichée aussi.",
                     d.name,
                     euros(d.monthly_cents),
                     crate::recap::month_label(&format!(
@@ -2800,11 +2800,16 @@ fn insights(
             push!(
                 Level::Info,
                 format!("Indépendance financière vers {}", d.year()),
+                // "0 mois" says nothing: the sentence is dropped.
                 format!(
-                    "{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.",
+                    "{} de l'objectif ({}).{}",
                     pct(p),
                     euros(fire.target_cents),
-                    saved
+                    if saved > 0 {
+                        format!(" Épargner 100 € de plus par mois te ferait gagner {saved} mois.")
+                    } else {
+                        String::new()
+                    }
                 )
             );
             act!(InsightAction::view(
@@ -2819,12 +2824,11 @@ fn insights(
             Level::Warning,
             format!("Frais élevés sur {}", f.name),
             format!(
-                "{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.",
-                f.fee * 100.0,
+                "{} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.",
+                format!("{:.2}", f.fee * 100.0).replace('.', ","),
                 euros(f.annual_cents),
                 euros(f.cost_20y_cents)
             )
-            .replace('.', ",")
         );
         act!(InsightAction::account(
             "Vérifier les frais",
