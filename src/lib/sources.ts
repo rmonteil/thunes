@@ -143,6 +143,7 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/brochures/ir/ir_2026/accueil.htm",
   },
   income_tax_scale: { label: "Barème de l'impôt sur les revenus 2026", site: SP, url: sp("F1419"), checked: JAN },
+  income_tax_calculation: { label: "Calcul de l'impôt : décote, abattements, règles propres à l'outre-mer", site: SP, url: sp("F34328"), checked: JAN },
   pension_allowance: { label: "Retraites : abattement de 10 %, limité à 1 000 € par foyer", site: SP, url: sp("F415"), checked: JAN },
   high_income: { label: "Contributions sur les hauts revenus (CEHR, CDHR)", site: SP, url: sp("F31130"), checked: JAN },
   tax_breaks_cap: { label: "Plafond global des avantages fiscaux", site: SP, url: sp("F31179"), checked: JAN },

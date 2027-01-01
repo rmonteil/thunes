@@ -1026,6 +1026,19 @@ fn contribution_on_high_incomes() {
     let e = estimate_tax(&house(60_000_00, 2026), None).unwrap();
     assert_eq!(e.high_income_cents, 0);
     assert!(e.high_income_note.is_none());
+    // No reference income entered: the taxable income gives a minimum, and the
+    // screen says so. (300,000 − 250,000) × 3 % = €1,500 (F31130).
+    let e = estimate_tax(&house(300_000_00, 2026), None).unwrap();
+    assert_eq!(e.high_income_cents, 1_500_00);
+    assert!(e.high_income_note.unwrap().contains("un minimum"));
+    // The differential contribution did not exist for 2024 income.
+    let old = TaxNotice {
+        year: Some(2024),
+        ..notice
+    };
+    let e = estimate_tax(&house(0, 2027), Some(&old)).unwrap();
+    assert_eq!(e.high_income_cents, 4_500_00);
+    assert!(!e.high_income_note.unwrap().contains("différentielle"));
 }
 
 #[test]

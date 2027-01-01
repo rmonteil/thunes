@@ -226,7 +226,7 @@
         <div class="meta">
           {#each item.cases as c}<span class="chip num">{caseText(c)}</span>{/each}
           <span class="form" title={item.form}>{FORM_LABEL[item.form] ?? item.form}</span>
-          {#if guide?.tax_known && !item.gain_cents && (item.help === "dons" || item.help === "scolarite")}<span class="small muted">Rien à gagner : tu ne paies pas d'impôt</span>{/if}
+          {#if guide?.tax_known && !item.gain_cents && !item.uncertain && (item.help === "dons" || item.help === "scolarite")}<span class="small muted">Rien à gagner : tu ne paies pas d'impôt</span>{/if}
           <button class="link" aria-expanded={!!open[item.id]} onclick={() => (open = { ...open, [item.id]: !open[item.id] })}>{open[item.id] ? "Masquer" : "Détails"}</button>
           {#if item.ops.length}
             <button class="link" aria-expanded={!!opsOpen[item.id]} aria-controls={`decl-ops-${item.id}`} onclick={() => (opsOpen = { ...opsOpen, [item.id]: !opsOpen[item.id] })}>

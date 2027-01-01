@@ -66,7 +66,7 @@
             <div class="line">
               <p class="small">{persons.length > 1 && p.person_id !== null ? `${nameOf(p.person_id)} : ` : ""}plafond de <b class="num">{money0(p.ceiling_cents)}</b>
                 <Help label="D'où vient ce plafond" entry={{ title: "D'où vient ce plafond", source: "per", text: tax?.from_notice && tax.per_room_cents != null && tax.per_room_year === new Date().getFullYear()
-                  ? "De ton avis d'impôt (rubrique « plafond épargne retraite »), plafonds non utilisés des années passées compris."
+                  ? `Estimation d'après tes revenus de l'an dernier. Ton avis d'impôt donne le montant exact pour le foyer, plafonds non utilisés des années passées compris : ${money0(tax.per_room_cents)}. C'est lui que Thunes retient pour le calcul ci-dessous.`
                   : p.from_invoices
                     ? `De ton revenu d'indépendant d'après tes factures (${money0(p.professional_income_cents)} par an${p.from_payslips ? ", salaires compris" : ""}, après abattement micro). Au réel, le plafond Madelin peut être plus élevé. Le montant exact figure sur ton avis d'impôt.`
                     : p.from_payslips
