@@ -39,11 +39,11 @@
     {/if}
     <span class="go">Voir mon patrimoine →</span>
   </button>
-  <button class="card tile" onclick={() => (ind && ind.savings.income_monthly_cents > 0 ? go("budget", "flux") : openBudgetEditor())}>
+  <button class="card tile" onclick={() => (ind && ind.savings.income_monthly_cents + ind.savings.contributions_monthly_cents > 0 ? go("budget", "flux") : openBudgetEditor())}>
     <span class="cap">Ton épargne</span>
-    {#if ind && ind.savings.income_monthly_cents > 0}
+    {#if ind && ind.savings.income_monthly_cents + ind.savings.contributions_monthly_cents > 0}
       <b class="big num">{money0(ind.savings.monthly_cents)}<span class="unit"> /mois</span></b>
-      <span class="small muted">{#if ind.savings.rate !== null}soit {shareOf(ind.savings.rate)} de tes {money0(ind.savings.income_monthly_cents)} de revenus mensuels{ind.savings.contributions_monthly_cents ? ` et ${money0(ind.savings.contributions_monthly_cents)} d'apports` : ""}{:else}sur {money0(ind.savings.income_monthly_cents)} de revenus mensuels{/if}</span>
+      <span class="small muted">{#if ind.savings.rate !== null && ind.savings.income_monthly_cents <= 0}soit {shareOf(ind.savings.rate)} des {money0(ind.savings.contributions_monthly_cents)} versés sur les comptes suivis{:else if ind.savings.rate !== null}soit {shareOf(ind.savings.rate)} de tes {money0(ind.savings.income_monthly_cents)} de revenus mensuels{ind.savings.contributions_monthly_cents ? ` et ${money0(ind.savings.contributions_monthly_cents)} d'apports` : ""}{:else}sur {money0(ind.savings.income_monthly_cents)} de revenus mensuels{/if}</span>
       <span class="go">Voir mon budget →</span>
     {:else}
       <span class="small muted">Renseigne tes revenus et tes dépenses pour savoir ce que tu épargnes.</span>
