@@ -91,6 +91,12 @@ export const SOURCES = {
   basic_pension: { label: "Calcul de la retraite de base, minimum contributif", site: SP, url: sp("F21552"), checked: JAN },
   quarter_income: { label: "Revenu qui valide un trimestre", site: SP, url: sp("F1761"), checked: JAN },
   pension_children: { label: "Enfants et retraite : trimestres, surcote parentale, majoration", site: SP, url: sp("F16336"), checked: JAN },
+  parental_surcote: {
+    label: "Surcote parentale, moyenne sur 24 ou 23 années",
+    site: "lassuranceretraite.fr",
+    url: "https://www.lassuranceretraite.fr/portail-info/home/actif/vie-personnelle-retraite/parentalite-droits-retraite.html",
+    checked: JAN,
+  },
   civil_pension: { label: "Retraite des fonctionnaires : calcul, minimum garanti", site: SP, url: sp("F13300"), checked: JAN },
   agirc_arrco: {
     label: "Valeur du point Agirc-Arrco",

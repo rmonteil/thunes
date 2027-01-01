@@ -282,6 +282,11 @@ fn months_between(a: NaiveDate, b: NaiveDate) -> i64 {
         - i64::from(b.day() < a.day())
 }
 
+/// Calendar quarters since year 0: two dates of the same quarter share it.
+fn quarter_index(d: NaiveDate) -> i64 {
+    d.year() as i64 * 4 + d.month0() as i64 / 3
+}
+
 fn c(x: f64) -> Cents {
     x.round() as Cents
 }
@@ -536,6 +541,7 @@ fn accrue(
     rec: &Record,
     ctx: &Context,
     stop: NaiveDate,
+    claim: NaiveDate,
     required: u32,
 ) -> Accrual {
     let today = ctx.today;
@@ -556,16 +562,28 @@ fn accrue(
                 break;
             }
             let earned = income * months as f64 / 12.0;
-            let q = quarters_for(earned, quarter);
+            // Year of the retirement: only whole calendar quarters count, and its
+            // income is left out of the average (service-public F1761, F21552).
+            let leaving = months < 12 && y == claim.year();
+            let q = if leaving {
+                quarters_for(earned, quarter).min(months / 3)
+            } else {
+                quarters_for(earned, quarter)
+            };
             if reach.is_none() && quarters + q >= required && q > 0 {
-                // A quarter is credited as soon as the year's cumulative income reaches the threshold.
-                let needed = (required - quarters) as f64;
-                let month =
-                    (needed * quarter / (income / 12.0)).ceil() as u32;
+                // A quarter is credited once the year's cumulative income reaches the
+                // threshold; the surcote then counts whole calendar quarters.
+                let needed = required - quarters;
+                let month = ((needed as f64 * quarter / (income / 12.0)).ceil() as u32)
+                    .max(needed * 3)
+                    .div_ceil(3)
+                    * 3;
                 reach = Some(add_months(start, month.min(12)));
             }
             quarters += q;
-            capped.push(earned.min(now_pass * months as f64 / 12.0).min(now_pass));
+            if !leaving {
+                capped.push(earned.min(now_pass * months as f64 / 12.0).min(now_pass));
+            }
             if rec.status == Status::Employee {
                 *points.get_or_insert(0.0) += points_for(earned, now_pass * months as f64 / 12.0);
             }
@@ -611,29 +629,34 @@ fn claim_at(
     let (legal, required) = generation(birth);
     let claim_date = add_months(birth, claim_age);
     let stop_date = add_months(birth, stop_age.min(claim_age)).max(ctx.today);
-    let acc = accrue(past, future, rec, ctx, stop_date, required);
+    let acc = accrue(past, future, rec, ctx, stop_date, claim_date, required);
     let to_67 = FULL_RATE_AGE_MONTHS.saturating_sub(claim_age).div_ceil(3);
     let decote = required.saturating_sub(acc.quarters).min(to_67).min(20);
-    // Surcote: quarters worked after the legal age AND after reaching the required duration.
+    // Surcote: whole calendar quarters worked after the quarter of the legal age
+    // and once the required duration is reached (service-public F19643).
+    let working = future.is_some_and(|x| x > 0.0);
+    let legal_date = add_months(birth, legal);
+    let this_year = quarter_index(NaiveDate::from_ymd_opt(ctx.today.year(), 1, 1).unwrap_or(ctx.today));
+    let until = quarter_index(stop_date);
     let surcote = match acc.reach_required {
-        Some(r) if future.is_some_and(|x| x > 0.0) => {
-            let from = r.max(add_months(birth, legal)).max(ctx.today);
-            (months_between(from, stop_date).max(0) / 3) as u32
+        Some(r) if working => {
+            let first = quarter_index(legal_date) + 1;
+            let ahead = (until - first.max(quarter_index(r)).max(this_year)).max(0) as u32;
+            // Before this year: the quarters beyond the required duration, as far
+            // as they were worked after the legal age.
+            let beyond = past.quarters.saturating_sub(required);
+            let behind = (this_year.min(until) - first).max(0) as u32;
+            ahead + beyond.min(behind)
         }
         _ => 0,
     };
-    // Parental surcote: quarters worked in the year before the legal age.
+    // Parental surcote: the four quarters up to the one of the legal age.
     let child_quarters = rec.child_quarters.unwrap_or(0);
     let parental = match acc.reach_required {
-        Some(r)
-            if future.is_some_and(|x| x > 0.0)
-                && child_quarters > 0
-                && birth >= parental_surcote_from() =>
-        {
-            let legal_date = add_months(birth, legal);
-            let from = r.max(add_months(birth, legal - 12)).max(ctx.today);
-            ((months_between(from, legal_date.min(stop_date)).max(0) / 3) as u32)
-                .min(PARENTAL_SURCOTE_MAX_QUARTERS)
+        Some(r) if working && child_quarters > 0 && birth >= parental_surcote_from() => {
+            let last = quarter_index(legal_date);
+            let first = (last - 3).max(quarter_index(r)).max(this_year);
+            ((until.min(last + 1) - first).max(0) as u32).min(PARENTAL_SURCOTE_MAX_QUARTERS)
         }
         _ => 0,
     };
@@ -997,10 +1020,13 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
         ));
     }
     if rec.child_quarters.is_some_and(|q| q > 0) && birth >= parental_surcote_from() {
-        notes.push("Parent né à partir du 1er avril 1965 : service-public.gouv.fr annonce un âge légal abaissé d'un an avec au moins un trimestre pour enfant. Thunes garde l'âge légal habituel : demande confirmation à ta caisse.".into());
+        // The Assurance retraite (lassuranceretraite.fr, "Parentalité : mes droits",
+        // read on 01/01/2027) describes a surcote, not an earlier legal age; two
+        // service-public pages (F14043, F16336) word it as an age lowered by a year.
+        notes.push("Parent né à partir du 1er avril 1965 : pas de départ plus tôt, mais une surcote parentale (5 % au plus) si tu as tous tes trimestres avant l'âge légal, comptée ici. Service-public.gouv.fr parle d'un âge « abaissé d'un an » : l'Assurance retraite ne le confirme pas.".into());
     }
     if children >= 3 && chosen.complementary_gross_cents > 1_900_00 {
-        notes.push("La majoration Agirc-Arrco pour 3 enfants est plafonnée : la tienne peut être un peu plus basse.".into());
+        notes.push("La majoration Agirc-Arrco pour 3 enfants est plafonnée, et Thunes ne connaît pas le plafond de l'année : ta complémentaire peut être un peu plus basse, à confirmer sur agirc-arrco.fr.".into());
     }
     let confidence = if calibration.is_some() || chosen.official {
         Confidence::Official
@@ -1016,6 +1042,7 @@ fn estimate_inner(rec: &Record, ctx: &Context, stop_override: Option<u32>) -> Op
             rec,
             ctx,
             add_months(birth, stop_rec.unwrap_or(chosen_age).min(chosen_age)).max(ctx.today),
+            add_months(birth, chosen_age),
             required,
         );
         average_best(

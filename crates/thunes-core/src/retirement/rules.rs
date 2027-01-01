@@ -77,7 +77,10 @@ pub fn best_years(child_quarters: u32, children: u32) -> usize {
 }
 /// Parental surcote: quarters worked during the year before the legal age once
 /// the required duration is reached, for a parent with at least one child
-/// quarter born on or after 1 April 1965 (service-public F16336).
+/// quarter born on or after 1 April 1965: 1.25 % each, four at most
+/// (lassuranceretraite.fr, "Parentalité : mes droits", read on 01/01/2027).
+/// service-public F14043 and F16336 word it as a legal age lowered by one year,
+/// which the Assurance retraite does not say: the legal age is left unchanged.
 pub const PARENTAL_SURCOTE_MAX_QUARTERS: u32 = 4;
 pub fn parental_surcote_from() -> NaiveDate {
     NaiveDate::from_ymd_opt(1965, 4, 1).expect("valid date")

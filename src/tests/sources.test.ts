@@ -17,6 +17,8 @@ const OFFICIAL = [
   "bofip.impots.gouv.fr",
   "www.urssaf.fr",
   "reglementation.agirc-arrco.fr",
+  // Assurance retraite (Cnav), the basic scheme's own website.
+  "www.lassuranceretraite.fr",
   "www.garantiedesdepots.fr",
   "www.ecb.europa.eu",
   "www.assemblee-nationale.fr",

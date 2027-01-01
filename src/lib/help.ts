@@ -1926,7 +1926,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     text: "La moyenne de tes 25 meilleures années, dans la limite du plafond de la Sécurité sociale. Avec des trimestres pour enfants : 24 années pour un enfant, 23 à partir de deux.",
   },
   child_quarters: {
-    source: "pension_children",
+    source: ["pension_children", "parental_surcote"],
     title: "Trimestres pour enfants",
     text: "Les trimestres gratuits de maternité, d'adoption et d'éducation déjà comptés dans ton total. Avec au moins un, ta moyenne porte sur moins d'années, et travailler l'année avant l'âge légal avec tous tes trimestres augmente ta pension (surcote parentale, 5 % au plus).",
     where: "Relevé de carrière, ligne « majoration pour enfants ». Beaucoup de relevés ne les montrent qu'à l'approche de la retraite.",
@@ -1972,6 +1972,11 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     title: "Pension nette",
     text: "Après CSG, CRDS et Casa, avant impôt sur le revenu. En euros d'aujourd'hui : les pensions suivent à peu près l'inflation. Le taux dépend du revenu fiscal de référence du foyer : 0, 4,3, 7,4 ou 9,1 % (1 point de plus sur la complémentaire, sauf au taux zéro). Thunes ne compte que les pensions du foyer : des loyers ou d'autres revenus peuvent le faire monter.",
     example: "1 000 € de base et 500 € de complémentaire, seul : 4,3 % et 5,3 % retirés, 1 430 € nets.",
+  },
+  not_computed: {
+    title: "Ce que Thunes ne calcule pas",
+    text: "L'estimation part de l'âge légal. Un départ plus tôt (carrière longue, handicap, incapacité, inaptitude, pénibilité) n'est pas calculé : si tu y as droit, ta pension commence avant et sans décote. La pension de réversion d'un conjoint décédé et les droits gagnés en travaillant après la retraite ne sont pas comptés non plus.",
+    where: "Le simulateur « Mon estimation retraite » d'info-retraite.fr tient compte de ces situations : reporte son montant dans « Estimations officielles ».",
   },
   replacement: {
     source: "pass",
