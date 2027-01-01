@@ -123,6 +123,7 @@
       {#each ind.debt.deferred ?? [] as d}
         <p class="field-warn small">{d.name} est en différé : {money0(d.monthly_cents)} par mois s'ajouteront à partir du {date(d.from)}. Déjà compté dans cette marge.</p>
       {/each}
+      {#if ind.debt.peak_ratio}<p class="field-warn small">Ton endettement passera alors à {pct(ind.debt.peak_ratio, 1)} : les banques en tiennent compte.</p>{/if}
       <p class="muted small">Taux moyens du marché en {year(`${ind.debt.assumed_rate_as_of}-01`)}. Hors apport et frais de notaire. Les banques regardent aussi ton reste à vivre et ton épargne.</p>
     </div>
   {/if}

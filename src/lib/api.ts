@@ -1669,6 +1669,8 @@ export interface Indicators {
     /** Of which consumer credits. */
     consumer_monthly_cents?: number;
     peak_payments_cents?: number;
+    /** Debt ratio once the deferred loans are repaid, when above today's. */
+    peak_ratio?: number | null;
     extra_capacity_monthly_cents: number | null;
     borrowing_capacity_20y_cents: number | null;
     borrowing_capacity_25y_cents: number | null;

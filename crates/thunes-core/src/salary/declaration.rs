@@ -1297,7 +1297,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 Group::DontForget,
                 "2042",
                 "Loyers de ta location",
-                format!("{} de loyers {source} en {year}{so_far}. Retire les provisions pour charges payées par le locataire si elles sont comprises. Au micro-foncier, 30 % sont retirés d'office pour les frais. Location vide seulement : un logement loué meublé se déclare sur la 2042 C PRO (case 5NI pour une location longue durée).", euros(rents)),
+                format!("{} de loyers {source} en {year}{so_far}. Retire les provisions pour charges payées par le locataire si elles sont comprises. Au micro-foncier, 30 % sont retirés d'office pour les frais. Location vide seulement : un logement loué meublé se déclare sur la 2042 C PRO, rubrique des locations meublées non professionnelles.", euros(rents)),
                 vec![case("4BE", "", Some(rents))],
                 None,
                 Some(Link::Passive),

@@ -1209,6 +1209,9 @@ fn a_deferred_loan_adds_up_with_the_consumer_credit() {
     assert_eq!(debt.deferred[0].monthly_cents, 166_67);
     assert_eq!(debt.peak_payments_cents, 486_67);
     assert_eq!(debt.extra_capacity_monthly_cents, Some(2_100_00 - 486_67));
+    // Today 320 / 6 000 = 5.3 %; once the PTZ is repaid, 486.67 / 6 000 = 8.1 %.
+    assert!((debt.ratio.unwrap() - 320.0 / 6_000.0).abs() < 1e-9);
+    assert!((debt.peak_ratio.unwrap() - 486.67 / 6_000.0).abs() < 1e-9);
 }
 
 /// One life-insurance allowance per tax household, shared between its contracts.

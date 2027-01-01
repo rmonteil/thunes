@@ -338,6 +338,9 @@ pub struct Budget {
     pub debt_ratio: Option<f64>,
     pub debt_limit: f64,
     pub debt_income_basis: String,
+    /// Loans still deferred: one sentence each (what they add, from when), and
+    /// the debt ratio once they are repaid. Lenders count them today.
+    pub debt_deferred: Vec<String>,
     pub savings_monthly_cents: Cents,
     pub savings_rate: Option<f64>,
     pub savings_source: String,

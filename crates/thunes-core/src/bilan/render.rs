@@ -574,6 +574,10 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             8.0,
             MUTED,
         );
+        // Not in the ratio above, which is today's: a lender adds them.
+        if !bu.debt_deferred.is_empty() {
+            d.paragraph(&bu.debt_deferred.join(" "), 8.0, INK);
+        }
         if let Some(declared) = bu.declared_income_gap_cents {
             d.paragraph(
                 &format!(

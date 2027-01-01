@@ -108,8 +108,15 @@ try {
   const nextBrochure = Math.max(...years) + 1; // brochure N describes income N-1
   const r = await fetch(`https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_${nextBrochure}/accueil.htm`, { headers: UA });
   const last = (feed.income_tax ?? []).find((t) => t.income_year === nextBrochure - 1);
-  // While the site is closed, every address answers 200 with the same notice.
-  const published = r.ok && /brochure/i.test(await r.text());
+  // While the site is closed (maintenance, load shedding), every address answers
+  // 200 with the same notice: that is not a publication. The real page names
+  // the brochure and its year.
+  const page = await r.text();
+  const title = page.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "";
+  const closed = /maintenance|temporairement ferm|indisponible/i.test(title) || /site (?:impots\.gouv )?est temporairement ferm|site en maintenance/i.test(page);
+  const named = /brochure/i.test(page) && page.includes(String(nextBrochure));
+  const published = r.ok && !closed && named && r.url.includes(`ir_${nextBrochure}`);
+  if (closed) unreadable.push("Brochure IR : impots.gouv.fr est fermé (page de maintenance), à relire plus tard");
   if (published && last?.status !== "official")
     diffs.push(`Brochure IR ${nextBrochure} publiée sur impots.gouv.fr : le barème des revenus ${nextBrochure - 1} est définitif, à reporter dans ${file} et dans crates/thunes-core/src/rules/mod.rs`);
 } catch (e) {

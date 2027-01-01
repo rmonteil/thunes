@@ -125,10 +125,10 @@ export const SOURCES = {
   },
   ifi_who: { label: "IFI : qui déclare un bien en usufruit ou en nue-propriété", site: SP, url: sp("F563"), checked: "01/01/2027" },
   ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138"), checked: "01/01/2027" },
-  property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864") },
-  property_deficit: { label: "Déficit foncier", site: SP, url: sp("F1991") },
+  property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864"), checked: JAN },
+  property_deficit: { label: "Déficit foncier", site: SP, url: sp("F1991"), checked: JAN },
   notaire: { label: "Frais de notaire", site: SP, url: sp("F17701") },
-  ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871") },
+  ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871"), checked: JAN },
   metaux: {
     label: "Taxe forfaitaire sur les métaux précieux (11 % + 0,5 %)",
     site: BOFIP,
@@ -192,9 +192,10 @@ export const SOURCES = {
     url: "https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE7364",
   },
   ira: {
-    label: "Indemnités de remboursement anticipé d'un crédit immobilier : au plus 6 mois d'intérêts sur la somme remboursée, sans dépasser 3 % du capital restant dû (réponse du ministre, 11e législature, question 2421)",
-    site: "assemblee-nationale.fr",
-    url: "https://questions.assemblee-nationale.fr/q11/11-2421QE.htm",
+    label: "Indemnités de remboursement anticipé d'un crédit immobilier : au plus 6 mois d'intérêts sur la somme remboursée, sans dépasser 3 % du capital restant dû",
+    site: SP,
+    url: sp("F1669"),
+    checked: JAN,
   },
   // Insee statistics
   insee_wealth: {
