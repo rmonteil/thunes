@@ -598,7 +598,7 @@
   </div>
   {#if simResult}
     <div class="sim-result">
-      <div><span class="muted">Encore possible sans droits avant ce don</span><b class="num">{simKind === "don_familial_argent" && unsureLeft(simResult.status) ? range(simResult.status.family_cash_left_cents, simResult.status.tax_free_left_cents) : money0(simResult.status.tax_free_left_cents + (simKind === "don_logement" ? simResult.status.housing_left_cents : 0))}</b></div>
+      <div><span class="muted">Encore possible sans droits avant ce don</span><b class="num">{simKind === "don_familial_argent" && unsureLeft(simResult.status) ? range(simResult.status.family_cash_left_cents, simResult.status.tax_free_left_cents) : money0(simKind === "don_familial_argent" ? simResult.status.tax_free_left_cents : simResult.status.allowance_left_cents + (simKind === "don_logement" ? simResult.status.housing_left_cents : 0))}</b></div>
       <div><span class="muted">Part taxable</span><b class="num">{unsure(simResult.simulation) ? range(Math.max(0, simResult.simulation.taxable_cents - simResult.status.allowance_left_cents), simResult.simulation.taxable_cents) : money0(simResult.simulation.taxable_cents)}</b></div>
       <div><span class="muted">Droits estimés</span>
         <span>
@@ -607,7 +607,7 @@
         </span>
       </div>
       {#if unsure(simResult.simulation)}{@render unsureNote()}{/if}
-      <p class="muted small">{ENVELOPE_USED[simKind]}{simKind === "don_manuel" && (simResult.status.family_cash_left_cents || simResult.status.flat_rate_left_cents) ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
+      <p class="muted small">{simKind === "don_logement" && !housingOpen ? "Le don pour un logement neuf ou des travaux a pris fin le 31/12/2026 : fait aujourd'hui, ce don n'utilise que l'abattement." : ENVELOPE_USED[simKind]}{simKind === "don_manuel" && (simResult.status.family_cash_left_cents || simResult.status.flat_rate_left_cents) ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
     </div>
     {#if simKinship === "epoux" && coupleUnion === null}
       <p class="field-warn">Mariés, pacsés ou en concubinage ? Seuls l'époux et le partenaire de PACS ont l'abattement de 80 724 €. Un concubin est taxé à 60 % sans abattement : <button type="button" class="bridge" onclick={() => { const c = people.list.find((p) => p.relation === "conjoint"); if (c) openPerson(c.id); }}>précise-le dans sa fiche</button>.</p>

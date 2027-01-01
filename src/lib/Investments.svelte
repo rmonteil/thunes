@@ -231,7 +231,6 @@
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
-  .up { color: var(--good); }
   .bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
   .bars li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
   .bars.alloc li { grid-template-columns: minmax(0, 40%) minmax(0, 1fr) 44px; }
