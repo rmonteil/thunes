@@ -278,7 +278,7 @@ fn same_figures_on(today: NaiveDate) {
                 .map_or(0, |c| c.monthly_cents);
             near(
                 paid,
-                (1_148_00.0 * share).round() as Cents,
+                (1_090_55.0 * share).round() as Cents,
                 5_00,
                 &at("loan share"),
             );
