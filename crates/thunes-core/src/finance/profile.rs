@@ -235,6 +235,10 @@ pub struct AccountMeta {
     /// community. Used by the estate.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_property: bool,
+    /// Held with an institution or insurer outside France, to declare on form 3916
+    /// (`None`: guessed from the institution's name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_abroad: Option<bool>,
     /// Current account: what the balance forecast relies on.
     #[serde(default, skip_serializing_if = "ForecastMode::is_auto")]
     pub forecast: ForecastMode,
@@ -308,6 +312,9 @@ pub struct FinanceProfile {
     /// Categories created by the user, each filed under a Thunes category.
     #[serde(default)]
     pub custom_categories: Vec<crate::finance::custom::CustomCategory>,
+    /// Where the household lives (LEP income ceiling).
+    #[serde(default)]
+    pub territory: crate::salary::Territory,
 }
 
 fn default_withdrawal_rate() -> f64 {
@@ -334,6 +341,7 @@ impl Default for FinanceProfile {
             inflation: default_inflation(),
             category_rules: vec![],
             custom_categories: vec![],
+            territory: Default::default(),
         }
     }
 }

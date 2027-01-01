@@ -281,7 +281,7 @@ pub fn cost_over_time(
     rate: f64,
     years: u32,
 ) -> FeeCost {
-    let gross = crate::projection::default_assumption(kind).annual_return;
+    let gross = crate::projection::base_assumption(kind).annual_return;
     let value = value_cents.max(0) as f64;
     let net = (gross - rate).max(-0.99);
     let points = (0..=years)

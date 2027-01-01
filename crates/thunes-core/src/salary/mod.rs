@@ -907,6 +907,7 @@ pub struct AdviceInputs {
     pub has_lep: bool,
     /// Revenu fiscal de référence from the tax notice, if entered.
     pub rfr_cents: Option<Cents>,
+    pub territory: Territory,
     /// Ongoing savings projects (projects::Summary): total monthly effort.
     pub projects_monthly_cents: Cents,
     pub projects_count: usize,
@@ -1182,18 +1183,48 @@ fn ratio(a: Cents, b: Cents) -> Option<f64> {
     (b > 0).then(|| a as f64 / b as f64)
 }
 
-/// Revenu fiscal de référence ceiling to open a LEP in 2026: €23,028
-/// for one part, plus €6,149 per additional half-part (€35,326 for two
-/// parts, €47,624 for three). These are the 2025 ceilings (€22,823 for one
-/// part) raised by 0.9% by the 2026 finance act (CMF art. R221-34, which
-/// refers to I of article 1417 of the CGI). Sources: La finance pour tous,
-/// "Livret d'épargne populaire : plafonds de revenus pour 2026" (22/04/2026),
-/// consistent with the 2025 table on economie.gouv.fr; service-public.fr (F2367)
-/// was not reachable from the verification environment (05/12/2026).
-pub fn lep_rfr_limit(parts: f64) -> Cents {
-    let halves = ((parts.max(1.0) - 1.0) * 2.0).round() as Cents;
-    23_028_00 + halves * 6_149_00
+/// Where the household lives: some ceilings are higher overseas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Territory {
+    #[default]
+    #[serde(rename = "metropole")]
+    Mainland,
+    /// Guadeloupe, Martinique or Réunion.
+    #[serde(rename = "antilles_reunion")]
+    WestIndiesReunion,
+    #[serde(rename = "guyane_mayotte")]
+    GuianaMayotte,
 }
+
+/// Revenu fiscal de référence ceiling to open a LEP, by number of parts (quarters
+/// included). 2026 table of service-public.gouv.fr F2367, read on 01/01/2027; the
+/// 2027 ceilings are not published yet.
+pub fn lep_rfr_limit(parts: f64, territory: Territory) -> Cents {
+    // One part, first half-part, each following half-part, lone quarter.
+    let (base, first_half, quarter) = match territory {
+        Territory::Mainland => (23_028_00, 6_149_00, 3_075_00),
+        Territory::WestIndiesReunion => (27_251_00, 6_507_00, 3_254_00),
+        Territory::GuianaMayotte => (28_489_00, 7_841_00, 3_921_00),
+    };
+    let quarters = ((parts.max(1.0) - 1.0) * 4.0).round() as Cents;
+    let (halves, lone) = (quarters / 2, quarters % 2);
+    let half_parts = if halves > 0 {
+        first_half + (halves - 1) * 6_149_00
+    } else {
+        0
+    };
+    base + half_parts + lone * quarter
+}
+
+/// Income-tax exemption of the profit-sharing invested, per person and per year:
+/// 75 % of the PASS, for the intéressement and for the participation (F2140, F2142).
+pub fn profit_sharing_exemption_cap(year: i32) -> Cents {
+    crate::rules::pass(year) * 75 / 100
+}
+
+/// When the money of a PEE can come out early (F2142, law of 29/12/2026 included).
+const PEE_LOCK: &str = "Sur le PEE, l'argent est bloqué 5 ans, sauf cas de déblocage (résidence principale, mariage ou pacs, 3e enfant ; pour la participation, naissance ou adoption de tout enfant). Sur le PER collectif, il l'est jusqu'à la retraite, sauf résidence principale ou accident de la vie.";
 
 /// Savings statistics and action plan in the recommended order: emergency fund,
 /// employer matching, PER if the bracket justifies it, then investments.
@@ -1224,11 +1255,15 @@ pub fn advice(
     // 1. Emergency fund: first on the LEP (better paid) if the household
     // has one or if its revenu fiscal de référence makes it eligible.
     let parts = tax.as_ref().map_or(1.0, |t| t.parts);
-    let lep_eligible = inp.has_lep || inp.rfr_cents.is_some_and(|rfr| rfr <= lep_rfr_limit(parts));
+    let lep_eligible = inp.has_lep || inp.rfr_cents.is_some_and(|rfr| rfr <= lep_rfr_limit(parts, inp.territory));
     let where_ = if lep_eligible {
-        "D'abord sur ton LEP (2,5 %, jusqu'à 10 000 €), puis sur un Livret A ou un LDDS (1,7 %), disponibles à tout moment."
+        format!(
+            "Le LEP ({}, jusqu'à 10 000 €) rapporte plus que le Livret A et le LDDS ({}) ; tous sont disponibles à tout moment.",
+            pct(crate::passive::rates::lep_rate(today)),
+            pct(crate::securities::perf::livret_a_rate(today))
+        )
     } else {
-        "Sur un Livret A ou un LDDS, disponibles à tout moment."
+        "Sur un Livret A ou un LDDS, l'argent reste disponible à tout moment.".to_string()
     };
     let mut precaution_monthly = 0;
     let mut precaution_months = None;
@@ -1261,7 +1296,7 @@ pub fn advice(
                 key: "precaution",
                 title: "Épargne de précaution au complet".into(),
                 detail: format!(
-                    "Tes liquidités couvrent ta cible de {}. Le surplus peut travailler ailleurs.",
+                    "Tes liquidités couvrent ta cible de {}. Le surplus peut servir à tes autres projets.",
                     euros(inp.emergency_target_cents)
                 ),
                 amount_cents: None,
@@ -1379,27 +1414,31 @@ pub fn advice(
         .iter()
         .filter(|e| persons.contains(&e.person_id) && e.date > since)
         .collect();
-    let matched: Cents = recent
-        .iter()
-        .filter(|e| e.kind == ExtraKind::EmployerMatch)
-        .map(|e| e.amount_cents)
-        .sum();
-    let not_placed: Cents = recent
-        .iter()
-        .filter(|e| {
-            matches!(e.kind, ExtraKind::ProfitSharing | ExtraKind::Participation) && !e.placed
-        })
-        .map(|e| e.amount_cents)
-        .sum();
+    // Exemption ceiling: per person, separately for each kind of bonus.
+    let exempt_cap = profit_sharing_exemption_cap(today.year());
+    let mut received: BTreeMap<(i64, bool), Cents> = BTreeMap::new();
+    for e in recent.iter().filter(|e| !e.placed) {
+        if matches!(e.kind, ExtraKind::ProfitSharing | ExtraKind::Participation) {
+            *received
+                .entry((e.person_id, e.kind == ExtraKind::Participation))
+                .or_default() += e.amount_cents;
+        }
+    }
+    let not_placed: Cents = received.values().sum();
+    let exemptible: Cents = received.values().map(|v| (*v).min(exempt_cap)).sum();
     if not_placed > 0 {
-        let gain = c(not_placed as f64 * marginal);
+        let gain = c(exemptible as f64 * marginal);
+        let capped = format!(
+            "L'exonération s'arrête à {} par an et par personne, pour l'intéressement comme pour la participation.",
+            euros(exempt_cap)
+        );
         steps.push(Step {
             key: "interessement",
             title: format!("Placer ton intéressement et ta participation ({} perçus sur 12 mois)", euros(not_placed)),
             detail: if marginal > 0.0 {
-                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).", euros(c(10_000.0 * marginal)), euros(gain))
+                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés dans les 15 jours sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : sur ces montants, environ {} d'impôt évité. Ils peuvent aussi déclencher l'abondement de ton employeur. {capped} {PEE_LOCK}", euros(c(10_000.0 * marginal)), euros(gain))
             } else {
-                "Placés sur le PEE ou le PER collectif, ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).".into()
+                format!("Placés sur le PEE ou le PER collectif, ils peuvent déclencher l'abondement de ton employeur. {PEE_LOCK}")
             },
             amount_cents: Some(not_placed),
             gain_cents: (gain > 0).then_some(gain),
@@ -1410,19 +1449,53 @@ pub fn advice(
             action: None,
         });
     }
-    if matched > 0 {
-        let room = crate::rules::pee_match_cap(today.year()) - matched;
+    // Employer match: the ceilings are per person and per calendar year, and the
+    // PEE and the PER collectif each have their own.
+    let match_in = |year: i32| {
+        let mut by_person: BTreeMap<i64, (Cents, Cents)> = BTreeMap::new();
+        for e in extras.iter().filter(|e| {
+            e.kind == ExtraKind::EmployerMatch
+                && persons.contains(&e.person_id)
+                && e.date.year() == year
+        }) {
+            let m = by_person.entry(e.person_id).or_default();
+            if e.to_per {
+                m.1 += e.amount_cents;
+            } else {
+                m.0 += e.amount_cents;
+            }
+        }
+        by_person
+    };
+    // Early in the year, last year's match is the useful one.
+    let (match_year, matched) = match match_in(today.year()) {
+        m if m.is_empty() => (today.year() - 1, match_in(today.year() - 1)),
+        m => (today.year(), m),
+    };
+    if !matched.is_empty() {
+        let pee_cap = crate::rules::pee_match_cap(match_year);
+        let per_cap = crate::rules::per_collectif_match_cap(match_year);
+        let total: Cents = matched.values().map(|(pee, per)| pee + per).sum();
+        // Maximum reached by everyone, on each plan that received a match.
+        let maxed = matched
+            .values()
+            .all(|(pee, per)| (*pee == 0 || *pee >= pee_cap) && (*per == 0 || *per >= per_cap));
+        let caps = format!(
+            "{} par an sur le PEE (8 % du plafond de la Sécurité sociale) et {} sur le PER collectif (16 %)",
+            euros(pee_cap),
+            euros(per_cap)
+        );
         steps.push(Step {
             key: "abondement",
-            title: format!("Abondement de l'employeur : {} reçus sur 12 mois", euros(matched)),
-            detail: if room > 0 {
-                format!("C'est de l'argent offert : vérifie dans ton accord d'entreprise combien il faut verser pour toucher l'abondement maximal. La loi le plafonne à {} par an sur le PEE (8 % du plafond de la Sécurité sociale) et à {} sur le PER collectif (16 %).", euros(crate::rules::pee_match_cap(today.year())), euros(crate::rules::per_collectif_match_cap(today.year())))
+            title: format!("Abondement de l'employeur : {} reçus en {match_year}", euros(total)),
+            detail: if maxed {
+                format!("Le maximum légal est atteint sur le plan qui l'a reçu : {caps}.")
             } else {
-                "Tu touches l'abondement maximal du PEE : bravo.".into()
+                format!("Cette somme s'ajoute à tes versements : ton accord d'entreprise dit combien il faut verser pour toucher l'abondement maximal. La loi le limite, par personne, à {caps}.")
             },
-            amount_cents: Some(matched),
+            amount_cents: Some(total),
             gain_cents: None,
-            done: room <= 0,
+            done: maxed,
             skipped: false,
             view: None,
             tab: None,
@@ -1432,7 +1505,7 @@ pub fn advice(
         steps.push(Step {
             key: "abondement",
             title: "Vérifier l'abondement de ton employeur".into(),
-            detail: format!("Si ton entreprise a un PEE ou un PER collectif, elle complète souvent tes versements : jusqu'à {} offerts par an sur le PEE. C'est le meilleur rendement possible : demande l'accord d'entreprise aux RH, puis note l'abondement reçu ici.", euros(crate::rules::pee_match_cap(today.year()))),
+            detail: format!("Si ton entreprise a un PEE ou un PER collectif, elle peut compléter tes versements : jusqu'à {} par an sur le PEE. L'accord d'entreprise, à demander aux RH, donne les règles ; note ensuite l'abondement reçu ici.", euros(crate::rules::pee_match_cap(today.year()))),
             amount_cents: None,
             gain_cents: None,
             done: false,
@@ -1504,11 +1577,11 @@ pub fn advice(
         steps.push(Step {
             key: "investir",
             title: if pending_precaution {
-                format!("Ensuite, investir environ {} par mois", euros(left))
+                format!("Ensuite, environ {} par mois pour le long terme", euros(left))
             } else {
-                format!("Investir le reste : environ {} par mois", euros(left))
+                format!("Il reste environ {} par mois pour le long terme", euros(left))
             },
-            detail: "Un versement programmé chaque mois, juste après la paie : PEA (fonds indiciels actions) pour le long terme, assurance vie pour les projets à plus de 8 ans et la transmission.".into(),
+            detail: "Au-delà de 5 à 8 ans, on utilise en général un PEA ou une assurance vie, alimentés par un versement programmé. En échange d'un rendement espéré plus élevé qu'un livret, la valeur peut baisser et tu peux perdre une partie de la somme.".into(),
             amount_cents: Some(left),
             gain_cents: None,
             done: false,

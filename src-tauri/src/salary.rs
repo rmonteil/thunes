@@ -323,6 +323,7 @@ fn household_advice(
         emergency_gap_cents: ind.emergency.gap_cents,
         emergency_target_cents: ind.emergency.target_cents,
         rfr_cents: s.tax_notice()?.and_then(|n| n.rfr_cents),
+        territory: s.finance_profile()?.territory,
         tax: ht.estimate.clone(),
         per_too_old: ht.all_too_old(),
         per_too_old_persons: ht.per_too_old.clone(),

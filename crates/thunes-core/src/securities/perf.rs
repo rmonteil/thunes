@@ -60,6 +60,12 @@ pub fn livret_a_rate(d: NaiveDate) -> f64 {
         .map_or(0.045, |(_, r)| *r)
 }
 
+/// Livret A rate in force on a date, and the day it took effect.
+pub fn livret_a_in_force(d: NaiveDate) -> (NaiveDate, f64) {
+    let since = livret_breaks().into_iter().rfind(|b| *b <= d).unwrap_or(d);
+    (since, livret_a_rate(d))
+}
+
 /// Grows an amount between two dates with a rate that changes in steps.
 fn grow(
     amount: f64,

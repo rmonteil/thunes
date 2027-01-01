@@ -39,6 +39,8 @@ pub const PROJECTION_YEARS: i32 = 10;
 /// increase); PEL and CEL stay at 30% (12.8 + 17.2).
 pub const PFU_LIVRET: f64 = 0.314;
 pub const PFU_PEL: f64 = 0.30;
+/// Social levies of the PEL and CEL opened before 2018, exempt from income tax.
+pub const SOCIAL_LEVIES_172: f64 = 0.172;
 /// Rents: non-recoverable charges, property tax and insurance, as a flat share of
 /// gross rent when they are not known.
 pub const RENT_CHARGES_SHARE: f64 = 0.20;
@@ -1048,7 +1050,7 @@ fn tips(
         out.push(tip(
             format!("Les intérêts de {} sont imposés", l.name),
             format!(
-                "Ils supportent {} de prélèvements : les montants affichés sont bruts. Le Livret A, le LDDS, le LEP et le Livret jeune sont exonérés : remplis-les d'abord si tu as encore de la place.",
+                "Ils supportent {} de prélèvements : les montants affichés sont bruts. Le Livret A, le LDDS, le LEP et le Livret jeune sont exonérés, dans la limite de leur plafond.",
                 pct(l.tax_rate)
             ),
             Some("patrimoine"),

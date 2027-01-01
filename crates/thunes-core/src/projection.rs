@@ -8,7 +8,7 @@
 //! - monthly contributions are added at the start of the month, and can be
 //!   increased every year;
 //! - at the horizon, the after-tax value if everything were withdrawn is
-//!   estimated, under French taxation in force in 2026.
+//!   estimated, under French taxation in force.
 //!
 //! Everything is in nominal euros; the "real" value is deflated by inflation.
 
@@ -18,6 +18,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{AccountKind, Cents};
+use crate::passive::rates;
 
 /// Return assumptions for a wrapper type.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -28,35 +29,45 @@ pub struct Assumption {
     pub volatility: f64,
 }
 
-/// Regulated rates in force (Livret A and LDDS as of 1 August 2026).
-pub const LIVRET_A_RATE: f64 = 0.017;
-pub const LEP_RATE: f64 = 0.025;
-pub const RATES_AS_OF: &str = "2026-08-01";
-
 /// Default assumptions, conservative and editable. Returns before account fees
-/// (fees entered in the indicators are deducted afterwards).
-pub fn default_assumption(kind: AccountKind) -> Assumption {
+/// (fees entered in the indicators are deducted afterwards). Regulated livrets:
+/// see [`default_assumption`], which uses the rate in force on a date.
+pub fn base_assumption(kind: AccountKind) -> Assumption {
     let (r, v) = match kind {
-        AccountKind::CurrentAccount | AccountKind::Credit | AccountKind::Other => (0.0, 0.0),
-        AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => (LIVRET_A_RATE, 0.0),
-        AccountKind::Lep => (LEP_RATE, 0.0),
-        AccountKind::Pel => (0.02, 0.0),
-        AccountKind::Cel => (0.0125, 0.0),
-        AccountKind::OtherSavingsAccount => (0.01, 0.0),
+        AccountKind::Pel => (rates::latest_pel_rate(), 0.0),
+        AccountKind::OtherSavingsAccount => (rates::DEFAULT_OTHER_RATE, 0.0),
         AccountKind::Pea => (0.07, 0.16),
         AccountKind::PeaPme => (0.07, 0.20),
         AccountKind::Cto => (0.065, 0.16),
         AccountKind::LifeInsurance => (0.04, 0.07),
         AccountKind::Per => (0.055, 0.12),
         AccountKind::EmployeeSavings => (0.055, 0.14),
-        AccountKind::Crypto => (0.12, 0.50),
+        // No income, no long-run reference: Thunes assumes no gain by itself.
+        AccountKind::Crypto => (0.0, 0.50),
         AccountKind::RealEstate => (0.02, 0.06),
         AccountKind::Scpi => (0.035, 0.08),
         AccountKind::PreciousMetals => (0.04, 0.15),
+        _ => (0.0, 0.0),
     };
     Assumption {
         annual_return: r,
         volatility: v,
+    }
+}
+
+/// Default assumptions on a date: the livrets set by the State at their rate in
+/// force that day (official-rates feed included), the others from [`base_assumption`].
+pub fn default_assumption(kind: AccountKind, today: NaiveDate) -> Assumption {
+    match kind {
+        AccountKind::LivretA
+        | AccountKind::Ldds
+        | AccountKind::LivretJeune
+        | AccountKind::Lep
+        | AccountKind::Cel => Assumption {
+            annual_return: rates::livret_rate(kind, today, None).0,
+            volatility: 0.0,
+        },
+        _ => base_assumption(kind),
     }
 }
 
@@ -80,34 +91,31 @@ impl Growth {
 }
 
 /// Expected annual return of an account, net of its fees: the rate entered on the
-/// account (bank savings, PEL), otherwise the default assumption of its type.
+/// account or fixed at opening (bank savings, PEL), otherwise the default
+/// assumption of its type.
 pub fn expected_rate(
     kind: AccountKind,
     meta: Option<&crate::finance::profile::AccountMeta>,
+    today: NaiveDate,
 ) -> f64 {
-    let base = match (kind, meta) {
-        (AccountKind::Pel, Some(m)) if m.interest_rate.is_none() && m.opened_on.is_some() => {
-            pel_rate(m.opened_on.expect("checked"))
-        }
-        (_, Some(m)) if m.interest_rate.is_some() => m.interest_rate.expect("checked"),
-        _ => default_assumption(kind).annual_return,
-    };
+    let base = account_rate(kind, meta, today)
+        .or(meta.and_then(|m| m.interest_rate))
+        .unwrap_or_else(|| default_assumption(kind, today).annual_return);
     base - meta.and_then(|m| m.annual_fee).unwrap_or(0.0)
 }
 
-/// Gross rate of a PEL, fixed at opening for its whole life.
-pub fn pel_rate(opened_on: NaiveDate) -> f64 {
-    let d = |y, m| NaiveDate::from_ymd_opt(y, m, 1).expect("valid date");
-    match opened_on {
-        o if o >= d(2026, 1) => 0.02,
-        o if o >= d(2025, 1) => 0.0175,
-        o if o >= d(2024, 1) => 0.0225,
-        o if o >= d(2023, 1) => 0.02,
-        o if o >= d(2016, 8) => 0.01,
-        o if o >= d(2016, 2) => 0.015,
-        o if o >= d(2015, 2) => 0.02,
-        o if o >= d(2011, 2) => 0.025,
-        _ => 0.035,
+/// Rate specific to one account, which takes precedence over the assumption of its
+/// type: a PEL (fixed at opening, or the bank's after 15 years), a bank savings
+/// account whose rate was entered.
+pub fn account_rate(
+    kind: AccountKind,
+    meta: Option<&crate::finance::profile::AccountMeta>,
+    today: NaiveDate,
+) -> Option<f64> {
+    match kind {
+        AccountKind::Pel => Some(rates::livret_rate(kind, today, meta).0),
+        AccountKind::OtherSavingsAccount => meta.and_then(|m| m.interest_rate),
+        _ => None,
     }
 }
 
@@ -118,7 +126,7 @@ fn indexed_rate(kind: AccountKind, inflation: f64) -> Option<f64> {
     let livret_a = (inflation - 0.003).max(0.005);
     match kind {
         AccountKind::LivretA | AccountKind::Ldds | AccountKind::LivretJeune => Some(livret_a),
-        // LEP rule: Livret A + 0.5 point, at least inflation (the current 2.5% is a derogation).
+        // LEP rule: Livret A + 0.5 point, at least inflation (the State may set more).
         AccountKind::Lep => Some((livret_a + 0.005).max(inflation)),
         AccountKind::Cel => Some(((livret_a * 2.0 / 3.0) * 400.0).round() / 400.0),
         _ => None,
@@ -130,7 +138,7 @@ pub fn assumption_for(kind: AccountKind, scenario: &Scenario) -> Assumption {
     if let Some(a) = scenario.assumptions.get(&kind) {
         return *a;
     }
-    let mut a = default_assumption(kind);
+    let mut a = base_assumption(kind);
     if let Some(r) = indexed_rate(kind, scenario.inflation) {
         a.annual_return = r;
     }
@@ -156,8 +164,8 @@ pub fn deposit_ceiling_cents(kind: AccountKind) -> Option<Cents> {
 }
 
 /// What needs to be known about a wrapper when withdrawing everything.
-#[derive(Debug, Clone, Copy)]
-pub struct Exit {
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Exit<'a> {
     /// Value withdrawn.
     pub value: f64,
     /// Contributions (tax basis).
@@ -170,19 +178,85 @@ pub struct Exit {
     pub per_deducted: bool,
     /// Married or PACS couple: life insurance allowance doubled (€9,200).
     pub couple: bool,
+    /// Part of the life-insurance premiums paid before 27 September 2017.
+    pub premiums_before_2017: f64,
+    /// PER capital taken out in one go: it climbs the brackets of this scale.
+    /// `None`: taken out in instalments, every euro taxed at `tmi`.
+    pub lump_scale: Option<&'a LumpScale>,
 }
 
-const PS_2026: f64 = 0.186; // social levies (CSG raised in 2026)
+/// Income-tax scale seen by a PER capital withdrawn in a single year: it is added
+/// on top of the year's other income, assumed to sit in the middle of the
+/// household's bracket.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LumpScale {
+    /// Upper bound of each bracket for the household, and its rate.
+    brackets: Vec<(f64, f64)>,
+    other_income: f64,
+}
+
+impl LumpScale {
+    /// `indexation`: what the scale will have gained by then (it follows inflation).
+    pub fn new(tax: &crate::rules::IncomeTax, parts: f64, tmi: f64, indexation: f64) -> Self {
+        let brackets: Vec<(f64, f64)> = tax
+            .brackets
+            .iter()
+            .map(|(upper, rate)| match *upper {
+                Cents::MAX => (f64::INFINITY, *rate),
+                u => (u as f64 * parts * indexation, *rate),
+            })
+            .collect();
+        let i = brackets
+            .iter()
+            .rposition(|(_, rate)| *rate <= tmi + 1e-9)
+            .unwrap_or(0);
+        let lower = if i == 0 { 0.0 } else { brackets[i - 1].0 };
+        let upper = brackets[i].0;
+        Self {
+            other_income: if upper.is_finite() {
+                (lower + upper) / 2.0
+            } else {
+                lower
+            },
+            brackets,
+        }
+    }
+
+    /// Income tax added by `amount` of extra taxable income.
+    pub fn tax_on(&self, amount: f64) -> f64 {
+        let (from, to) = (self.other_income, self.other_income + amount.max(0.0));
+        let mut lower = 0.0;
+        let mut tax = 0.0;
+        for (upper, rate) in &self.brackets {
+            tax += (to.min(*upper) - from.max(lower)).max(0.0) * rate;
+            lower = *upper;
+        }
+        tax
+    }
+}
+
+const PS_186: f64 = 0.186; // social levies (CSG raised in 2026)
 const PS_172: f64 = 0.172; // life insurance, PEL, CEL: stay at 17.2%
 const IR_FLAT: f64 = 0.128;
-const PFU_2026: f64 = IR_FLAT + PS_2026; // 31.4%
+const PFU: f64 = IR_FLAT + PS_186; // 31.4%
 
-/// Exit taxation (2026) if everything is withdrawn.
+/// Yearly income-tax allowance on the gains withdrawn from life-insurance
+/// contracts older than 8 years, for all the contracts of a tax household (F22414).
+pub fn life_insurance_allowance_cents(couple: bool) -> Cents {
+    if couple { 9_200_00 } else { 4_600_00 }
+}
+
+/// Premiums whose gains keep the 7.5% rate (CGI art. 200 A, 1 B).
+const LIFE_INSURANCE_LOW_RATE_PREMIUMS: f64 = 150_000_00.0;
+
+/// Exit taxation if everything is withdrawn in one year.
 pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
     let gain = e.value - e.basis;
     // PER: deducted contributions are added back at the income tax scale, even without a gain.
     let per_capital = if kind == AccountKind::Per && e.per_deducted {
-        e.basis.max(0.0) * e.tmi
+        let flat = e.basis.max(0.0) * e.tmi;
+        e.lump_scale
+            .map_or(flat, |scale| scale.tax_on(e.basis).max(flat))
     } else {
         0.0
     };
@@ -192,30 +266,38 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
     match kind {
         AccountKind::Pea | AccountKind::PeaPme => {
             if e.held_years >= 5.0 {
-                gain * PS_2026
+                gain * PS_186
             } else {
-                gain * PFU_2026
+                gain * PFU
             }
         }
         AccountKind::Cto | AccountKind::Crypto | AccountKind::OtherSavingsAccount => {
-            gain * PFU_2026
+            gain * PFU
         }
-        AccountKind::Per => per_capital + gain * PFU_2026,
-        AccountKind::EmployeeSavings => gain * PS_2026,
+        AccountKind::Per => per_capital + gain * PFU,
+        AccountKind::EmployeeSavings => gain * PS_186,
         // Plans opened since 2018: flat tax with levies at 17.2%.
         AccountKind::Pel | AccountKind::Cel => gain * (IR_FLAT + PS_172),
         AccountKind::LifeInsurance => {
             if e.held_years >= 8.0 {
-                // 7.5% on the share of gains tied to the first €150,000 of premiums,
-                // 12.8% above; €4,600 allowance (€9,200 for a married or PACS couple).
+                // 7.5% on the gains tied to the premiums paid before 27/09/2017 and
+                // to the first €150,000 (older premiums use up that amount), 12.8%
+                // on the rest. The allowance goes to the 7.5% share first.
                 let share_low = if e.basis > 0.0 {
-                    (150_000_00.0 / e.basis).min(1.0)
+                    e.premiums_before_2017
+                        .max(LIFE_INSURANCE_LOW_RATE_PREMIUMS)
+                        .min(e.basis)
+                        / e.basis
                 } else {
                     1.0
                 };
-                let ir_rate = 0.075 * share_low + IR_FLAT * (1.0 - share_low);
-                let allowance = if e.couple { 920_000.0 } else { 460_000.0 };
-                gain * PS_172 + (gain - allowance).max(0.0) * ir_rate
+                let allowance = life_insurance_allowance_cents(e.couple) as f64;
+                let low = gain * share_low;
+                let high = gain - low;
+                let left = (allowance - low).max(0.0);
+                gain * PS_172
+                    + (low - allowance).max(0.0) * 0.075
+                    + (high - left).max(0.0) * IR_FLAT
             } else {
                 gain * (IR_FLAT + PS_172)
             }
@@ -310,6 +392,10 @@ pub struct Position {
     /// Age of the account today, in years (PEA / life insurance taxation).
     #[serde(default)]
     pub age_years: Option<f64>,
+    /// Life insurance: part of the amount invested paid in before 27 September 2017
+    /// (gains taxed at 7.5% after 8 years whatever the amount).
+    #[serde(default)]
+    pub invested_before_2017_cents: Cents,
     /// Annual fees deducted from the return (0.0075 = 0.75%/year).
     #[serde(default)]
     pub annual_fee: f64,
@@ -332,6 +418,7 @@ impl Position {
             value_cents,
             invested_cents: None,
             age_years: None,
+            invested_before_2017_cents: 0,
             annual_fee: 0.0,
             debt_by_year: vec![],
             fixed_rate: None,
@@ -545,6 +632,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         main: bool,
         start: f64,
         basis: f64,
+        before_2017: f64,
         age: f64,
         fee: f64,
         net_return: f64,
@@ -574,6 +662,10 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             let basis: f64 = held
                 .iter()
                 .map(|p| p.invested_cents.unwrap_or(p.value_cents) as f64)
+                .sum();
+            let before_2017: f64 = held
+                .iter()
+                .map(|p| p.invested_before_2017_cents as f64)
                 .sum();
             let weight: f64 = held.iter().map(|p| (p.value_cents as f64).abs()).sum();
             let weighted = |f: &dyn Fn(&Position) -> f64| {
@@ -616,6 +708,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 main: own.is_none(),
                 start,
                 basis,
+                before_2017,
                 age,
                 fee,
                 net_return,
@@ -732,6 +825,14 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         .iter()
         .map(|s| (0..=years).map(|y| s[..y * 12].iter().sum()).collect())
         .collect();
+    // PER capital taken out in one go: the scale of that year, indexed on inflation.
+    let scale = crate::rules::income_tax(crate::rules::latest_income_year());
+    let lump_scales: Vec<LumpScale> = (0..=years)
+        .map(|y| {
+            let parts = if scenario.couple { 2.0 } else { 1.0 };
+            LumpScale::new(&scale, parts, scenario.per_tmi, deflator(y * 12))
+        })
+        .collect();
     let exit_at = |p: &Pocket, i: usize, y: usize, value: f64| Exit {
         value,
         basis: p.basis * p.factor.get(y).copied().unwrap_or(1.0) + contrib_by_year[i][y],
@@ -739,6 +840,8 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         tmi: scenario.per_tmi,
         per_deducted: scenario.per_deducted,
         couple: scenario.couple,
+        premiums_before_2017: p.before_2017,
+        lump_scale: Some(&lump_scales[y]),
     };
     let exit = |p: &Pocket, i: usize, value: f64| exit_at(p, i, years, value);
     let mut totals = vec![vec![0.0f64; paths]; years + 1];
@@ -993,14 +1096,14 @@ mod tests {
         }
     }
 
-    fn exit(value: f64, basis: f64, held: f64) -> Exit {
+    fn exit(value: f64, basis: f64, held: f64) -> Exit<'static> {
         Exit {
             value,
             basis,
             held_years: held,
             tmi: 0.11,
             per_deducted: true,
-            couple: false,
+            ..Default::default()
         }
     }
 
@@ -1101,9 +1204,14 @@ mod tests {
             AccountKind::LifeInsurance,
             exit(400_000_00.0, 300_000_00.0, 10.0),
         );
-        let gain = 100_000_00.0;
-        let expected = gain * 0.172 + (gain - 4_600_00.0) * (0.075 * 0.5 + 0.128 * 0.5);
-        assert!((av - expected).abs() < 1e-3);
+        // 17,200 + (50,000 − 4,600) × 7.5% + 50,000 × 12.8%: allowance on the 7.5% share
+        assert!((av - 27_005_00.0).abs() < 1e-3);
+        // €200,000 of those premiums paid before 27/09/2017: two thirds of the gains at 7.5%
+        let mut e = exit(400_000_00.0, 300_000_00.0, 10.0);
+        e.premiums_before_2017 = 200_000_00.0;
+        let (low, high) = (100_000_00.0 * 2.0 / 3.0, 100_000_00.0 / 3.0);
+        let expected = 17_200_00.0 + (low - 4_600_00.0) * 0.075 + high * 0.128;
+        assert!((t(AccountKind::LifeInsurance, e) - expected).abs() < 1e-3);
         // PEL (since 2018): 30%; bank savings account: 31.4%
         assert!((t(AccountKind::Pel, exit(11_000_00.0, 10_000_00.0, 4.0)) - 300_00.0).abs() < 1e-6);
         assert!(
@@ -1144,6 +1252,29 @@ mod tests {
             t(AccountKind::Scpi, exit(40_000_00.0, 50_000_00.0, 6.0)),
             0.0
         );
+    }
+
+    /// A PER capital taken out in one go climbs the brackets.
+    #[test]
+    fn per_lump_sum_climbs_the_brackets() {
+        let tax = crate::rules::income_tax(2025);
+        let [b1, b2, b3, ..] = tax.brackets.map(|(u, _)| u as f64);
+        let scale = LumpScale::new(&tax, 1.0, 0.11, 1.0);
+        let start = (b1 + b2) / 2.0;
+        // Small capital: stays in the 11% bracket.
+        assert!((scale.tax_on(5_000_00.0) - 550_00.0).abs() < 1e-6);
+        // €150,000: the rest of the 11% bracket, all of the 30% one, then 41%.
+        let over = start + 150_000_00.0 - b3;
+        let expected = (b2 - start) * 0.11 + (b3 - b2) * 0.30 + over * 0.41;
+        assert!((scale.tax_on(150_000_00.0) - expected).abs() < 1e-6);
+        let mut e = exit(150_000_00.0, 150_000_00.0, 20.0);
+        assert!((exit_tax_cents(AccountKind::Per, e) - 16_500_00.0).abs() < 1e-6);
+        e.lump_scale = Some(&scale);
+        assert!((exit_tax_cents(AccountKind::Per, e) - expected).abs() < 1e-6);
+        // Couple: twice as wide. Indexed scale: same share of a capital that grew as much.
+        assert!(LumpScale::new(&tax, 2.0, 0.11, 1.0).tax_on(150_000_00.0) < expected);
+        let indexed = LumpScale::new(&tax, 1.0, 0.11, 1.5).tax_on(225_000_00.0);
+        assert!((indexed - expected * 1.5).abs() < 1e-3);
     }
 
     #[test]
@@ -1353,20 +1484,5 @@ mod tests {
         s.goal_cents = Some(1_000_000_00);
         let p = project(&[pos(AccountKind::CurrentAccount, 10_000_00)], &s, 100);
         assert_eq!((p.goal_probability, p.goal_year), (Some(0.0), None));
-    }
-}
-
-#[cfg(test)]
-mod pel_tests {
-    use super::*;
-
-    #[test]
-    fn pel_rate_depends_on_opening_date() {
-        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
-        assert_eq!(pel_rate(d("2020-05-01")), 0.01);
-        assert_eq!(pel_rate(d("2023-06-01")), 0.02);
-        assert_eq!(pel_rate(d("2024-03-01")), 0.0225);
-        assert_eq!(pel_rate(d("2025-03-01")), 0.0175);
-        assert_eq!(pel_rate(d("2026-02-01")), 0.02);
     }
 }
