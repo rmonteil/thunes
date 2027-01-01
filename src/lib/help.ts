@@ -191,6 +191,12 @@ export const STATIC = {
     text: "Aucun droit si, au jour du décès, ton frère ou ta sœur : 1) est célibataire, veuf, divorcé ou séparé ; 2) a plus de 50 ans ou une infirmité qui l'empêche de travailler ; 3) a vécu avec toi les 5 années précédentes.",
     example: "Ta sœur de 62 ans, veuve, qui habite chez toi depuis 2018.",
   },
+  "life.represented": {
+    title: "Vivant ou représenté",
+    text: "Si ta clause dit « vivants ou représentés » et que ce bénéficiaire meurt avant toi, ses enfants reçoivent sa part. Sans ces mots, elle va aux autres bénéficiaires du même rang. Il faut avoir indiqué « enfant de » dans la fiche de ses enfants.",
+    example: "Deux enfants à 50 % : si ta fille décède avant toi, ses deux enfants reçoivent 25 % chacun.",
+    where: "Dans le texte de la clause, chez l'assureur.",
+  },
   "life.charity": {
     source: "inheritance_tax",
     title: "Organisme exonéré",
@@ -237,7 +243,7 @@ export const STATIC = {
   "life.after70": {
     source: "assurance_vie",
     title: "Versé après 70 ans",
-    text: "Les primes versées après les 70 ans de l'assuré : 30 500 € d'abattement en tout, partagés entre les bénéficiaires taxables, puis droits de succession selon le lien de parenté. Les gains de ces versements sont exonérés.",
+    text: "Les primes versées après les 70 ans de l'assuré : 30 500 € d'abattement en tout, partagés entre les bénéficiaires taxables, puis droits de succession selon le lien de parenté. Les gains de ces versements sont exonérés. Sur un PER, c'est l'âge au décès qui compte : après 70 ans, tout le capital est taxé au-delà de 30 500 €, gains compris.",
     example: "50 000 € versés à 75 ans, devenus 65 000 € au décès : seuls 50 000 − 30 500 = 19 500 € sont taxables.",
     where: "Relevé annuel ou historique des versements du contrat (date de chaque versement).",
   },
@@ -248,9 +254,9 @@ export const STATIC = {
     example: "Tu donnes 120 000 € à ta fille : 100 000 € sans droits, les 20 000 € restants taxés à 5 à 20 %.",
   },
   "gift.form": {
-    source: "gift_exemptions",
+    source: ["gift_exemptions", "cash_gifts_2027"],
     title: "Forme du don",
-    text: "Donation-partage ou donation simple : chez le notaire. Don manuel (virement, chèque, titres) : à déclarer aux impôts sur impots.gouv.fr (formulaire 2735). Don familial de sommes d'argent : 31 865 € de plus sans droits si tu as moins de 80 ans et que le bénéficiaire est majeur. Don pour un logement neuf ou des travaux de rénovation énergétique : jusqu'à 100 000 € de plus par donateur (300 000 € au plus par bénéficiaire), versé avant fin 2026. Présent d'usage : cadeau d'anniversaire ou de mariage proportionné à tes revenus, sans déclaration.",
+    text: "Donation-partage ou donation simple : chez le notaire. Don manuel (virement, chèque, titres) : à déclarer aux impôts sur impots.gouv.fr (formulaire 2735). Don familial de sommes d'argent à un majeur : 70 000 € de plus sans droits en 2027, à tout âge, puis 6 % (les autres années : 31 865 € et moins de 80 ans). Don pour un logement neuf ou des travaux de rénovation énergétique : seulement pour les dons versés du 15/02/2025 au 31/12/2026. Présent d'usage : cadeau d'anniversaire ou de mariage proportionné à tes revenus, sans déclaration.",
     example: "20 000 € virés à ton fils de 25 ans : don familial de sommes d'argent, déclaré dans le mois.",
   },
   "gift.object": {
@@ -677,13 +683,13 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
   gross: {
     title: "Comptes et biens de la personne",
     source: "marriage_contract",
-    text: "Sa part de chaque compte et de chaque bien, à leur valeur d'aujourd'hui, sans l'assurance vie ni le PER (versés à part). Mariés sans contrat : la moitié de ce qui a été acheté, et ce qu'il a reçu par donation ou héritage en entier ; communauté universelle : la moitié de tout. Un usufruit s'éteint au décès et ne compte pas.",
+    text: "Sa part de chaque compte et de chaque bien, à leur valeur d'aujourd'hui, sans l'assurance vie ni le PER d'assurance (versés à part). Mariés sans contrat : la moitié de ce qui a été acheté, et ce qu'il a reçu par donation ou héritage en entier ; communauté universelle : la moitié de tout. Un usufruit s'éteint au décès et ne compte pas.",
     example: "Moitié d'un appartement à 400 000 € + livret de 20 000 € : 220 000 €.",
   },
   main_home: {
     source: "inheritance_calculation",
     title: "Abattement de 20 % sur la résidence principale",
-    text: "Si le conjoint, le partenaire de PACS, un enfant mineur ou un enfant majeur protégé vit encore dans la résidence principale au décès, sa valeur est réduite de 20 % pour le calcul des droits.",
+    text: "Si le conjoint, le partenaire de PACS, un enfant mineur, ou un enfant majeur protégé ou handicapé vit encore dans la résidence principale au décès, sa valeur est réduite de 20 % pour le calcul des droits. Thunes compte les enfants de ton foyer, et le handicap indiqué dans leur fiche.",
     example: "Part de 250 000 € de la résidence principale : 200 000 € retenus.",
   },
   debts: {
@@ -700,7 +706,7 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
   allowance: {
     source: "inheritance_tax",
     title: "Abattement",
-    text: "Part reçue sans droits : 100 000 € par enfant et par parent, diminués des donations de moins de 15 ans. Le conjoint marié ou pacsé est exonéré.",
+    text: "Part reçue sans droits : 100 000 € par enfant et par parent, diminués des donations de moins de 15 ans. Ceux qui remplacent un enfant décédé, ou qui renonce, se partagent ce qui reste de son abattement. Le conjoint marié ou pacsé est exonéré.",
     example: "Donation de 40 000 € il y a 6 ans : il reste 60 000 € d'abattement.",
   },
 };
@@ -714,18 +720,16 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
     example: "Tu as donné 40 000 € à ta fille en 2020 : il te reste 60 000 € jusqu'en 2035, puis à nouveau 100 000 €.",
   },
   family_cash: {
-    source: "gift_exemptions",
+    source: ["gift_exemptions", "gift_tax", "cash_gifts_2027"],
     title: "Le don d'argent en plus (don familial)",
-    text: "31 865 € de plus, seulement en argent (virement, chèque), si le donateur a moins de 80 ans et que le bénéficiaire est majeur (ou émancipé). Pour un enfant, un petit-enfant, un arrière-petit-enfant, ou un neveu ou une nièce si tu n'as pas de descendant. Il s'ajoute à l'abattement et se recharge aussi tous les 15 ans.",
-    example: "Un parent de 60 ans peut virer 131 865 € à son fils de 25 ans sans droits : 100 000 € d'abattement + 31 865 €.",
+    text: "Pour un don d'argent fait en 2027 à un majeur (ou émancipé) : 70 000 € sans droits par donateur, quel que soit son âge, dans la limite de 300 000 € reçus par personne. Au-delà, 6 % jusqu'à 150 000 € (5 % si le bénéficiaire verse au moins 1,1 % de la somme à certains organismes d'intérêt général), et cette part n'entame pas l'abattement. Les autres années : 31 865 € et un donateur de moins de 80 ans. Pour un enfant, un petit-enfant, un arrière-petit-enfant, ou un neveu ou une nièce si tu n'as pas de descendant. L'enveloppe se recharge 15 ans après chaque don.",
+    example: "Un parent de 85 ans donne 90 000 € à sa fille en 2027 : 70 000 € sans droits, 20 000 € à 6 %, soit 1 200 €. S'il avait donné 30 000 € en 2025, il resterait 40 000 € sans droits.",
     where: "À déclarer dans le mois sur impots.gouv.fr (ou formulaire 2735).",
   },
   housing: {
     source: "gift_exemptions",
     title: "Le don pour un logement neuf ou des travaux",
-    text: "Jusqu'à 100 000 € de plus par donateur (300 000 € au plus pour un même bénéficiaire), en argent versé jusqu'au 31/12/2026. Le bénéficiaire doit s'en servir dans les 6 mois pour acheter un logement neuf ou sur plan, ou pour des travaux de rénovation énergétique de sa résidence principale éligibles à MaPrimeRénov'. Le logement doit rester sa résidence principale (ou être loué comme telle) 5 ans. Pas de condition d'âge. Vérifié le 11/12/2026 : aucune prolongation votée au-delà du 31/12/2026.",
-    example: "Tes deux parents peuvent chacun donner 100 000 € à ton fils pour son appartement neuf, sans droits, en plus de leurs abattements.",
-    where: "Formulaire papier de don manuel, à envoyer en double au service des impôts chargé de l'enregistrement.",
+    text: "Dispositif terminé : il valait pour l'argent versé du 15/02/2025 au 31/12/2026, jusqu'à 100 000 € par donateur et 300 000 € par bénéficiaire, à un enfant, petit-enfant ou arrière-petit-enfant (à défaut, un neveu ou une nièce). Le bénéficiaire devait s'en servir dans les 6 mois pour un logement neuf ou des travaux de rénovation énergétique de sa résidence principale, à garder 5 ans. Enregistre ici les dons déjà faits : ils n'entament pas l'abattement.",
   },
   amount: {
     source: "gift_tax",
@@ -799,7 +803,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   bequests: {
     title: "Legs particuliers",
     source: ["will", "inheritance_tax"],
-    text: "Un bien précis ou une somme laissés par testament à une personne. Le légataire ne paie pas les dettes de la succession, mais il paie des droits selon son lien avec toi (60 % pour quelqu'un sans lien de parenté, après 1 594 €). Un legs à un enfant s'ajoute à sa part ; un legs au conjoint compte dans ses droits. Avec des enfants, les legs ne peuvent pas dépasser la quotité disponible (la moitié avec un enfant, un tiers avec deux, un quart avec trois ou plus) : au-delà, Thunes les réduit.",
+    text: "Un bien précis ou une somme laissés par testament à une personne. Le légataire ne paie pas les dettes de la succession, mais il paie des droits selon son lien avec toi (60 % pour quelqu'un sans lien de parenté, après 1 594 €). Un legs à un enfant s'ajoute à sa part ; un legs au conjoint compte dans ses droits. Avec des enfants, les legs ne peuvent pas dépasser la quotité disponible (la moitié avec un enfant, un tiers avec deux, un quart avec trois ou plus) ; sans enfant, un conjoint marié garde au moins un quart. Au-delà, Thunes les réduit.",
     example: "Ta montre à ton filleul et 10 000 € à une amie : ils sortent de la succession, tes enfants se partagent le reste.",
     where: "Dans ton testament (olographe ou chez le notaire).",
   },
@@ -822,7 +826,7 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   option: {
     source: ["heirs_with_children", "demembrement"],
     title: "Le choix du conjoint",
-    text: "Avec des enfants communs, le conjoint marié choisit au décès. Sans réponse de sa part dans les 3 mois après qu'un héritier le lui a demandé, c'est l'usufruit de tout. L'usufruit vaut d'autant moins qu'il est âgé (barème fiscal) : les enfants paient des droits sur la nue-propriété, puis récupèrent tout à son décès sans droits. Le quart en pleine propriété n'est pas taxé au premier décès (le conjoint est exonéré), mais il l'est au second, quand les enfants en héritent.",
+    text: "Avec des enfants communs, le conjoint marié choisit au décès. Sans réponse de sa part dans les 3 mois après qu'un héritier le lui a demandé, c'est l'usufruit de tout. L'usufruit vaut d'autant moins qu'il est âgé (barème fiscal) : les enfants paient des droits sur la nue-propriété, puis récupèrent tout à son décès sans droits. Le quart en pleine propriété n'est pas taxé au premier décès (le conjoint est exonéré), mais il l'est au second, quand les enfants en héritent. Ce quart se calcule en ajoutant les donations que les enfants ont reçues en avance sur leur part.",
     example: "Conjoint de 65 ans, usufruit de tout : les enfants sont taxés sur 60 % de l'héritage aujourd'hui, et sur rien de plus au second décès.",
   },
   recipients: {
@@ -878,9 +882,23 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
     title: "Un enfant d'une autre union",
     text: "S'il y a un enfant qui n'est pas celui des deux, le conjoint marié n'a plus le choix de l'usufruit : il reçoit 1/4 en pleine propriété. Une donation au dernier vivant peut lui donner plus, mais cet enfant garde des recours sur sa réserve : fais-toi conseiller par un notaire.",
   },
+  renounce: {
+    source: ["inheritance_tax", "inheritance_allowances"],
+    title: "Et s'il renonce à l'héritage ?",
+    text: "Un héritier peut refuser sa part. Ses enfants la reçoivent à sa place et se partagent son abattement : l'héritage saute une génération avec une seule fois les droits. Sans enfant, sa part va aux autres héritiers. Renoncer à l'héritage ne change rien aux assurances vie.",
+    example: "Ta fille renonce à 200 000 € : ses deux enfants reçoivent 100 000 € chacun, avec 50 000 € d'abattement chacun.",
+    where: "Au tribunal ou chez un notaire, après le décès seulement.",
+  },
+  securities_per: {
+    source: "per",
+    title: "PER compte-titres",
+    text: "Il existe deux sortes de PER. Le PER d'assurance (le plus courant) a une clause bénéficiaire. Le PER ouvert en banque ou chez un courtier est un compte-titres : pas de clause, il entre dans ta succession avec tes autres comptes.",
+    where: "Contrat ou relevé annuel : « contrat d'assurance de groupe » pour un PER d'assurance, « compte-titres » sinon.",
+  },
   limits: {
+    source: ["heirs_without_children", "heirs_orders"],
     title: "Ce que Thunes ne calcule pas",
-    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, la réserve du conjoint sans enfant, les dettes autres que les crédits et le droit de retour des parents sur ce qu'ils t'ont donné. Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, les dettes autres que les crédits, et les droits de retour : celui des parents sur ce qu'ils t'ont donné, celui des frères et sœurs sur la moitié des biens de famille quand le défunt marié n'a ni enfant ni parent. Côté assurance vie, les contrats « vie-génération » et les unités de compte réservées (loi de finances pour 2027). Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
   },
   matrimonial: {
     source: "marriage_contract",
@@ -1387,13 +1405,13 @@ export const PEOPLE_HELP = {
   family_side: {
     source: "heirs_orders",
     title: "Côté de ton père ou de ta mère",
-    text: "Sans enfant, sans parents ni frères et sœurs (ni neveux), ton héritage est coupé en deux : une moitié pour la famille de ton père, une moitié pour celle de ta mère. Dans chaque moitié, les grands-parents passent avant les oncles et tantes, qui passent avant les cousins. Avec un seul parent en vie et sans frère ni sœur, il reçoit la moitié, l'autre va à la famille de l'autre côté.",
-    example: "Ta grand-mère maternelle et deux cousins côté paternel : elle reçoit 1/2, chaque cousin 1/4.",
+    text: "Sans enfant, sans parents ni frères et sœurs (ni neveux), tes grands-parents héritent : une moitié pour chaque côté, ou tout s'il n'en reste que d'un côté. Ce n'est que si aucun n'est en vie que viennent les oncles et tantes, puis les cousins, une moitié pour la famille de ton père et une moitié pour celle de ta mère. Un seul parent en vie, sans frère ni sœur : il reçoit tout, sauf si un grand-parent de l'autre côté vit encore (moitié chacun).",
+    example: "Ta grand-mère maternelle et deux cousins côté paternel : elle reçoit tout.",
   },
   parent_of: {
     source: ["heirs_orders", "inheritance_allowances"],
     title: "Enfant de qui",
-    text: "Quand un enfant, un frère ou une sœur meurt avant toi, ses propres enfants héritent à sa place et se partagent sa part (la représentation). Ils prennent aussi son abattement et son barème : un neveu qui remplace ta sœur décédée a sa part des 15 932 € et paie 35 à 45 %, pas 55 %. Pour le don d'argent de 31 865 € à un petit-neveu, son parent doit être décédé.",
+    text: "Quand un enfant, un frère ou une sœur meurt avant toi, ses propres enfants héritent à sa place et se partagent sa part (la représentation). Ils prennent aussi son abattement et son barème : un neveu qui remplace ta sœur décédée a sa part des 15 932 € et paie 35 à 45 %, pas 55 %. Pour le don familial d'argent à un petit-neveu, son parent doit être décédé.",
     example: "Ta sœur décédée avait deux enfants : chacun reçoit la moitié de sa part et 7 966 € d'abattement.",
     where: "Ajoute aussi la personne décédée, avec sa date de décès, pour que Thunes sache qui remplacer.",
   },

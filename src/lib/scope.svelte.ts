@@ -146,7 +146,7 @@ export const RELATION_HINTS: Partial<Record<Person["relation"], string>> = {
   neveu_niece: "7 967 € sans droits puis 55 %. Héritier à la place d'un frère ou d'une sœur décédé : taxé comme lui (15 932 €, 35 à 45 %).",
   oncle_tante: "Parent au 3e degré : 55 %, sans abattement sur les donations (1 594 € sur un héritage).",
   cousin: "Parent au 4e degré : 55 %, sans abattement sur les donations (1 594 € sur un héritage).",
-  petit_neveu: "Parent au 4e degré : 55 %. Don d'argent de 31 865 € possible si son parent est décédé et que tu n'as pas de descendant.",
+  petit_neveu: "Parent au 4e degré : 55 %. Don familial d'argent (70 000 € en 2027, 31 865 € sinon) possible si son parent est décédé et que tu n'as pas de descendant.",
   grand_oncle: "Parent au 4e degré : 55 %, sans abattement sur les donations (1 594 € sur un héritage).",
   parent_eloigne: "Au-delà du 4e degré (enfant de cousin, petit-cousin…) : 60 %. Hérite encore jusqu'au 6e degré.",
   autre: "Ami, filleul, famille de ton conjoint : 60 %, aucun abattement sur les donations (1 594 € sur un héritage).",

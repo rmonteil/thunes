@@ -28,11 +28,13 @@
   let picked = $state(0);
   /** Deaths simulated today, or in 10, 20 or 30 years (values grown at their expected return). */
   let years = $state(0);
+  /** Heirs assumed to renounce the estate (simulation): their descendants take their place. */
+  let renounced = $state<number[]>([]);
   const values = $derived(years ? `aux valeurs estimées dans ${years} ans` : "aux valeurs d'aujourd'hui");
 
   async function load() {
     try {
-      data = await api.transmissionOverview(years);
+      data = await api.transmissionOverview(years, $state.snapshot(renounced));
       error = "";
       if (picked >= data.events.length) picked = 0;
     } catch (e) {
@@ -42,6 +44,7 @@
   $effect(() => {
     void refreshKey;
     void years;
+    void renounced.length;
     load();
   });
 
@@ -51,6 +54,12 @@
   const lateSpouse = $derived(spouse ? undefined : people.list.find((p) => p.relation === "conjoint" && p.death_date));
   const married = $derived(!!spouse && (setup?.union === null || isMarried(setup?.union)));
   const event = $derived<DeathEvent | undefined>(data?.events[picked]);
+  /** Who can renounce at the death shown: its heirs, and those already ticked. */
+  const canRenounce = $derived([
+    ...new Set([...renounced, ...(event?.succession?.estate.devolution?.heirs ?? []).filter((h) => h.represents === null).map((h) => h.person_id)]),
+  ]);
+  const toggleRenounce = (id: number) =>
+    (renounced = renounced.includes(id) ? renounced.filter((x) => x !== id) : [...renounced, id]);
   const name = (id: number | null | undefined) => (id === null || id === undefined ? "?" : (personById(id)?.name ?? "?"));
   /** Short labels ("Décès de Robin", "Robin puis Léa"); the full order is said in the sentence below. */
   const scenarios = $derived(
@@ -166,6 +175,12 @@
             Si {name(event.deceased_id)} décédait aujourd'hui, {setup?.provision ? (married ? "avec la donation au dernier vivant indiquée" : "avec le testament indiqué") : "sans testament"}.
           {/if}
         </p>
+        {#if renounced.length}
+          <p class="warning small" role="status">
+            Simulation : {list(renounced.map((id) => name(id)))} {renounced.length > 1 ? "renoncent" : "renonce"} à l'héritage.
+            <button class="link" onclick={() => (renounced = [])}>Revenir à la réalité</button>
+          </p>
+        {/if}
         {#if synthesis}<p class="synthesis">{synthesis}</p>{/if}
 
         <div class="kpis">
@@ -254,7 +269,7 @@
         {#if succ && !succ.estate.complete}
           <p class="muted small">
             {#if succ.deceased_id === me?.id}
-              Sans enfant, d'autres proches peuvent hériter : tes parents, frères et sœurs (ou leurs enfants), sinon tes grands-parents, oncles, tantes et cousins, une moitié côté de ton père et une moitié côté de ta mère. Renseigne-les, avec leur côté. Les droits sont un minimum.
+              Sans enfant, d'autres proches peuvent hériter : tes parents, frères et sœurs (ou leurs enfants), sinon tes grands-parents, et si aucun n'est en vie tes oncles, tantes et cousins. Renseigne-les, avec leur côté. Les droits sont un minimum.
             {:else}
               Sans enfant, d'autres proches de {name(succ.deceased_id)} peuvent hériter (ses parents, frères et sœurs) : Thunes ne suit que ta famille. Les droits sont un minimum.
             {/if}
@@ -391,9 +406,17 @@
       {:else}
         <span class="chip">Pas de conjoint dans ton foyer : tes héritiers sont tes enfants (ou leurs enfants), sinon tes parents et tes frères et sœurs (ou leurs enfants), sinon tes grands-parents, oncles, tantes et cousins.</span>
       {/if}
+      {#if canRenounce.length}
+        <span class="chip" role="group" aria-label="Simuler une renonciation">
+          Et si… renonçait à l'héritage <Help entry={ESTATE_HELP.renounce} />
+          {#each canRenounce as id (id)}
+            <button class="link" aria-pressed={renounced.includes(id)} onclick={() => toggleRenounce(id)}>{renounced.includes(id) ? "✓ " : ""}{name(id)}</button>
+          {/each}
+        </span>
+      {/if}
       {#if giftable > 0}
         <span class="chip">
-          Encore donnable sans droits, en argent : <b class="num good">{money0(giftable)}</b>
+          Encore donnable sans droits : <b class="num good">{money0(giftable)}</b>
           <button class="link" onclick={() => openTransmission("donations")}>Donations</button>
         </span>
       {/if}

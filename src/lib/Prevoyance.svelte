@@ -157,7 +157,7 @@
         const kinship: Kinship = person !== null ? kinshipOf(c.insured_id, person) : r.who === "heirs" ? "ligne_directe" : "autre";
         c.beneficiaries.push({
           rank: r.rank, person_id: person, label, kinship, share_bp: Math.round(pct * 100), right: "pleine_propriete",
-          birth_date: null, accepted: false, exemption: "aucune", disabled: false,
+          birth_date: null, accepted: false, exemption: "aucune", disabled: false, represented: false,
         });
       }
     }
