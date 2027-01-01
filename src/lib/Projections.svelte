@@ -740,6 +740,7 @@
             <li>Compte-titres, crypto, livrets bancaires : 31,4 %.</li>
             <li>PEL et CEL : 30 %, même ouverts avant 2018.</li>
             <li>Assurance vie : 30 % avant 8 ans. Après, 17,2 %, plus 7,5 % sur les gains au-delà de 4 600 € (9 200 € en imposition commune) ; 12,8 % pour la part des versements au-delà de 150 000 €, tous tes contrats comptés ensemble.</li>
+            <li>Or et métaux précieux : 11,5 % du prix, ou 36,2 % de la plus-value (moins 5 % par an après 2 ans) si c'est moins. Taux de 36,2 % à confirmer.</li>
             <li>PER retiré en une fois : versements déduits imposés au barème, tranche après tranche, plus 31,4 % sur les gains.</li>
             <li>Livrets réglementés et résidence principale : exonérés. Autre bien immobilier : plus-value comme sur sa fiche, selon les années de détention.</li>
           </ul>

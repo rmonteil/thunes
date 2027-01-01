@@ -753,6 +753,7 @@
           {#if a.acre}
             {@const until = acreUntil(a)}
             <p class="muted small">{until ? `Cotisations réduites jusqu'au ${longDate(until)}, puis taux normal.` : a.rate_override !== null ? "Ton taux particulier remplace l'ACRE." : "Indique ta date de début d'activité : l'ACRE court à partir d'elle."}</p>
+            {#if a.regime === "micro_cipav"}<p class="field-warn">À confirmer auprès de l'Urssaf : le taux de l'ACRE pour la Cipav.</p>{/if}
           {/if}
         {/if}
         <label class="check"><input type="checkbox" bind:checked={a.vat_liable} /> Je facture la TVA <Help entry={H.vat_liable} /></label>
