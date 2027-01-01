@@ -192,8 +192,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             name: p.name.clone(),
             birth_date: p.birth_date,
             counted: p.in_household
-                && p.age_at(NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today))
-                    .is_none_or(|a| a < 21),
+                && thunes_core::salary::counted_child(p.birth_date, year),
             in_household: p.in_household,
         })
         .collect();

@@ -68,14 +68,15 @@ fn alive(p: &Person) -> bool {
 }
 
 /// Estimated tax household: a married or PACS couple is taxed jointly, otherwise
-/// each one alone; children under 21 are dependents (attached to
-/// « Moi » (me) for an unmarried cohabiting couple). Also returns « vit seul » (lives alone, case T).
+/// each one alone; children under 21 on 1 January are dependents (attached to
+/// « Moi » (me) for an unmarried cohabiting couple). Also returns « vit seul »
+/// (lives alone, case T) and whether the parent is widowed.
 fn tax_household(
     persons_all: &[Person],
     scope_persons: &[i64],
     union: Option<Union>,
     today: NaiveDate,
-) -> (Vec<i64>, u32, bool) {
+) -> (Vec<i64>, u32, bool, bool) {
     let me = persons_all
         .iter()
         .find(|p| p.relation == Relation::Me && alive(p));
@@ -100,12 +101,20 @@ fn tax_household(
         persons_all
             .iter()
             .filter(|p| p.relation == Relation::Child && alive(p) && p.in_household)
-            .filter(|p| p.age_at(today).is_none_or(|a| a < 21))
+            .filter(|p| salary::counted_child(p.birth_date, today.year()))
             .count() as u32
     } else {
         0
     };
-    (adults, children, spouse.is_none())
+    // Widowed since a previous year: the couple's parts are kept with children.
+    let widowed = joint
+        && spouse.is_none()
+        && me.is_some_and(|m| m.id == reference)
+        && persons_all.iter().any(|p| {
+            p.relation == Relation::Spouse
+                && p.death_date.is_some_and(|d| d.year() < today.year())
+        });
+    (adults, children, spouse.is_none(), widowed)
 }
 
 /// Tax of the tax household and the adults of that household aged 70 or over (their
@@ -124,7 +133,7 @@ impl HouseholdTax {
 }
 
 /// Conservative ratio from net paid (after withholding tax) to net taxable,
-/// for salaries and pensions entered in the budget.
+/// for salaries entered in the budget.
 const NET_PAID_TO_TAXABLE: f64 = 1.10;
 
 /// Tax of the scope's tax household: the avis d'impôt if entered, otherwise
@@ -135,7 +144,7 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
     let people = s.list_persons()?;
     let persons = scope.resolve_persons(&people);
     let profile = s.finance_profile()?;
-    let (adults, children, lives_alone) =
+    let (adults, children, lives_alone, widowed) =
         tax_household(&people, &persons, s.couple_union()?, today);
     let by_slips = salary::taxable_by_person(&s.list_payslips()?, today);
     // Self-employment invoices: income after the micro allowance; with the versement
@@ -143,6 +152,15 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
     let by_invoices =
         thunes_core::freelance::income_by_person(&s.list_activities()?, &s.list_invoices()?, today);
     let retirement = s.retirement_records()?;
+    let notice = s.tax_notice()?;
+    // Pensions: net before tax → taxable (deductible CSG), same ratio as the PER
+    // exit; the withholding rate of the notice brings back the net before tax.
+    let withholding = notice
+        .as_ref()
+        .and_then(|n| n.withholding_rate)
+        .filter(|r| (0.0..0.5).contains(r))
+        .unwrap_or(0.0);
+    let pension_to_taxable = salary::per::PENSION_TAXABLE_PER_NET / (1.0 - withholding);
     let me = s.me()?;
     // Household lines without a person (rent, pensions): attached to the household of « Moi » (me).
     let shared_to = (adults.len() == 2 || adults.contains(&me)).then(|| adults[0]);
@@ -163,7 +181,7 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
                     // micro-foncier: 30% allowance
                     IncomeKind::Rents => other += annual * 0.70,
                     // Pensions grossed up to net taxable, then the allowance is applied for the whole household
-                    IncomeKind::Pension => pensions += annual * NET_PAID_TO_TAXABLE,
+                    IncomeKind::Pension => pensions += annual * pension_to_taxable,
                     // The payslips already give the salaries; lines without a person stay with the household.
                     _ if slips.is_some() || l.person_id.is_none() => {}
                     // Self-employment income without invoices is taken as is (taxable profit).
@@ -186,7 +204,7 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
                     .filter(|r| r.status == thunes_core::retirement::Status::Retired)
                 && let Some(m) = r.current_pension_cents
             {
-                pensions += m as f64 * 12.0 * NET_PAID_TO_TAXABLE;
+                pensions += m as f64 * 12.0 * pension_to_taxable;
             }
             PersonIncome {
                 salaries_cents: salaries.round() as Cents,
@@ -200,15 +218,26 @@ pub fn household_tax(s: &Store, scope: &Scope, today: NaiveDate) -> Result<House
         .filter_map(|p| by_invoices.get(p))
         .map(|st| st.liberatoire_base_cents)
         .sum();
-    let household = TaxHousehold {
+    let year = today.year();
+    // 65 or over on 31 December: special allowance on modest incomes.
+    let seniors = adults
+        .iter()
+        .filter_map(|id| people.iter().find(|p| p.id == *id)?.birth_date)
+        .filter(|b| b.year() + 65 <= year)
+        .count() as u32;
+    let mut household = TaxHousehold {
         adults: adults.len() as u32,
         children,
         lives_alone,
-        taxable_cents: salary::household_taxable(&incomes, today.year()),
+        widowed,
+        taxable_cents: 0,
         effective_rate_extra_cents: extra,
         income_year: today.year(),
     };
-    let notice = s.tax_notice()?;
+    let exempt = notice
+        .as_ref()
+        .is_some_and(|n| salary::untaxed_notice(&household, n, year - 1));
+    household.taxable_cents = salary::household_taxable_with(&incomes, year, exempt, seniors);
     let per_too_old = adults
         .iter()
         .copied()
@@ -295,7 +324,7 @@ fn household_advice(
     let ht = household_tax(s, scope, today)?;
     let accounts = s.list_accounts()?;
     // The year's contributions to the PERs of the tax household's adults under 70.
-    let per_paid: Cents = ind
+    let young: Vec<_> = ind
         .ceilings
         .per
         .iter()
@@ -303,8 +332,19 @@ fn household_advice(
             p.person_id
                 .is_none_or(|id| ht.adults.contains(&id) && !ht.per_too_old.contains(&id))
         })
-        .map(|p| p.paid_this_year_cents)
-        .sum();
+        .collect();
+    let per_paid: Cents = young.iter().map(|p| p.paid_this_year_cents).sum();
+    let per_paid_last_year: Cents = young.iter().map(|p| p.paid_last_year_cents).sum();
+    // A spouse outside the scope has at least the floor (shared by the couple).
+    let floor = thunes_core::rules::per_bounds(today.year()).0;
+    let others = ht
+        .adults
+        .iter()
+        .filter(|id| !ht.per_too_old.contains(id))
+        .filter(|id| !young.iter().any(|p| p.person_id == Some(**id)))
+        .count() as Cents;
+    let per_ceiling: Cents =
+        young.iter().map(|p| p.ceiling_cents).sum::<Cents>() + others * floor;
     let weights = s.owner_shares(scope)?;
     let projects = crate::projects::summary_for(s, scope, today)?;
     let held = |k: AccountKind| {
@@ -327,6 +367,8 @@ fn household_advice(
         per_too_old: ht.all_too_old(),
         per_too_old_persons: ht.per_too_old.clone(),
         per_paid_cents: per_paid,
+        per_paid_last_year_cents: per_paid_last_year,
+        per_ceiling_estimate_cents: (!ht.adults.is_empty()).then_some(per_ceiling),
         per_exit: Some(per_exit(s, &ht, today)),
         has_pee: held(AccountKind::EmployeeSavings),
         has_per: held(AccountKind::Per),
@@ -707,16 +749,16 @@ mod tests {
         let today = Local::now().date_naive();
         assert_eq!(
             tax_household(&people, &[me, lea.id], Some(Union::CivilPartnership), today),
-            (vec![me, lea.id], 1, false)
+            (vec![me, lea.id], 1, false, false)
         );
         // Unmarried cohabiting: each alone, children attached to « Moi », no case T
         assert_eq!(
             tax_household(&people, &[me], Some(Union::Cohabiting), today),
-            (vec![me], 1, false)
+            (vec![me], 1, false, false)
         );
         assert_eq!(
             tax_household(&people, &[lea.id], Some(Union::Cohabiting), today),
-            (vec![lea.id], 0, false)
+            (vec![lea.id], 0, false, false)
         );
         assert_eq!(
             tax_household(&people, &[lea.id], Some(Union::MarriedCommunity), today)
@@ -754,7 +796,7 @@ mod tests {
             .expect("estimated tax");
         assert_eq!(
             t.taxable_cents,
-            tax::taxable_from_pensions(&[33_000_00], today.year())
+            tax::taxable_from_pensions(&[31_050_00], today.year())
         );
         assert!(t.tax_cents > 0 && t.marginal_rate >= 0.11);
         // Employee with payslips and a studio rented at €750 per month (household line):

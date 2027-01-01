@@ -221,11 +221,17 @@ fn vat_thresholds_and_prorated_ceiling() {
         st.vat_threshold_cents,
         Some((37_500_00f64 * 184.0 / 365.0).round() as Cents)
     );
-    assert!(
-        r.alerts
-            .iter()
-            .any(|x| x.level == "urgent" && x.title.contains("TVA"))
-    );
+    // €22,000 is over the prorated increased threshold but under €41,250: to
+    // check with the tax office, not announced as due (audit, 2026-10-01 case).
+    assert!(r.alerts.iter().any(|x| x.level == "attention" && x.title.contains("à vérifier")));
+    assert!(r.alerts.iter().all(|x| x.kind != "tva_due"));
+    let big = vec![inv(1, "2026-07-01", 42_000_00, Some("2026-07-10"))];
+    let a = Activity {
+        started_on: Some(d("2026-07-01")),
+        ..bnc()
+    };
+    let r = report(&[a], &big, &[1], today);
+    assert!(r.alerts.iter().any(|x| x.level == "urgent" && x.kind == "tva_due"));
     // recent activity: income tax on the elapsed months, annualized
     assert!(r.persons[0].basis.contains("derniers mois"));
 }
@@ -692,17 +698,100 @@ fn imported_invoices_go_to_the_activity_of_their_date_or_siret() {
     assert!(i.to_check(Some(&acts[1]), d("2026-12-07")).is_empty());
 }
 
+/// Official examples of entreprendre.service-public.gouv.fr F23257.
+#[test]
+fn first_declaration_of_a_new_activity() {
+    let monthly = Activity {
+        started_on: Some(d("2026-03-06")),
+        ..bnc()
+    };
+    let paid = [
+        inv(1, "2026-03-10", 1_000_00, Some("2026-03-20")),
+        inv(2, "2026-06-10", 500_00, Some("2026-06-20")),
+    ];
+    let paid: Vec<&Invoice> = paid.iter().collect();
+    // In April, nothing to declare yet: one running period.
+    let ds = declarations(&monthly, &paid, d("2026-04-10"));
+    assert_eq!(ds.len(), 1);
+    assert!(ds[0].running);
+    assert_eq!(ds[0].deadline, d("2026-07-31"));
+    let ds = declarations(&monthly, &paid, d("2026-07-05"));
+    assert_eq!(ds[0].label, "mars à juin 2026");
+    assert_eq!(ds[0].deadline, d("2026-07-31"));
+    assert_eq!(ds[0].revenue_cents, 1_500_00);
+    assert_eq!(ds[1].label, "juillet 2026");
+    // Then every month.
+    let ds = declarations(&monthly, &paid, d("2026-08-05"));
+    assert_eq!(ds[0].label, "juillet 2026");
+    assert_eq!(ds[0].deadline, d("2026-08-31"));
+    let quarterly = Activity {
+        started_on: Some(d("2026-04-12")),
+        quarterly: true,
+        ..bnc()
+    };
+    let ds = declarations(&quarterly, &[], d("2026-10-02"));
+    assert_eq!(ds[0].label, "avril à septembre 2026");
+    assert_eq!(ds[0].deadline, d("2026-10-31"));
+    // Stopped before: declared the month after the end.
+    let stopped = Activity {
+        ended_on: Some(d("2026-04-15")),
+        ..monthly
+    };
+    let ds = declarations(&stopped, &paid, d("2026-05-02"));
+    assert_eq!((ds[0].from, ds[0].deadline), (d("2026-03-06"), d("2026-05-31")));
+}
+
+/// Rates changed on 1 October 2022 and 1 July 2024, not on 1 January.
+#[test]
+fn past_rates_are_dated_to_the_day() {
+    let a = Activity {
+        started_on: Some(d("2020-01-01")),
+        ..bnc()
+    };
+    assert_eq!(split(&a, 30_000_00, d("2023-06-01")).social_cents, 6_330_00);
+    for (regime, day, rate) in [
+        (Regime::MicroBnc, "2022-09-30", 0.22),
+        (Regime::MicroBnc, "2022-10-01", 0.211),
+        (Regime::MicroBnc, "2024-06-30", 0.211),
+        (Regime::MicroBnc, "2024-07-01", 0.231),
+        (Regime::MicroCipav, "2024-03-01", 0.212),
+        (Regime::MicroCipav, "2024-07-01", 0.232),
+        (Regime::MicroSales, "2022-11-01", 0.123),
+        (Regime::MicroServices, "2022-11-01", 0.212),
+        (Regime::MicroBnc, "2027-01-01", 0.256),
+    ] {
+        assert_eq!(regime.social_rate(d(day)), rate, "{regime:?} {day}");
+    }
+}
+
+/// Chamber tax of a craftsman: 0.48 % of services, only above €5,000 a year.
+#[test]
+fn chamber_tax_of_craftsmen() {
+    let a = Activity {
+        regime: Regime::MicroServices,
+        artisan: true,
+        ..bnc()
+    };
+    let day = d("2026-06-01");
+    let without = split(&a, 4_000_00, day);
+    assert_eq!(split_in_year(&a, 4_000_00, day, 4_000_00), without);
+    let with = split_in_year(&a, 4_000_00, day, 40_000_00);
+    assert_eq!(with.cfp_cents - without.cfp_cents, 19_20);
+    assert_eq!(without.net_cents - with.net_cents, 19_20);
+    assert_eq!(split_in_year(&bnc(), 4_000_00, day, 40_000_00), split(&bnc(), 4_000_00, day));
+}
+
 #[test]
 fn creation_deadlines() {
     assert_eq!(acre_request_deadline(d("2026-11-01")), d("2026-12-31"));
     // Example of entreprendre.service-public.gouv.fr: September 2026 → 30 December 2026.
     assert_eq!(
         liberatoire_option_deadline(d("2026-09-14")),
-        d("2026-12-31")
+        d("2026-12-30")
     );
     assert_eq!(
         liberatoire_option_deadline(d("2026-11-01")),
-        d("2027-02-28")
+        d("2027-02-27")
     );
     assert_eq!(cfe_return_deadline(d("2026-11-01")), d("2026-12-31"));
 }

@@ -11,19 +11,18 @@
 //! voted yet, or the latest known year carried forward. The screens show the
 //! status so the user knows when an estimate rests on a figure that may move.
 //!
-//! Sources (checked on 12/12/2026):
+//! Sources (checked on 12/12/2026, income year 2026 and PASS 2027 on 01/01/2027):
 //! - income years 2023 to 2025: impots.gouv.fr, brochure pratique IR 2024,
 //!   2025 and 2026 ("Aide-mémoire des années non prescrites" and "Calcul de
 //!   l'impôt"); scale of 2024 income also on BOFiP BOI-IR-LIQ-20-10-20250414;
-//! - income year 2026: projet de loi de finances pour 2027, article 2 (+2.1 %),
-//!   Senate finance committee report n° 156 (2026-2027), not voted on
-//!   12/12/2026. The 10 % allowances are indexed by law like the upper limit of
-//!   the first bracket (CGI art. 83, 3° and 158, 5-a): Thunes indexes them the
-//!   same way until the voted figures are known;
+//! - income year 2026: finance act for 2027, read on service-public.gouv.fr on
+//!   01/01/2027 (F1419 scale, F34328 décote, F2705 and F2702 quotient familial,
+//!   F1989 salaries, F415 pensions, F2 adult children). The single-parent cap
+//!   (box T) is €4,356;
 //! - PASS: impots.gouv.fr aide-mémoire (2021 to 2025), arrêté for 2026
 //!   (€48,060); 2002 to 2026 also checked against the Insee series 000822494
-//!   (monthly ceiling × 12) on 12/12/2026; 2027: €48,900 announced by the BOSS
-//!   on 16 October 2026.
+//!   (monthly ceiling × 12) on 12/12/2026; 2027: €48,900, arrêté of 18/11/2026,
+//!   JO of 28/11/2026 (service-public.gouv.fr A15386).
 
 use serde::{Deserialize, Serialize};
 
@@ -139,24 +138,24 @@ const INCOME_TAX: [IncomeTax; 4] = [
         adult_child_cents: 6_855_00,
         adult_child_lodging_cents: 4_075_00,
     },
-    // Projet de loi de finances pour 2027, article 2: +2.1 %. Allowances
-    // indexed like the first bracket (11,844 / 11,600), rounded to the euro.
+    // Finance act for 2027. The pension allowance cap drops to €1,000 per
+    // household (see [`pension_cap`] for the households that keep €4,537).
     IncomeTax {
         income_year: 2026,
         source_year: 2026,
-        status: Status::Bill,
-        brackets: scale(11_844_00, 30_200_00, 86_353_00, 185_737_00),
+        status: Status::Official,
+        brackets: scale(11_855_00, 30_230_00, 86_438_00, 185_919_00),
         pro_allowance_floor_cents: 520_00,
-        pro_allowance_cap_cents: 14_861_00,
+        pro_allowance_cap_cents: 14_875_00,
         pension_allowance_floor_cents: 464_00,
-        pension_allowance_cap_cents: 4_532_00,
-        qf_half_part_cap_cents: 1_845_00,
-        qf_single_parent_cap_cents: 4_352_00,
+        pension_allowance_cap_cents: 1_000_00,
+        qf_half_part_cap_cents: 1_847_00,
+        qf_single_parent_cap_cents: 4_356_00,
         decote_single_cents: 915_00,
         decote_couple_cents: 1_513_00,
         decote_rate: 0.4525,
-        adult_child_cents: 6_999_00,
-        adult_child_lodging_cents: 4_161_00,
+        adult_child_cents: 7_006_00,
+        adult_child_lodging_cents: 4_165_00,
     },
 ];
 
@@ -182,6 +181,79 @@ pub fn income_tax(income_year: i32) -> IncomeTax {
     r
 }
 
+/// Pension allowance cap of a household for 2026 income when it is exempt from
+/// the new €1,000 cap: pensions already received in 2025 and no tax due on 2025
+/// income, i.e. less than €61 (service-public.gouv.fr F415, finance act for 2027).
+const PENSION_CAP_MODEST_2026: Cents = 4_537_00;
+
+/// Below this amount the tax is not collected (CGI art. 1657).
+pub const TAX_COLLECTION_FLOOR: Cents = 61_00;
+
+/// Cap of the 10 % allowance on the pensions of a household. `exempt_before`:
+/// the household already had pensions and was not taxed the previous year.
+pub fn pension_cap(income_year: i32, exempt_before: bool) -> Cents {
+    if income_year == 2026 && exempt_before {
+        PENSION_CAP_MODEST_2026
+    } else {
+        income_tax(income_year).pension_allowance_cap_cents
+    }
+}
+
+/// Lower cap for the half-part of someone living alone who raised a child alone
+/// for at least five years (box L): €1,103 for 2026 income (F2702). The law
+/// indexes it like the ordinary cap, so other years follow the same ratio.
+pub fn qf_raised_alone_cap(income_year: i32) -> Cents {
+    indexed_with_half_part(income_year, 1_103)
+}
+
+/// Extra tax reduction, above the ordinary cap, for the half-part of a disabled
+/// person or a veteran: €1,841 for 2026 income (F2702), so €3,688 in total.
+pub fn qf_disabled_extra(income_year: i32) -> Cents {
+    indexed_with_half_part(income_year, 1_841)
+}
+
+fn indexed_with_half_part(income_year: i32, euros_2026: i64) -> Cents {
+    let half = income_tax(income_year).qf_half_part_cap_cents as f64 / 100.0;
+    (euros_2026 as f64 * half / 1_847.0).round() as Cents * 100
+}
+
+/// Special allowance for taxpayers aged 65 or over, or disabled, for 2026
+/// income (CGI art. 157 bis, F34328): (income limit, allowance) per step, per
+/// qualifying member of the couple. Not published for other years here.
+pub fn senior_allowance(net_income_cents: Cents, income_year: i32, members: u32) -> Cents {
+    if income_year < 2026 {
+        return 0;
+    }
+    let one = if net_income_cents <= 18_059_00 {
+        2_884_00
+    } else if net_income_cents <= 29_055_00 {
+        1_442_00
+    } else {
+        0
+    };
+    one * members.min(2) as Cents
+}
+
+/// Global cap on tax breaks (CGI art. 200-0 A): home help, childcare, rental
+/// investment… but not donations nor personal-situation reductions (F31179).
+pub const TAX_BREAKS_CAP: Cents = 10_000_00;
+
+/// Exceptional contribution on high incomes (CGI art. 223 sexies, F31130):
+/// 3 % then 4 % of the household's reference income.
+pub fn high_income_contribution(rfr_cents: Cents, couple: bool) -> Cents {
+    let k: Cents = if couple { 2 } else { 1 };
+    let (low, high) = (250_000_00 * k, 500_000_00 * k);
+    let at_3 = (rfr_cents.min(high) - low).max(0);
+    let at_4 = (rfr_cents - high).max(0);
+    (at_3 * 3 + at_4 * 4) / 100
+}
+
+/// Reference income above which the minimum 20 % tax on high incomes (CDHR) and
+/// the exceptional contribution may apply.
+pub fn high_income_threshold(couple: bool) -> Cents {
+    if couple { 500_000_00 } else { 250_000_00 }
+}
+
 /// Latest income year with figures (voted or from a bill).
 pub fn latest_income_year() -> i32 {
     let known = income_tax_years();
@@ -203,6 +275,62 @@ pub fn income_tax_years() -> Vec<IncomeTax> {
         }
     }
     years
+}
+
+/// CSG bracket of a retirement pension.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PensionRate {
+    /// CSG, CRDS and Casa on a basic pension.
+    pub social: f64,
+    /// Share of the CSG deductible from taxable income.
+    pub deductible: f64,
+    /// Health insurance contribution added on supplementary pensions.
+    pub supplementary: f64,
+}
+
+/// Zero, reduced, median and standard rates (service-public F2971, 2027).
+pub const PENSION_RATES: [PensionRate; 4] = [
+    PensionRate { social: 0.0, deductible: 0.0, supplementary: 0.0 },
+    PensionRate { social: 0.043, deductible: 0.038, supplementary: 0.01 },
+    PensionRate { social: 0.074, deductible: 0.042, supplementary: 0.01 },
+    PensionRate { social: 0.091, deductible: 0.059, supplementary: 0.01 },
+];
+
+/// Highest household reference income (RFR of 2025, for pensions paid in 2027)
+/// of the zero, reduced and median rates, in cents (service-public F2971).
+pub fn pension_rate_limits(parts: f64) -> [Cents; 3] {
+    let half_parts = ((parts - 1.0).max(0.0) * 2.0).round() as Cents;
+    [
+        13_165_00 + half_parts * 3_515_00,
+        17_211_00 + half_parts * 4_596_00,
+        26_710_00 + half_parts * 7_130_00,
+    ]
+}
+
+/// Rate applied to pensions for a household reference income.
+pub fn pension_rate(rfr_cents: Cents, parts: f64) -> PensionRate {
+    let limits = pension_rate_limits(parts);
+    let i = limits.iter().filter(|l| rfr_cents > **l).count();
+    PENSION_RATES[i]
+}
+
+/// Gross income crediting a pension quarter since 2014: 150 hours at the
+/// hourly Smic of 1 January (service-public F1761: €1,876.50 in 2027).
+/// Later years follow the PASS. `None` before 2014.
+pub fn quarter_income(year: i32) -> Option<Cents> {
+    // Hourly gross Smic on 1 January, from 2014, in cents.
+    const SMIC: [Cents; 14] = [
+        953, 961, 967, 976, 988, 1003, 1015, 1025, 1057, 1127, 1165, 1188, 1202, 1251,
+    ];
+    let i = usize::try_from(year - 2014).ok()?;
+    Some(match SMIC.get(i) {
+        Some(h) => h * 150,
+        None => {
+            let last = 2013 + SMIC.len() as i32;
+            let growth = pass(year) as f64 / pass(last) as f64;
+            (SMIC[SMIC.len() - 1] as f64 * 150.0 * growth).round() as Cents
+        }
+    })
 }
 
 /// Plafond annuel de la Sécurité sociale (PASS) for a year, in cents, and its status.
@@ -233,7 +361,7 @@ pub fn pass_with_status(year: i32) -> (Cents, Status) {
         (2024, 46_368_00, Status::Official),
         (2025, 47_100_00, Status::Official),
         (2026, 48_060_00, Status::Official),
-        (2027, 48_900_00, Status::Bill),
+        (2027, 48_900_00, Status::Official),
     ];
     let built_in = TABLE.iter().find(|(y, _, _)| *y == year);
     // The official-rates feed adds the next years or confirms a bill.
@@ -288,6 +416,12 @@ pub fn pee_match_cap(year: i32) -> Cents {
 /// (Code du travail, art. R. 3334-1-2).
 pub fn per_collectif_match_cap(year: i32) -> Cents {
     pass(year) * 16 / 100
+}
+
+/// Yearly cap of the income-tax exemption on invested intéressement or
+/// participation: 75 % of the PASS (€36,675 in 2027, service-public F2140, F2141).
+pub fn profit_sharing_cap(year: i32) -> Cents {
+    pass(year) * 75 / 100
 }
 
 /// A short French sentence telling the user which figures are used, when they
@@ -367,7 +501,25 @@ mod tests {
         let r = income_tax(2025);
         assert_eq!(r.brackets[1].0, 29_579_00);
         assert_eq!(r.qf_half_part_cap_cents, 1_807_00);
-        assert_eq!(income_tax(2026).status, Status::Bill);
+        let r = income_tax(2026);
+        assert_eq!(r.status, Status::Official);
+        assert_eq!(r.brackets[0].0, 11_855_00);
+        assert_eq!(r.qf_single_parent_cap_cents, 4_356_00);
+        assert!(income_tax_note(&r).is_none());
+        // Box L and disability caps follow the ordinary cap of the year.
+        assert_eq!(qf_raised_alone_cap(2026), 1_103_00);
+        assert_eq!(qf_raised_alone_cap(2025), 1_079_00);
+        assert_eq!(qf_disabled_extra(2026), 1_841_00);
+        assert_eq!(qf_disabled_extra(2025), 1_801_00);
+    }
+
+    /// Official examples of service-public.gouv.fr F31130.
+    #[test]
+    fn exceptional_contribution_on_high_incomes() {
+        assert_eq!(high_income_contribution(240_000_00, false), 0);
+        assert_eq!(high_income_contribution(400_000_00, false), 4_500_00);
+        assert_eq!(high_income_contribution(550_000_00, false), 9_500_00);
+        assert_eq!(high_income_contribution(550_000_00, true), 1_500_00);
     }
 
     #[test]
@@ -388,6 +540,10 @@ mod tests {
         assert_eq!(per_bounds(2026), (4_710_00, 37_680_00));
         assert_eq!(pee_match_cap(2026), 3_844_80);
         assert_eq!(per_collectif_match_cap(2026), 7_689_60);
-        assert_eq!(pass_with_status(2027).1, Status::Bill);
+        assert_eq!(pass_with_status(2027), (48_900_00, Status::Official));
+        assert_eq!(per_bounds(2027), (4_806_00, 38_448_00));
+        assert_eq!(pee_match_cap(2027), 3_912_00);
+        assert_eq!(per_collectif_match_cap(2027), 7_824_00);
+        assert_eq!(profit_sharing_cap(2027), 36_675_00);
     }
 }

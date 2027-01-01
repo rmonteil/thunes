@@ -1480,7 +1480,7 @@ pub fn report(inp: &Inputs) -> Report {
     }
 
     // URSSAF declarations of micro-entrepreneurs: within the 10 days before the
-    // deadline of a closed period with revenue. The identifier
+    // deadline of a closed period, even without revenue (mandatory, F23257). The identifier
     // carries the end of the period: a dismissed item comes back at the next period.
     let live: Vec<Activity> = inp
         .activities
@@ -1496,21 +1496,28 @@ pub fn report(inp: &Inputs) -> Report {
             .collect();
         for d in crate::freelance::declarations(a, &mine, today)
             .iter()
-            .filter(|d| !d.running && d.revenue_cents > 0)
+            .filter(|d| !d.running)
         {
             let days = (d.deadline - today).num_days();
             c.remind((0..=10).contains(&days).then(|| Gap {
                 id: format!("urssaf:{}:{}", a.id, d.to),
                 area: Area::Deadlines,
                 weight: Weight::Useful,
-                title: format!(
-                    "Déclarer {} à l'URSSAF avant le {} (≈ {} prélevés)",
-                    crate::salary::euros(d.revenue_cents),
-                    d.deadline.format("%d/%m"),
-                    crate::salary::euros(d.due_cents)
-                ),
+                title: if d.revenue_cents > 0 {
+                    format!(
+                        "Déclarer {} à l'URSSAF avant le {} (≈ {} prélevés)",
+                        crate::salary::euros(d.revenue_cents),
+                        d.deadline.format("%d/%m"),
+                        crate::salary::euros(d.due_cents)
+                    )
+                } else {
+                    format!(
+                        "Faire ta déclaration URSSAF avant le {}, même à 0 €",
+                        d.deadline.format("%d/%m")
+                    )
+                },
                 why: format!(
-                    "{} : chiffre d'affaires encaissé en {}, à déclarer sur autoentrepreneur.urssaf.fr même s'il est faible. Un oubli coûte une pénalité par déclaration manquante, et l'URSSAF retient d'office un chiffre d'affaires estimé.",
+                    "{} : chiffre d'affaires encaissé en {}, à déclarer sur autoentrepreneur.urssaf.fr même s'il est nul. Un oubli coûte une pénalité par déclaration manquante, et l'URSSAF retient d'office un chiffre d'affaires estimé.",
                     a.name.trim(),
                     d.label
                 ),
@@ -1564,7 +1571,7 @@ pub fn report(inp: &Inputs) -> Report {
             weight: Weight::Bonus,
             title: format!("Choisir ou non le versement libératoire avant le {}", vl.format("%d/%m/%Y")),
             why: format!(
-                "{name} : à la création, l'option se prend au plus tard le dernier jour du 3e mois. Ton impôt est alors payé avec tes cotisations (1 à 2,2 % du chiffre d'affaires). Intéressant si ta tranche d'imposition est d'au moins 11 %, et seulement si le revenu fiscal de référence de ton foyer d'il y a deux ans reste sous le plafond."
+                "{name} : à la création, l'option se prend avant la fin du 3e mois qui suit. Ton impôt est alors payé avec tes cotisations (1 à 2,2 % du chiffre d'affaires). Intéressant si ta tranche d'imposition est d'au moins 11 %, et seulement si le revenu fiscal de référence de ton foyer d'il y a deux ans reste sous le plafond."
             ),
             fix: Some(Fix::view("revenus", Some("factures"), "Voir mon activité")),
             account_id: None,

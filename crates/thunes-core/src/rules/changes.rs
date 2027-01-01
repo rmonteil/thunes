@@ -280,21 +280,22 @@ mod tests {
     #[test]
     fn new_rates_and_figures_are_described() {
         clear();
-        let today = d(2026, 12, 20);
+        let today = d(2027, 12, 20);
         let seen = snapshot(today);
-        let mut voted = income_tax(2026);
+        let mut voted = income_tax(2027);
+        voted.source_year = 2027;
         voted.status = Status::Official;
         install(Feed {
             format: FORMAT,
             updated: None,
             income_tax: vec![voted],
             pass: vec![PassYear {
-                year: 2027,
-                cents: 48_900_00,
+                year: 2028,
+                cents: 49_800_00,
                 status: Status::Official,
             }],
             livret_a: vec![RateFrom {
-                from: "2027-02".into(),
+                from: "2028-02".into(),
                 rate: 0.015,
             }],
             lep: vec![],
@@ -304,21 +305,21 @@ mod tests {
         let changes = detect(&seen, &now, today);
         let titles: Vec<&str> = changes.iter().map(|c| c.title.as_str()).collect();
         assert!(
-            titles.contains(&"Le taux du Livret A et du LDDS passera à 1,5 % le 1er février 2027 (avant : 1,7 %)"),
+            titles.contains(&"Le taux du Livret A et du LDDS passera à 1,5 % le 1er février 2028 (avant : 1,7 %)"),
             "{titles:?}"
         );
         assert!(
             titles
                 .iter()
-                .any(|t| t.starts_with("Barème de l'impôt sur les revenus 2026 définitif"))
+                .any(|t| t.starts_with("Barème de l'impôt sur les revenus 2027 définitif"))
         );
         assert!(
             titles
                 .iter()
-                .any(|t| t.contains("Sécurité sociale 2027 fixé : 48\u{202f}900 €"))
+                .any(|t| t.contains("Sécurité sociale 2028 fixé : 49\u{202f}800 €"))
         );
         let lep = changes.iter().find(|c| c.key == "livret_a").unwrap();
-        assert_eq!(lep.id(), "rules:livret_a:2027-02:0.0150");
+        assert_eq!(lep.id(), "rules:livret_a:2028-02:0.0150");
         clear();
     }
 

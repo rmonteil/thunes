@@ -312,7 +312,13 @@ impl Payslip {
                 }
             } else {
                 let r = n as f64 / g as f64;
-                if !(0.6..=0.9).contains(&r) {
+                if r > 0.9 && chain_ok == Some(true) {
+                    // Apprentices and interns pay few or no contributions.
+                    out.push(Alert {
+                        text: format!("Le net représente {} du brut : normal pour un apprenti ou un stagiaire, peu cotisant. Sinon, vérifie le brut.", pct(r)),
+                        blocking: false,
+                    });
+                } else if !(0.6..=0.9).contains(&r) {
                     out.push(block(format!(
                             "Le net représente {} du brut, d'habitude entre 75 et 80 % : vérifie le brut.",
                             pct(r)
@@ -611,9 +617,59 @@ fn last_12_months(today: NaiveDate) -> BTreeSet<String> {
 /// PER deduction ceiling for contributions paid in `contribution_year`, from
 /// the previous year's taxable net salaries.
 pub fn per_ceiling(net_taxable_annual: Cents, contribution_year: i32) -> Cents {
+    per_ceiling_with(net_taxable_annual, 0, contribution_year)
+}
+
+/// Same, with self-employment income (no 10 % expense allowance). Single
+/// formula for every screen; without any income, the floor applies (F34982).
+pub fn per_ceiling_with(salaries: Cents, self_employed: Cents, contribution_year: i32) -> Cents {
     let (floor, cap) = crate::rules::per_bounds(contribution_year);
-    let base = tax::taxable_from_salaries(net_taxable_annual, contribution_year - 1) as f64;
-    c((base * 0.10).clamp(floor as f64, cap as f64))
+    let base = tax::taxable_from_salaries(salaries, contribution_year - 1) + self_employed.max(0);
+    c((base as f64 * 0.10).clamp(floor as f64, cap as f64))
+}
+
+/// Employer match on a PER collectif counted against each person's ceiling
+/// (F34982): the reference year of the payslips, or the last 12 months.
+pub fn per_match_by_person(
+    payslips: &[Payslip],
+    extras: &[PayExtra],
+    today: NaiveDate,
+) -> BTreeMap<i64, Cents> {
+    let mut ids: BTreeSet<i64> = payslips.iter().map(|p| p.person_id).collect();
+    ids.extend(extras.iter().map(|e| e.person_id));
+    ids.into_iter()
+        .map(|id| {
+            let months: BTreeSet<&str> = payslips
+                .iter()
+                .filter(|p| p.person_id == id && p.year() == today.year() - 1)
+                .map(|p| p.month.as_str())
+                .collect();
+            let reference = (months.len() >= 11).then_some(today.year() - 1);
+            (id, per_match(extras, id, reference, today))
+        })
+        .collect()
+}
+
+fn per_match(extras: &[PayExtra], person: i64, year: Option<i32>, today: NaiveDate) -> Cents {
+    extras
+        .iter()
+        .filter(|e| e.person_id == person && e.kind == ExtraKind::EmployerMatch && e.to_per)
+        .filter(|e| match year {
+            Some(y) => e.date.year() == y,
+            None => e.date > today - chrono::Duration::days(365) && e.date <= today,
+        })
+        .map(|e| e.amount_cents)
+        .sum()
+}
+
+/// Is this child counted in the household's parts? Under 21 on 1 January of
+/// the income year, born during the year included (service-public.gouv.fr F3085).
+pub fn counted_child(birth: Option<NaiveDate>, income_year: i32) -> bool {
+    birth.is_none_or(|b| b.year() <= income_year && b > first_of(income_year - 21))
+}
+
+fn first_of(year: i32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(year, 1, 1).expect("1 January")
 }
 
 /// Analysis of payslips and extras for the selected persons.
@@ -812,15 +868,8 @@ pub fn report(
         };
         // the employer's match on a PER collectif counts against the ceiling
         // (service-public F34982): over the year of reference, or the last 12 months
-        let per_match: Cents = extras
-            .iter()
-            .filter(|e| e.person_id == pid && e.kind == ExtraKind::EmployerMatch && e.to_per)
-            .filter(|e| match taxable_year {
-                Some(y) => e.date.year() == y,
-                None => e.date > today - chrono::Duration::days(365) && e.date <= today,
-            })
-            .map(|e| e.amount_cents)
-            .sum();
+        let all: Vec<PayExtra> = extras.iter().map(|e| (*e).clone()).collect();
+        let per_match = per_match(&all, pid, taxable_year, today);
         let ratio = (net_before_monthly > 0)
             .then(|| net_before_monthly as f64 / INSEE_MEDIAN_NET_MONTHLY_CENTS as f64);
         people.push(PersonSalary {
@@ -890,6 +939,11 @@ pub struct AdviceInputs {
     pub emergency_target_cents: Cents,
     /// Tax household's tax (entered notice or estimate), if computable.
     pub tax: Option<TaxEstimate>,
+    /// Yearly PER ceiling of the tax household's adults under 70, estimated from
+    /// their income (`finance::PerCeiling`); absent: from the payslips only.
+    pub per_ceiling_estimate_cents: Option<Cents>,
+    /// Contributions of the previous year, to know what the last notice left.
+    pub per_paid_last_year_cents: Cents,
     /// PER contributions are no longer deductible from age 70 (LF 2026):
     /// true if all adults in the tax household are past that age.
     pub per_too_old: bool,
@@ -940,6 +994,9 @@ pub struct TaxNotice {
     /// Tax credits (home help, childcare…): refunded even beyond the tax,
     /// they don't change the value of a deduction.
     pub credits_cents: Option<Cents>,
+    /// Why the notice counts more parts than the family: each reason has its
+    /// own quotient familial cap.
+    pub extra_part: Option<tax::ExtraPart>,
 }
 
 impl TaxNotice {
@@ -972,7 +1029,18 @@ pub struct TaxEstimate {
     /// true if income and parts come from the tax notice.
     pub from_notice: bool,
     pub per_room_cents: Option<Cents>,
+    /// Contribution year of `per_room_cents`: the notice received in that year
+    /// (F34982). Read it with [`TaxEstimate::per_room_for`].
+    pub per_room_year: i32,
     pub withholding_rate: Option<f64>,
+    /// Half-parts of the notice with a cap of their own.
+    pub extra: Option<(tax::ExtraPart, f64)>,
+    /// Said when the cap of some half-parts is only approximate.
+    pub parts_note: Option<String>,
+    /// Exceptional contribution on high incomes (CEHR), on top of the tax.
+    pub high_income_cents: Cents,
+    /// Said above the thresholds of the contributions on high incomes.
+    pub high_income_note: Option<String>,
     /// Parts computed from the household members, to check the notice.
     pub computed_parts: f64,
     /// Income counted only for the effective rate (micro under versement
@@ -1001,7 +1069,14 @@ impl TaxEstimate {
             couple: self.couple,
             single_parent: self.single_parent,
             year: self.income_year,
+            extra: self.extra,
         }
+    }
+
+    /// PER ceiling of the notice, if it is about contributions paid that year.
+    pub fn per_room_for(&self, contribution_year: i32) -> Option<Cents> {
+        self.per_room_cents
+            .filter(|_| self.per_room_year == contribution_year)
     }
 
     /// Tax from the progressive scale (quotient cap and décote included) for a taxable income.
@@ -1045,6 +1120,8 @@ pub struct TaxHousehold {
     pub adults: u32,
     pub children: u32,
     pub lives_alone: bool,
+    /// Widowed with dependent children: same parts as a couple (CGI art. 194).
+    pub widowed: bool,
     /// Estimated net taxable income (10% allowance already applied per person).
     pub taxable_cents: Cents,
     /// Micro income subject to versement libératoire, after allowance: outside
@@ -1068,20 +1145,47 @@ pub struct PersonIncome {
 /// Household's net taxable income: 10% salary allowance per person,
 /// pension allowance capped for the whole household.
 pub fn household_taxable(persons: &[PersonIncome], income_year: i32) -> Cents {
+    household_taxable_with(persons, income_year, false, 0)
+}
+
+/// Same, for a household exempt from the €1,000 pension cap (`untaxed_notice`)
+/// or with members aged 65 or over (special allowance on modest incomes).
+pub fn household_taxable_with(
+    persons: &[PersonIncome],
+    income_year: i32,
+    pension_cap_exempt: bool,
+    seniors: u32,
+) -> Cents {
     let salaries: Cents = persons
         .iter()
         .map(|p| tax::taxable_from_salaries(p.salaries_cents, income_year))
         .sum();
     let pensions: Vec<Cents> = persons.iter().map(|p| p.pensions_cents).collect();
     let other: Cents = persons.iter().map(|p| p.other_cents).sum();
-    salaries + tax::taxable_from_pensions(&pensions, income_year) + other
+    let cap = crate::rules::pension_cap(income_year, pension_cap_exempt);
+    let net = salaries + tax::taxable_from_pensions_capped(&pensions, income_year, cap) + other;
+    (net - crate::rules::senior_allowance(net, income_year, seniors)).max(0)
+}
+
+/// Is this notice about a year without tax (under €61)? Its household keeps the
+/// old pension allowance cap the following year (service-public.gouv.fr F415).
+pub fn untaxed_notice(h: &TaxHousehold, notice: &TaxNotice, income_year: i32) -> bool {
+    notice.year == Some(income_year)
+        && notice.taxable_cents.is_some_and(|t| {
+            t <= 0 || estimate_tax(h, Some(notice)).is_some_and(|e| e.net_tax_cents == 0)
+        })
 }
 
 /// Household tax: the entered notice takes precedence (income, parts), otherwise estimate.
 pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxEstimate> {
     let notice = notice.filter(|n| !n.is_empty());
     let lives_alone = notice.and_then(|n| n.lives_alone).unwrap_or(h.lives_alone);
-    let computed_parts = tax::parts(h.adults, h.children, lives_alone);
+    let widowed = h.widowed && h.adults == 1 && h.children > 0;
+    let computed_parts = if widowed {
+        tax::parts(2, h.children, false)
+    } else {
+        tax::parts(h.adults, h.children, lives_alone)
+    };
     let taxable = notice
         .and_then(|n| n.taxable_cents)
         .unwrap_or(h.taxable_cents);
@@ -1100,14 +1204,37 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         .and_then(|n| n.year)
         .unwrap_or(h.income_year);
     let rules = crate::rules::income_tax(income_year);
+    // Half-parts of the notice that the family doesn't explain.
+    let surplus = (parts - computed_parts).max(0.0) * 2.0;
+    let extra_part = notice
+        .and_then(|n| n.extra_part)
+        .filter(|_| surplus > 0.01)
+        .map(|why| (why, surplus));
     let household = tax::Household {
         parts,
         couple,
-        single_parent: !couple && lives_alone && h.children > 0,
+        single_parent: !couple && !widowed && lives_alone && h.children > 0,
         year: income_year,
+        extra: extra_part,
     };
     let extra = h.effective_rate_extra_cents.max(0);
     let r = tax::compute_effective(taxable, extra, household);
+    let parts_note = if surplus > 0.01 && extra_part.is_none() && r.qf_capped {
+        Some("Ton avis compte plus de parts que ta famille dans Thunes : le plafond de l'avantage est approximatif. Indique d'où vient la part en plus.".to_owned())
+    } else if widowed && r.qf_capped {
+        Some("Veuf ou veuve avec enfants : le plafond de l'avantage est approximatif, ton avis d'impôt fait foi.".to_owned())
+    } else {
+        None
+    };
+    // The reference income of the notice, or the taxable income as a minimum.
+    let rfr = notice
+        .filter(|_| from_notice)
+        .and_then(|n| n.rfr_cents)
+        .unwrap_or(taxable + extra)
+        .max(taxable);
+    let high_income_note = (rfr > crate::rules::high_income_threshold(couple)).then(|| {
+        "S'y ajoute la contribution sur les hauts revenus, calculée sur ton revenu fiscal de référence. La contribution différentielle (au moins 20 % d'impôt au total) n'est pas calculée : vois-la avec un professionnel, un acompte se paie en décembre.".to_owned()
+    });
     Some(TaxEstimate {
         taxable_cents: taxable,
         parts,
@@ -1121,6 +1248,11 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
         decote_cents: r.decote_cents,
         from_notice,
         per_room_cents: notice.and_then(|n| n.per_room_cents),
+        per_room_year: notice.and_then(|n| n.year).map_or(h.income_year, |y| y + 1),
+        extra: extra_part,
+        parts_note,
+        high_income_cents: crate::rules::high_income_contribution(rfr, couple),
+        high_income_note,
         withholding_rate: notice.and_then(|n| n.withholding_rate),
         computed_parts,
         effective_rate_extra_cents: extra,
@@ -1392,14 +1524,28 @@ pub fn advice(
         .map(|e| e.amount_cents)
         .sum();
     if not_placed > 0 {
-        let gain = c(not_placed as f64 * marginal);
+        // The exemption stops at 75 % of the PASS per person and per scheme.
+        let cap = crate::rules::profit_sharing_cap(today.year());
+        let mut schemes: BTreeMap<(i64, ExtraKind), Cents> = BTreeMap::new();
+        for e in recent.iter().filter(|e| {
+            matches!(e.kind, ExtraKind::ProfitSharing | ExtraKind::Participation) && !e.placed
+        }) {
+            *schemes.entry((e.person_id, e.kind)).or_default() += e.amount_cents;
+        }
+        let exempt: Cents = schemes.values().map(|a| (*a).min(cap)).sum();
+        let gain = c(exempt as f64 * marginal);
+        let cap_note = if exempt < not_placed {
+            format!(" L'exonération s'arrête à {} par an et par dispositif.", euros(cap))
+        } else {
+            String::new()
+        };
         steps.push(Step {
             key: "interessement",
             title: format!("Placer ton intéressement et ta participation ({} perçus sur 12 mois)", euros(not_placed)),
             detail: if marginal > 0.0 {
-                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).", euros(c(10_000.0 * marginal)), euros(gain))
+                format!("Perçus, ils sont imposés : environ {} d'impôt pour 100 € avec ta tranche. Placés sur le PEE ou le PER collectif, ils sont exonérés d'impôt sur le revenu (la CSG-CRDS de 9,7 % reste prélevée) : environ {} gardés en plus, et ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…), et jusqu'à la retraite sur le PER collectif.{cap_note}", euros(c(10_000.0 * marginal)), euros(gain))
             } else {
-                "Placés sur le PEE ou le PER collectif, ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…).".into()
+                "Placés sur le PEE ou le PER collectif, ils peuvent déclencher l'abondement de ton employeur. Ils sont bloqués 5 ans sur le PEE, sauf cas de déblocage (achat de la résidence principale, mariage, naissance…), et jusqu'à la retraite sur le PER collectif.".into()
             },
             amount_cents: Some(not_placed),
             gain_cents: (gain > 0).then_some(gain),
@@ -1411,18 +1557,36 @@ pub fn advice(
         });
     }
     if matched > 0 {
-        let room = crate::rules::pee_match_cap(today.year()) - matched;
+        // Legal caps are per calendar year, and separate for the PEE and the PER.
+        let this_year = |to_per: bool| -> Cents {
+            recent
+                .iter()
+                .filter(|e| e.kind == ExtraKind::EmployerMatch && e.to_per == to_per)
+                .filter(|e| e.date.year() == today.year())
+                .map(|e| e.amount_cents)
+                .sum()
+        };
+        let pee_full = this_year(false) >= crate::rules::pee_match_cap(today.year());
+        let per_full = this_year(true) >= crate::rules::per_collectif_match_cap(today.year());
         steps.push(Step {
             key: "abondement",
             title: format!("Abondement de l'employeur : {} reçus sur 12 mois", euros(matched)),
-            detail: if room > 0 {
+            detail: if !pee_full && !per_full {
                 format!("C'est de l'argent offert : vérifie dans ton accord d'entreprise combien il faut verser pour toucher l'abondement maximal. La loi le plafonne à {} par an sur le PEE (8 % du plafond de la Sécurité sociale) et à {} sur le PER collectif (16 %).", euros(crate::rules::pee_match_cap(today.year())), euros(crate::rules::per_collectif_match_cap(today.year())))
             } else {
-                "Tu touches l'abondement maximal du PEE : bravo.".into()
+                format!(
+                    "Tu touches l'abondement maximal du {} en {} : bravo.",
+                    match (pee_full, per_full) {
+                        (true, true) => "PEE et du PER collectif",
+                        (true, false) => "PEE",
+                        _ => "PER collectif",
+                    },
+                    today.year()
+                )
             },
             amount_cents: Some(matched),
             gain_cents: None,
-            done: room <= 0,
+            done: pee_full || per_full,
             skipped: false,
             view: None,
             tab: None,
@@ -1451,13 +1615,21 @@ pub fn advice(
         .filter(|p| !inp.per_too_old_persons.contains(&p.person_id))
         .map(|p| p.per_ceiling_cents)
         .sum();
-    let from_notice = tax.as_ref().and_then(|t| t.per_room_cents);
-    let ceiling = from_notice.unwrap_or(computed_ceiling);
+    let computed_ceiling = inp.per_ceiling_estimate_cents.unwrap_or(computed_ceiling);
+    let room_for = |y| tax.as_ref().and_then(|t| t.per_room_for(y));
+    let from_notice = room_for(today.year());
+    // No notice for this year yet: this year's ceiling is estimated, plus what
+    // the last notice left unused.
+    let carried = room_for(today.year() - 1)
+        .filter(|_| from_notice.is_none())
+        .map_or(0, |r| (r - inp.per_paid_last_year_cents).max(0));
+    let ceiling = from_notice.unwrap_or(computed_ceiling + carried);
     let per_advice = tax.as_ref().filter(|_| ceiling > 0).map(|t| {
         per::evaluate(&per::PerInputs {
             tax: t,
             ceiling_cents: ceiling,
             ceiling_from_notice: from_notice.is_some(),
+            carried_cents: carried,
             paid_cents: inp.per_paid_cents,
             all_too_old: inp.per_too_old,
             some_too_old: !inp.per_too_old_persons.is_empty(),

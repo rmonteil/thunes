@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "updated": "2026-12-12",
+  "updated": "2027-01-01",
   "_comment": "Official figures published after a release of Thunes. Checked every week against the official websites by .github/workflows/official-rates.yml. A figure only goes here after being read on the official site; see crates/thunes-core/src/rules/feed.rs.",
   "income_tax": [
     {
@@ -44,22 +44,22 @@
     {
       "income_year": 2026,
       "source_year": 2026,
-      "status": "bill",
+      "status": "official",
       "brackets": [
         [
-          1184400,
+          1185500,
           0.0
         ],
         [
-          3020000,
+          3023000,
           0.11
         ],
         [
-          8635300,
+          8643800,
           0.3
         ],
         [
-          18573700,
+          18591900,
           0.41
         ],
         [
@@ -68,16 +68,16 @@
         ]
       ],
       "pro_allowance_floor_cents": 52000,
-      "pro_allowance_cap_cents": 1486100,
+      "pro_allowance_cap_cents": 1487500,
       "pension_allowance_floor_cents": 46400,
-      "pension_allowance_cap_cents": 453200,
-      "qf_half_part_cap_cents": 184500,
-      "qf_single_parent_cap_cents": 435200,
+      "pension_allowance_cap_cents": 100000,
+      "qf_half_part_cap_cents": 184700,
+      "qf_single_parent_cap_cents": 435600,
       "decote_single_cents": 91500,
       "decote_couple_cents": 151300,
       "decote_rate": 0.4525,
-      "adult_child_cents": 699900,
-      "adult_child_lodging_cents": 416100
+      "adult_child_cents": 700600,
+      "adult_child_lodging_cents": 416500
     }
   ],
   "pass": [
@@ -89,7 +89,7 @@
     {
       "year": 2027,
       "cents": 4890000,
-      "status": "bill"
+      "status": "official"
     }
   ],
   "livret_a": [

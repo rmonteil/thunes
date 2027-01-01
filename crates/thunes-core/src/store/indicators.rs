@@ -15,7 +15,7 @@ use crate::finance::{self, Indicators, Inputs};
 use crate::joint::{JointSettings, Plan};
 use crate::ledger::Attribution;
 use crate::model::Cents;
-use crate::people::{Person, Scope};
+use crate::people::{Person, Relation, Scope};
 
 impl Store {
     /// Indicators of a scope on a date.
@@ -63,6 +63,16 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         .find(|p| p.id == reference)
         .and_then(|p| p.age_at(today));
     let salary_taxable = crate::salary::taxable_by_person(&s.list_payslips()?, today);
+    // Each adult under 70 has a PER ceiling, with or without income.
+    let per_adults: Vec<i64> = people
+        .iter()
+        .filter(|p| persons.contains(&p.id) && !p.archived && p.death_date.is_none())
+        .filter(|p| matches!(p.relation, Relation::Me | Relation::Spouse))
+        .filter(|p| p.age_at(today).is_none_or(|a| (18..70).contains(&a)))
+        .map(|p| p.id)
+        .collect();
+    let per_match =
+        crate::salary::per_match_by_person(&s.list_payslips()?, &s.list_pay_extras()?, today);
     let activities = s.list_activities()?;
     let invoices = s.list_invoices()?;
     let payments: Vec<(NaiveDate, &str)> = operations
@@ -99,6 +109,8 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         today,
         salary_taxable: &salary_taxable,
         freelance_pro: &freelance_pro,
+        per_adults: &per_adults,
+        per_match: &per_match,
         msci_world: (!msci.is_empty()).then_some(&msci),
         reserved: &projects.reserved_by_account,
         provisions: &projects.provisions_by_account,

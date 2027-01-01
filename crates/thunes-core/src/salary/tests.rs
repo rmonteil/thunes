@@ -110,6 +110,7 @@ fn single(net_taxable: Cents) -> Option<TaxEstimate> {
             children: 0,
             lives_alone: true,
             taxable_cents: tax::taxable_from_salaries(net_taxable, 2025),
+            widowed: false,
             effective_rate_extra_cents: 0,
         },
         None,
@@ -118,6 +119,8 @@ fn single(net_taxable: Cents) -> Option<TaxEstimate> {
 
 fn inputs() -> AdviceInputs {
     AdviceInputs {
+        per_ceiling_estimate_cents: None,
+        per_paid_last_year_cents: 0,
         other_income_monthly_cents: 0,
         expenses_monthly_cents: 2_000_00,
         essential_monthly_cents: 1_400_00,
@@ -363,6 +366,7 @@ fn tax_notice_takes_precedence() {
         children: 2,
         lives_alone: false,
         taxable_cents: 50_000_00,
+        widowed: false,
         effective_rate_extra_cents: 0,
     };
     let est = estimate_tax(&h, None).unwrap();
@@ -402,6 +406,7 @@ fn per_no_longer_deductible_after_70() {
     inp.per_too_old = false;
     let mut t = inp.tax.clone().unwrap();
     t.per_room_cents = Some(20_000_00);
+    t.per_room_year = 2026;
     inp.tax = Some(t.clone());
     let a = advice(&r, &inp, &[], &[1], today);
     let per = a.steps.iter().find(|s| s.key == "per").unwrap();
@@ -641,6 +646,7 @@ fn per_remaining_deductible_after_this_years_contributions() {
     inp.emergency_gap_cents = -1_000_00;
     let mut t = single(r.persons[0].net_taxable_annual_cents).unwrap();
     t.per_room_cents = Some(5_000_00);
+    t.per_room_year = 2026;
     inp.tax = Some(t.clone());
     // €2,000 already contributed: €3,000 remain, saving computed on the remainder
     inp.per_paid_cents = 2_000_00;
@@ -673,6 +679,7 @@ fn per_after_70_per_person() {
             children: 0,
             lives_alone: false,
             taxable_cents: 120_000_00,
+            widowed: false,
             effective_rate_extra_cents: 0,
         },
         None,
@@ -750,6 +757,7 @@ fn estimated_tax_with_pensions_and_rents() {
             children: 0,
             lives_alone: false,
             taxable_cents: taxable,
+            widowed: false,
             effective_rate_extra_cents: 0,
         },
         None,
@@ -862,12 +870,13 @@ fn notice_is_computed_with_the_scale_of_its_year() {
         children: 0,
         lives_alone: false,
         taxable_cents: 40_000_00,
+        widowed: false,
         effective_rate_extra_cents: 0,
     };
     let estimate = estimate_tax(&h, None).unwrap();
     assert_eq!(estimate.income_year, 2026);
-    assert_eq!(estimate.rules_status, crate::rules::Status::Bill);
-    assert!(estimate.rules_note.is_some());
+    assert_eq!(estimate.rules_status, crate::rules::Status::Official);
+    assert!(estimate.rules_note.is_none());
     let notice = TaxNotice {
         year: Some(2024),
         taxable_cents: Some(40_000_00),
@@ -878,4 +887,182 @@ fn notice_is_computed_with_the_scale_of_its_year() {
     assert!(from_notice.rules_note.is_none());
     assert_eq!(from_notice.qf_half_part_cap_cents, 1_791_00);
     assert!(from_notice.tax_cents > estimate.tax_cents);
+}
+
+fn house(taxable_cents: Cents, year: i32) -> TaxHousehold {
+    TaxHousehold {
+        income_year: year,
+        adults: 1,
+        children: 0,
+        lives_alone: false,
+        widowed: false,
+        taxable_cents,
+        effective_rate_extra_cents: 0,
+    }
+}
+
+/// The 2026 notice gives €8,610 for 2026 contributions, all used in 2026: in
+/// 2027 the ceiling is the new yearly one, €4,806 at least, not €8,610 again.
+#[test]
+fn per_ceiling_of_the_notice_is_for_its_year_only() {
+    let notice = TaxNotice {
+        year: Some(2025),
+        taxable_cents: Some(45_000_00),
+        per_room_cents: Some(8_610_00),
+        ..Default::default()
+    };
+    let r = report(&[], &[], &[1], d("2026-06-15"), 0.02);
+    let per = |today: &str, paid: Cents, paid_last: Cents| {
+        let mut inp = inputs();
+        inp.tax = estimate_tax(&house(45_000_00, d(today).year()), Some(&notice));
+        inp.per_ceiling_estimate_cents = Some(4_806_00);
+        inp.per_paid_cents = paid;
+        inp.per_paid_last_year_cents = paid_last;
+        advice(&r, &inp, &[], &[1], d(today)).per.unwrap()
+    };
+    let p = per("2026-06-15", 0, 0);
+    assert!(p.ceiling_from_notice);
+    assert_eq!(p.ceiling_cents, 8_610_00);
+    let p = per("2027-01-02", 0, 8_610_00);
+    assert!(!p.ceiling_from_notice);
+    assert_eq!(p.ceiling_cents, 4_806_00);
+    // €6,000 used in 2026: what is left comes on top, as an estimate.
+    let p = per("2027-01-02", 0, 6_000_00);
+    assert_eq!(p.ceiling_cents, 4_806_00 + 2_610_00);
+}
+
+/// Born on 15/03/2006: 20 on 1 January 2027, attached for the whole year 2027.
+#[test]
+fn a_child_counts_by_age_on_1_january() {
+    assert!(counted_child(Some(d("2006-03-15")), 2027));
+    assert!(!counted_child(Some(d("2006-03-15")), 2028));
+    assert!(!counted_child(Some(d("2006-01-01")), 2027));
+    // Born during the year: counted for the whole year.
+    assert!(counted_child(Some(d("2027-11-30")), 2027));
+    assert!(!counted_child(Some(d("2028-02-01")), 2027));
+    assert!(counted_child(None, 2027));
+    // Couple, €60,000: €3,338 with the child, €3,992 without (scale of the report).
+    let with = |children| {
+        let h = TaxHousehold {
+            adults: 2,
+            children,
+            ..house(60_000_00, 2025)
+        };
+        estimate_tax(&h, None).unwrap().tax_cents
+    };
+    assert!(with(0) - with(1) > 600_00);
+}
+
+#[test]
+fn contribution_on_high_incomes() {
+    let notice = TaxNotice {
+        year: Some(2026),
+        taxable_cents: Some(390_000_00),
+        rfr_cents: Some(400_000_00),
+        ..Default::default()
+    };
+    let e = estimate_tax(&house(0, 2027), Some(&notice)).unwrap();
+    assert_eq!(e.high_income_cents, 4_500_00);
+    assert!(e.high_income_note.unwrap().contains("différentielle"));
+    let e = estimate_tax(&house(60_000_00, 2026), None).unwrap();
+    assert_eq!(e.high_income_cents, 0);
+    assert!(e.high_income_note.is_none());
+}
+
+#[test]
+fn extra_parts_of_the_notice_use_their_own_cap() {
+    let mut notice = TaxNotice {
+        year: Some(2026),
+        taxable_cents: Some(200_000_00),
+        parts: Some(1.5),
+        ..Default::default()
+    };
+    let h = house(0, 2027);
+    let tax = |n: &TaxNotice| estimate_tax(&h, Some(n)).unwrap();
+    let full = estimate_tax(&house(200_000_00, 2026), None).unwrap().tax_cents;
+    // Unknown reason: general cap, and the screen says so.
+    let e = tax(&notice);
+    assert_eq!(full - e.tax_cents, 1_847_00);
+    assert!(e.parts_note.is_some());
+    notice.extra_part = Some(tax::ExtraPart::RaisedAlone);
+    let e = tax(&notice);
+    assert_eq!(full - e.tax_cents, 1_103_00);
+    assert!(e.parts_note.is_none());
+    notice.extra_part = Some(tax::ExtraPart::DisabledOrVeteran);
+    assert_eq!(full - tax(&notice).tax_cents, 3_688_00);
+    // Widowed with one child: same parts as a couple (2.5), no box T.
+    let w = TaxHousehold {
+        children: 1,
+        lives_alone: true,
+        widowed: true,
+        ..house(60_000_00, 2026)
+    };
+    let e = estimate_tax(&w, None).unwrap();
+    assert_eq!(e.parts, 2.5);
+    assert!(!e.single_parent);
+}
+
+#[test]
+fn pension_cap_exemption_and_senior_allowance() {
+    let untaxed = TaxNotice {
+        year: Some(2025),
+        taxable_cents: Some(15_000_00),
+        ..Default::default()
+    };
+    assert!(untaxed_notice(&house(0, 2026), &untaxed, 2025));
+    assert!(!untaxed_notice(&house(0, 2026), &untaxed, 2026));
+    let taxed = TaxNotice {
+        taxable_cents: Some(30_000_00),
+        ..untaxed
+    };
+    assert!(!untaxed_notice(&house(0, 2026), &taxed, 2025));
+    let pension = |cents| {
+        [PersonIncome {
+            pensions_cents: cents,
+            ..Default::default()
+        }]
+    };
+    assert_eq!(household_taxable_with(&pension(30_000_00), 2026, false, 0), 29_000_00);
+    assert_eq!(household_taxable_with(&pension(30_000_00), 2026, true, 0), 27_000_00);
+    // 65 or over (F34328): €2,884 up to €18,059, €1,442 up to €29,055.
+    assert_eq!(household_taxable_with(&pension(19_000_00), 2026, false, 1), 18_000_00 - 2_884_00);
+    assert_eq!(household_taxable_with(&pension(30_000_00), 2026, false, 1), 29_000_00 - 1_442_00);
+    assert_eq!(household_taxable_with(&pension(40_000_00), 2026, false, 1), 39_000_00);
+}
+
+/// The PEE and PER collectif matches have separate caps, per calendar year.
+#[test]
+fn employer_match_caps_are_separate() {
+    let today = d("2027-03-01");
+    let r = report(&[], &[], &[1], today, 0.02);
+    let extra = |date: &str, amount_cents, to_per| PayExtra {
+        person_id: 1,
+        date: d(date),
+        kind: ExtraKind::EmployerMatch,
+        amount_cents,
+        to_per,
+        id: 0,
+        placed: true,
+        label: String::new(),
+    };
+    let step = |extras: &[PayExtra]| {
+        let a = advice(&r, &inputs(), extras, &[1], today);
+        a.steps.into_iter().find(|s| s.key == "abondement").unwrap()
+    };
+    // €3,000 on each: neither cap (€3,912 and €7,824) is reached.
+    assert!(!step(&[extra("2027-01-10", 3_000_00, false), extra("2027-01-10", 3_000_00, true)]).done);
+    // Spread over two calendar years: not reached either.
+    assert!(!step(&[extra("2026-12-10", 2_000_00, false), extra("2027-01-10", 2_000_00, false)]).done);
+    assert!(step(&[extra("2027-01-10", 3_912_00, false)]).done);
+}
+
+/// An apprentice's net is close to the gross: shown, not treated as an error.
+#[test]
+fn apprentice_payslip_is_not_blocked() {
+    let mut p = slip(1, "2026-11", 1_200_00, 0);
+    p.gross_cents = Some(1_250_00);
+    p.net_taxable_cents = None;
+    let alerts = p.alerts();
+    let a = alerts.iter().find(|a| a.text.contains("apprenti")).unwrap();
+    assert!(!a.blocking);
 }

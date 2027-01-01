@@ -45,6 +45,11 @@ pub const CHILDCARE_CAP_CENTS: Cents = 3_500_00;
 pub const MICRO_FONCIER_CAP_CENTS: Cents = 15_000_00;
 /// Social contributions on rental income: 17.2%, rental income
 /// staying at 9.2% CSG (LFSS 2026 art. 12; brochure IR 2026, what's new).
+/// Reference income per part above which an attached student over 20 loses
+/// housing benefit from September 2027 (finance act for 2027, F3085).
+const STUDENT_BENEFIT_INCOME_CENTS: Cents = 30_230_00;
+/// CSG deductible from the income taxed on the scale (F2329).
+const DEDUCTIBLE_CSG_RATE: f64 = 0.068;
 pub const LAND_SOCIAL_RATE: f64 = 0.172;
 /// Income tax part of the prélèvement forfaitaire unique (PFU, flat tax).
 pub const PFU_IR_RATE: f64 = 0.128;
@@ -122,6 +127,12 @@ pub struct Item {
     /// Estimated tax saved (credit, reduction or deduction), if quantifiable.
     pub gain_cents: Option<Cents>,
     pub gain_kind: Option<GainKind>,
+    /// Part of the saving that is social contributions, not income tax.
+    #[serde(skip)]
+    pub social_gain_cents: Cents,
+    /// The saving comes from no longer attaching an adult child.
+    #[serde(skip)]
+    pub detaches_child: bool,
     /// Amount at risk if forgotten (fine per undeclared account).
     pub fine_cents: Option<Cents>,
     pub link: Option<Link>,
@@ -614,6 +625,7 @@ fn net_tax_with_parts(e: &TaxEstimate, taxable: Cents, parts: f64, single_parent
         couple: e.couple,
         single_parent,
         year: e.income_year,
+        extra: e.extra,
     };
     let t = (tax::compute_effective(taxable.max(0), e.effective_rate_extra_cents, h).tax_cents
         - e.reductions_cents.max(0))
@@ -700,6 +712,9 @@ pub fn micro_case(regime: Regime, liberatoire: bool, declarant: usize) -> &'stat
 struct Builder<'a> {
     inp: &'a Inputs,
     items: Vec<Item>,
+    /// Chained total: amounts deducted from the income, then reductions.
+    deducted: Cents,
+    reductions: Cents,
 }
 
 impl Builder<'_> {
@@ -727,6 +742,8 @@ impl Builder<'_> {
             cases,
             gain_cents: gain.filter(|g| *g > 0),
             gain_kind: None,
+            social_gain_cents: 0,
+            detaches_child: false,
             fine_cents: None,
             link,
             done: false,
@@ -752,6 +769,41 @@ fn case(code: impl Into<String>, who: impl Into<String>, amount: Option<Cents>) 
     }
 }
 
+/// What the whole return can save, in the order of the tax computation:
+/// deductions lower the income, reductions only what is left of the tax, then
+/// credits, refundable but limited by the global cap. Never the plain sum.
+fn total_gain(b: &Builder, capped_credits: Cents) -> Cents {
+    let gain = |it: &Item| it.gain_cents.unwrap_or(0);
+    let known = b.items.iter().filter(|i| !i.uncertain);
+    let (mut credits, mut separate, mut parts) = (0, 0, 0);
+    for it in known {
+        match it.help {
+            "emploi_domicile" | "garde_enfant" | "syndicat" => credits += gain(it),
+            // Flat-tax options: on investment income, outside the scale income.
+            "option_bareme" | "crypto_3cn" => separate += gain(it),
+            // Detaching an adult child changes the parts, not only the income.
+            "enfant_majeur" if it.detaches_child => parts += gain(it),
+            _ => {}
+        }
+    }
+    let over_cap = (capped_credits - crate::rules::TAX_BREAKS_CAP).max(0);
+    let credits = (credits - over_cap).max(0);
+    let Some(e) = b.inp.estimate.as_ref() else {
+        return credits;
+    };
+    let before = e.net_tax_at(e.taxable_cents);
+    let after = e.net_tax_at((e.taxable_cents - b.deducted).max(0));
+    let after = (after - parts - b.reductions).max(0);
+    // Social contributions saved on rents (actual-cost regime) come on top.
+    let social: Cents = b
+        .items
+        .iter()
+        .filter(|i| i.help == "foncier_option_reel")
+        .map(|i| i.social_gain_cents)
+        .sum();
+    (before - after) + social + credits + separate
+}
+
 /// Builds the guide.
 pub fn guide(inp: &Inputs) -> Guide {
     let year = inp.year;
@@ -761,7 +813,12 @@ pub fn guide(inp: &Inputs) -> Guide {
     let end = NaiveDate::from_ymd_opt(year, 12, 31).expect("date");
     let partial_year = today <= end;
     let e = inp.estimate.as_ref();
-    let mut b = Builder { inp, items: vec![] };
+    let mut b = Builder {
+        inp,
+        items: vec![],
+        deducted: 0,
+        reductions: 0,
+    };
     // The screen header already says the year isn't over.
     let so_far = "";
 
@@ -818,7 +875,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         let paid: Cents = young.iter().map(|(_, d)| d.per_paid_cents).sum();
         let ceilings: Option<Cents> = inp.declarants.iter().map(|d| d.per_ceiling_cents).sum();
         let room =
-            e.and_then(|e| e.per_room_cents)
+            e.and_then(|e| e.per_room_for(year))
                 .or(if inp.cohabiting { None } else { ceilings });
         let deductible = if inp.cohabiting {
             young
@@ -832,6 +889,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             room.map_or(paid, |r| paid.min(r))
         };
         let gain = e.map(|e| e.saving(deductible));
+        b.deducted += deductible;
         let cases = per_payers
             .iter()
             .filter(|(_, d)| !d.per_too_old)
@@ -897,6 +955,20 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Maintenance paid.
     if inp.alimony.total_cents > 0 {
+        // Only adult children outside the tax household: capped per child (F2).
+        let paid = inp.alimony.total_cents;
+        let adult =
+            |c: &&Child| !c.counted && age_at(c.birth_date, end).is_some_and(|a| a >= 18);
+        let adults = inp.children.iter().filter(adult).count() as Cents;
+        let minor_elsewhere = inp.children.iter().any(|c| {
+            !c.in_household && age_at(c.birth_date, end).is_some_and(|a| a < 18)
+        });
+        let deductible = if adults > 0 && !minor_elsewhere {
+            paid.min(adults * crate::rules::income_tax(year).adult_child_cents)
+        } else {
+            paid
+        };
+        b.deducted += deductible;
         b.push(
             "pension_alimentaire",
             "pension_alimentaire",
@@ -909,13 +981,28 @@ pub fn guide(inp: &Inputs) -> Guide {
                 euros(crate::rules::income_tax(year).adult_child_cents)
             ),
             vec![case("6EL / 6GU", "", Some(inp.alimony.total_cents))],
-            e.map(|e| e.saving(inp.alimony.total_cents)),
+            e.map(|e| e.saving(deductible)),
             Some(Link::Operations),
         );
     }
 
     // --- Adult children: attach to the household or deduct maintenance.
     let lodging = crate::rules::income_tax(year).adult_child_lodging_cents;
+    // Finance act for 2027, art. 159 (F3085): no housing benefit for a student
+    // over 20 attached to (or supported by) a well-off household.
+    let benefit_note = |age: i32| {
+        let well_off = e.is_some_and(|e| {
+            e.taxable_cents as f64 / e.parts.max(1.0) > STUDENT_BENEFIT_INCOME_CENTS as f64
+        });
+        if year >= 2026 && age >= 20 && well_off {
+            format!(
+                " S'il est étudiant et touche une aide au logement, il la perdrait dans les deux cas à partir de septembre 2027 (revenu de référence au-dessus de {} par part, décret attendu).",
+                euros(STUDENT_BENEFIT_INCOME_CENTS)
+            )
+        } else {
+            String::new()
+        }
+    };
     for c in &inp.children {
         let Some(age) = age_at(c.birth_date, end) else {
             continue;
@@ -950,19 +1037,22 @@ pub fn guide(inp: &Inputs) -> Guide {
                         "2042",
                         format!("{} : déduire une pension plutôt que le rattacher", c.name),
                         format!(
-                            "{} a {age} ans. Le rattacher te donne une demi-part ; ne pas le rattacher et déduire {} ({}, montant des revenus 2025) ferait baisser ton impôt d'environ {}. Il déclare alors cette somme : à comparer avec ses revenus, souvent trop faibles pour être imposés chez un étudiant.",
+                            "{} a {age} ans. Le rattacher te donne une demi-part ; ne pas le rattacher et déduire {} ({}, montant des revenus {year}) ferait baisser ton impôt d'environ {}. Il déclare alors cette somme : à comparer avec ses revenus, souvent trop faibles pour être imposés chez un étudiant.{}",
                             c.name,
                             euros(deduction),
                             "forfait pour un enfant logé et nourri chez toi toute l'année, sans justificatif",
-                            euros(gain)
+                            euros(gain),
+                            benefit_note(age)
                         ),
                         vec![case("6EL", c.name.clone(), Some(deduction))],
                         Some(gain),
                         Some(Link::Family),
                     );
+                    b.items.last_mut().expect("pushed").detaches_child = true;
                 }
             }
         } else if c.in_household && age >= 21 {
+            b.deducted += lodging;
             b.push(
                 format!("enfant_majeur:{}", c.person_id),
                 "enfant_majeur",
@@ -970,9 +1060,10 @@ pub fn guide(inp: &Inputs) -> Guide {
                 "2042",
                 format!("{} : pension pour un enfant majeur", c.name),
                 format!(
-                    "{} a {age} ans et vit chez toi : tu peux déduire {} de forfait (logement et nourriture, montant des revenus 2025), sans justificatif, s'il n'est pas rattaché à ta déclaration et n'a pas de ressources suffisantes ; au prorata des mois s'il n'a vécu chez toi qu'une partie de l'année, le double s'il est marié ou pacsé. Étudiant de moins de 25 ans, il peut aussi demander à être rattaché.",
+                    "{} a {age} ans et vit chez toi : tu peux déduire {} de forfait (logement et nourriture, montant des revenus {year}), sans justificatif, s'il n'est pas rattaché à ta déclaration et n'a pas de ressources suffisantes ; au prorata des mois s'il n'a vécu chez toi qu'une partie de l'année, le double s'il est marié ou pacsé. Étudiant de moins de 25 ans, il peut aussi demander à être rattaché.{}",
                     c.name,
-                    euros(lodging)
+                    euros(lodging),
+                    benefit_note(age)
                 ),
                 vec![case("6EL", c.name.clone(), Some(lodging))],
                 e.map(|e| e.saving(lodging)),
@@ -981,10 +1072,11 @@ pub fn guide(inp: &Inputs) -> Guide {
         }
     }
 
-    // --- School fees (reduction): dependent children by age.
+    // --- School fees (reduction): dependent children by age. Abolished by the
+    // finance act for 2027, from 2026 income (F9).
     let mut school: Vec<Case> = vec![];
     let mut school_total = 0;
-    for c in inp.children.iter().filter(|c| c.counted) {
+    for c in inp.children.iter().filter(|c| c.counted && year <= 2025) {
         let Some(age) = age_at(c.birth_date, end) else {
             continue;
         };
@@ -998,6 +1090,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         school.push(case(code, c.name.clone(), None));
     }
     if !school.is_empty() {
+        b.reductions += school_total;
         b.push(
             "scolarite",
             "scolarite",
@@ -1005,7 +1098,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             "2042 RICI",
             "Frais de scolarité de tes enfants",
             format!(
-                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. La loi de finances 2026 a gardé cette réduction ; celle de 2027 pourrait encore la changer.",
+                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. C'est la dernière année : la loi de finances 2027 supprime cette réduction.",
                 euros(school_total)
             ),
             school,
@@ -1014,10 +1107,12 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
-    // --- Home help (tax credit).
+    // Home help and childcare share the global cap on tax breaks (F31179).
+    let mut credits = 0;
     if inp.home_help.total_cents > 0 {
         let cap = home_help_cap(inp);
         let credit = inp.home_help.total_cents.min(cap) / 2;
+        credits += credit;
         b.push(
             "emploi_domicile",
             "emploi_domicile",
@@ -1055,6 +1150,7 @@ pub fn guide(inp: &Inputs) -> Guide {
     if inp.childcare.total_cents > 0 && !young.is_empty() {
         let cap = CHILDCARE_CAP_CENTS * young.len() as Cents;
         let base = inp.childcare.total_cents.min(cap);
+        credits += base / 2;
         let codes = ["7GA", "7GB", "7GC"];
         let cases = young
             .iter()
@@ -1081,6 +1177,17 @@ pub fn guide(inp: &Inputs) -> Guide {
         );
     }
 
+    if credits > crate::rules::TAX_BREAKS_CAP
+        && let Some(it) = b.items.iter_mut().rev().find(|i| {
+            matches!(i.help, "emploi_domicile" | "garde_enfant")
+        })
+    {
+        it.detail.push_str(&format!(
+            " Emploi à domicile et garde d'enfants ne peuvent pas dépasser {} d'avantage à eux deux : le total en tient compte.",
+            euros(crate::rules::TAX_BREAKS_CAP)
+        ));
+    }
+
     // --- Donations (reduction).
     if inp.donations.total_cents > 0 {
         let aid = inp.aid_donations_cents.clamp(0, inp.donations.total_cents);
@@ -1088,6 +1195,7 @@ pub fn guide(inp: &Inputs) -> Guide {
         let rest = inp.donations.total_cents - aid75;
         let rest_cap = e.map_or(Cents::MAX, |e| e.taxable_cents / 5);
         let reduction = (aid75 as f64 * 0.75 + rest.min(rest_cap) as f64 * 0.66).round() as Cents;
+        b.reductions += reduction;
         let mut cases = vec![];
         if aid75 > 0 {
             cases.push(case("7UD", "", Some(aid75)));
@@ -1158,6 +1266,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 Some(Link::Passive),
             );
             if diff > 0 && charges as f64 > rents as f64 * 0.3 {
+                b.deducted += diff;
                 let gain =
                     e.map(|e| e.saving(diff) + (diff as f64 * LAND_SOCIAL_RATE).round() as Cents);
                 b.push(
@@ -1175,6 +1284,8 @@ pub fn guide(inp: &Inputs) -> Guide {
                     gain,
                     Some(Link::Realty),
                 );
+                b.items.last_mut().expect("pushed").social_gain_cents =
+                    (diff as f64 * LAND_SOCIAL_RATE).round() as Cents;
             }
         }
     }
@@ -1213,9 +1324,10 @@ pub fn guide(inp: &Inputs) -> Guide {
     if dividends > 0
         && let Some(e) = e
     {
-        // Opting for the progressive scale: 40% allowance, vs 12.8% flat tax.
+        // Opting for the progressive scale: 40% allowance and 6.8 % of CSG
+        // deductible from the year's income (F2329), vs 12.8% flat tax.
         let flat = (dividends as f64 * PFU_IR_RATE).round() as Cents;
-        let scale_tax = extra_tax(e, (dividends as f64 * 0.6).round() as Cents);
+        let scale_tax = extra_tax(e, (dividends as f64 * (0.6 - DEDUCTIBLE_CSG_RATE)).round() as Cents);
         let gain = flat - scale_tax;
         if gain > 20_00 {
             b.push(
@@ -1225,7 +1337,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                     "2042",
                     "Option pour le barème sur tes dividendes",
                     format!(
-                        "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. En plus, 6,8 % de CSG deviennent déductibles l'année suivante. Vérifie avec le simulateur des impôts avant de cocher ; depuis la loi de finances 2026, l'option n'est plus irrévocable.",
+                        "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %, 6,8 % de CSG déductible) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. Vérifie avec le simulateur des impôts avant de cocher ; depuis la loi de finances 2026, l'option n'est plus irrévocable.",
                         euros(scale_tax),
                         euros(flat)
                     ),
@@ -1332,7 +1444,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             "3916",
             "Comptes ouverts à l'étranger",
             format!(
-                "{} : un formulaire 3916 par compte ouvert, utilisé ou fermé en {year}, même à zéro, et la case 8UU cochée. Même avec un IBAN français, déclare-le en cas de doute : ça ne coûte rien, l'oubli coûte 1 500 € par compte. Leurs intérêts et dividendes ne sont pas préremplis.",
+                "{} : un formulaire 3916 par compte ouvert, utilisé ou fermé en {year}, même à zéro, et la case 8UU cochée. Avec un IBAN français, le compte est peut-être tenu par une succursale en France : vérifie ton contrat. En cas de doute, le déclarer ne coûte rien, l'oubli coûte 1 500 € par compte. Leurs intérêts et dividendes ne sont pas préremplis.",
                 uniq.join(", ")
             ),
             vec![case("8UU", "", None)],
@@ -1415,11 +1527,28 @@ pub fn guide(inp: &Inputs) -> Guide {
 
     // --- Union dues (credit, not combinable with actual expenses).
     if inp.union_dues.total_cents > 0 {
-        let salaries: Cents = inp.declarants.iter().filter_map(|d| d.salaries_cents).sum();
-        let base = if salaries > 0 {
-            inp.union_dues.total_cents.min(salaries / 100)
-        } else {
-            inp.union_dues.total_cents
+        // The limit is 1 % of the member's own salary. Who paid is unknown when
+        // both spouses work: the higher salary, and both boxes.
+        let paid: Vec<(usize, Cents)> = inp
+            .declarants
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| Some((i, d.salaries_cents.filter(|s| *s > 0)?)))
+            .collect();
+        let base = match paid.iter().map(|(_, s)| *s).max() {
+            Some(s) => inp.union_dues.total_cents.min(s / 100),
+            None => inp.union_dues.total_cents,
+        };
+        let cases = match paid.as_slice() {
+            [(i, _)] => vec![case(
+                code(*i, "7AC", "7AE"),
+                b.who(*i),
+                Some(inp.union_dues.total_cents),
+            )],
+            _ if inp.declarants.len() > 1 => {
+                vec![case("7AC / 7AE", "", Some(inp.union_dues.total_cents))]
+            }
+            _ => vec![case("7AC", b.who(0), Some(inp.union_dues.total_cents))],
         };
         b.push(
             "syndicat",
@@ -1428,11 +1557,11 @@ pub fn guide(inp: &Inputs) -> Guide {
             "2042 RICI",
             "Cotisations syndicales",
             format!(
-                "{} de cotisations repérées en {year}{so_far} ({}). Crédit d'impôt de 66 %, dans la limite de 1 % des salaires et pensions, remboursé même sans impôt. Case 7AC pour le déclarant 1, 7AE pour le déclarant 2. Pas cumulable avec les frais réels.",
+                "{} de cotisations repérées en {year}{so_far} ({}). Crédit d'impôt de 66 %, dans la limite de 1 % du salaire ou de la pension de l'adhérent, remboursé même sans impôt. Case 7AC pour le déclarant 1, 7AE pour le déclarant 2. Pas cumulable avec les frais réels.",
                 euros(inp.union_dues.total_cents),
                 inp.union_dues.labels.join(", ")
             ),
-            vec![case("7AC", b.who(0), Some(inp.union_dues.total_cents))],
+            cases,
             Some((base as f64 * 0.66).round() as Cents),
             Some(Link::Operations),
         );
@@ -1538,12 +1667,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             _ => GainKind::Deduction,
         });
     }
-    let total_gain_cents = b
-        .items
-        .iter()
-        .filter(|i| !i.uncertain)
-        .filter_map(|i| i.gain_cents)
-        .sum();
+    let total_gain_cents = total_gain(&b, credits);
     let mut nothing = vec![];
     if inp.holds_livrets {
         nothing.push("Livret A, LDDS, LEP : intérêts exonérés".to_owned());
@@ -1703,6 +1827,7 @@ mod tests {
                 children,
                 lives_alone: false,
                 taxable_cents: taxable,
+                widowed: false,
                 effective_rate_extra_cents: 0,
             },
             None,
@@ -1801,6 +1926,7 @@ mod tests {
                 children: 1,
                 lives_alone: true,
                 taxable_cents: 60_000_00,
+                widowed: false,
                 effective_rate_extra_cents: 0,
             },
             None,
@@ -1955,6 +2081,13 @@ mod tests {
                 in_household: true,
             },
         ];
+        // Abolished from 2026 income (F9).
+        assert!(item(&guide(&inp), "scolarite").is_none());
+        assert_eq!(guide(&inp).total_gain_cents, 0);
+        inp.year = 2025;
+        inp.today = NaiveDate::from_ymd_opt(2026, 4, 1);
+        inp.children[0].birth_date = NaiveDate::from_ymd_opt(2012, 5, 1);
+        inp.children[1].birth_date = NaiveDate::from_ymd_opt(2009, 5, 1);
         let g = guide(&inp);
         let s = item(&g, "scolarite").unwrap();
         assert_eq!(
@@ -1963,9 +2096,121 @@ mod tests {
         );
         assert!(s.cases.iter().all(|c| c.amount_cents.is_none()));
         assert_eq!(s.gain_cents, Some(214_00));
-        // Reduction kept by the LF 2026 (brochure IR 2026): counted in the total.
         assert!(!s.uncertain);
         assert_eq!(g.total_gain_cents, 214_00);
+    }
+
+    fn spent(total_cents: Cents) -> Spent {
+        Spent {
+            total_cents,
+            count: 1,
+            ..Default::default()
+        }
+    }
+
+    /// €500 of donations and €2,000 on a PER can't save more than the tax.
+    #[test]
+    fn total_never_exceeds_the_tax() {
+        let mut inp = base();
+        let taxable = (15_000..30_000)
+            .map(|t| t * 100)
+            .find(|t| est(1, 0, *t).net_tax_cents >= 300_00)
+            .unwrap();
+        let e = est(1, 0, taxable);
+        let tax = e.net_tax_cents;
+        assert!(tax < 320_00, "{tax}");
+        inp.estimate = Some(e);
+        inp.declarants = vec![me(2_000_00)];
+        inp.donations = spent(500_00);
+        let g = guide(&inp);
+        let sum: Cents = g.items.iter().filter_map(|i| i.gain_cents).sum();
+        assert!(sum > tax, "{sum}");
+        assert_eq!(g.total_gain_cents, tax);
+        // Credits are refunded on top.
+        inp.home_help = spent(1_000_00);
+        assert_eq!(guide(&inp).total_gain_cents, tax + 500_00);
+    }
+
+    /// Global cap on tax breaks: €10,000 for 2026 income (F31179).
+    #[test]
+    fn home_help_and_childcare_share_the_global_cap() {
+        let mut inp = base();
+        inp.children = (0..3)
+            .map(|i| Child {
+                person_id: 10 + i,
+                name: "E".into(),
+                birth_date: NaiveDate::from_ymd_opt(2023, 1, 1),
+                counted: true,
+                in_household: true,
+            })
+            .collect();
+        inp.home_help = spent(15_000_00);
+        inp.childcare = spent(10_500_00);
+        let g = guide(&inp);
+        assert_eq!(item(&g, "emploi_domicile").unwrap().gain_cents, Some(7_500_00));
+        assert_eq!(item(&g, "garde_enfant").unwrap().gain_cents, Some(5_250_00));
+        assert_eq!(g.total_gain_cents, 10_000_00);
+        assert!(item(&g, "garde_enfant").unwrap().detail.contains("avantage à eux deux"));
+    }
+
+    #[test]
+    fn alimony_to_an_adult_child_is_capped() {
+        let mut inp = base();
+        inp.estimate = Some(est(1, 0, 60_000_00));
+        inp.children = vec![Child {
+            person_id: 2,
+            name: "A".into(),
+            birth_date: NaiveDate::from_ymd_opt(2002, 5, 1),
+            counted: false,
+            in_household: false,
+        }];
+        inp.alimony = spent(12_000_00);
+        let g = guide(&inp);
+        let expected = inp.estimate.as_ref().unwrap().saving(7_006_00);
+        assert_eq!(item(&g, "pension_alimentaire").unwrap().gain_cents, Some(expected));
+        // No adult child known: a former spouse or a minor, no such cap.
+        inp.children.clear();
+        let all = inp.estimate.as_ref().unwrap().saving(12_000_00);
+        let g = guide(&inp);
+        assert_eq!(item(&g, "pension_alimentaire").unwrap().gain_cents, Some(all));
+    }
+
+    #[test]
+    fn union_dues_go_to_the_member_who_works() {
+        let mut inp = base();
+        let mut other = me(0);
+        other.person_id = 2;
+        inp.declarants[0].salaries_cents = None;
+        inp.declarants.push(other);
+        inp.union_dues = spent(600_00);
+        let s = guide(&inp);
+        let s = item(&s, "syndicat").unwrap();
+        assert_eq!(s.cases[0].code, "7AE");
+        // 66 % of 1 % of €40,000.
+        assert_eq!(s.gain_cents, Some(264_00));
+        // Both work: 1 % of one salary, not of the household's.
+        inp.declarants[0].salaries_cents = Some(30_000_00);
+        let g = guide(&inp);
+        let s = item(&g, "syndicat").unwrap();
+        assert_eq!(s.cases[0].code, "7AC / 7AE");
+        assert_eq!(s.gain_cents, Some(264_00));
+    }
+
+    /// The notice's PER ceiling is for one year of contributions only.
+    #[test]
+    fn notice_ceiling_of_another_year_is_ignored() {
+        let mut inp = base();
+        let mut d = me(20_000_00);
+        d.per_ceiling_cents = Some(4_806_00);
+        inp.declarants = vec![d];
+        let mut e = est(1, 0, 60_000_00);
+        e.per_room_cents = Some(8_610_00);
+        e.per_room_year = 2025;
+        inp.estimate = Some(e.clone());
+        let gain = |inp: &Inputs| item(&guide(inp), "per").unwrap().gain_cents;
+        assert_eq!(gain(&inp), Some(e.saving(4_806_00)));
+        inp.estimate.as_mut().unwrap().per_room_year = 2026;
+        assert_eq!(gain(&inp), Some(e.saving(8_610_00)));
     }
 
     #[test]

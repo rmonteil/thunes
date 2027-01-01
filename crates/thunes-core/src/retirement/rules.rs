@@ -1,4 +1,4 @@
-//! Mandatory pension parameters in force at the end of 2026.
+//! Mandatory pension parameters in force on 1 January 2027.
 //!
 //! Sources: loi de financement de la Sécurité sociale pour 2026 (social
 //! security financing act, loi n° 2025-1403 of 30 December 2025, art. 105:
@@ -43,22 +43,18 @@ pub fn pass(year: i32) -> Cents {
     crate::rules::pass(year)
 }
 
-/// Income that credits a quarter: 150 hours at the Smic (€1,803 in 2026), i.e.
-/// about 3.75% of the year's PASS. At most four quarters per year.
-pub const QUARTER_SHARE_OF_PASS: f64 = 0.0375;
-
 /// Before 2014, a quarter required 200 hours at the Smic (décret n° 2014-349 of
 /// 19 March 2014 for the switch to 150 hours): about 5% of the PASS, an order of
 /// magnitude in the absence of a statement.
 pub const QUARTER_SHARE_OF_PASS_BEFORE_2014: f64 = 0.05;
 
-/// Share of the PASS that credits a quarter in year `year`.
-pub fn quarter_share_of_pass(year: i32) -> f64 {
-    if year < 2014 {
-        QUARTER_SHARE_OF_PASS_BEFORE_2014
-    } else {
-        QUARTER_SHARE_OF_PASS
-    }
+/// Gross income of the year (in euros of the time, cents) that credits a
+/// quarter; at most four quarters per year.
+pub fn quarter_income(year: i32) -> f64 {
+    crate::rules::quarter_income(year).map_or_else(
+        || QUARTER_SHARE_OF_PASS_BEFORE_2014 * pass(year) as f64,
+        |c| c as f64,
+    )
 }
 
 /// Full rate of the régime général and aligned schemes (self-employed).
@@ -69,13 +65,73 @@ pub const BASE_DECOTE_PER_QUARTER: f64 = 0.00625;
 pub const SURCOTE_PER_QUARTER: f64 = 0.0125;
 /// Best years used for the average annual salary.
 pub const BEST_YEARS: usize = 25;
+/// 24 years with an insurance-period increase for one child, 23 for two children
+/// or more (service-public F21552).
+pub fn best_years(child_quarters: u32, children: u32) -> usize {
+    match (child_quarters, children) {
+        (0, _) => BEST_YEARS,
+        // Up to 8 quarters per child.
+        (q, n) if n >= 2 || q > 8 => BEST_YEARS - 2,
+        _ => BEST_YEARS - 1,
+    }
+}
+/// Parental surcote: quarters worked during the year before the legal age once
+/// the required duration is reached, for a parent with at least one child
+/// quarter born on or after 1 April 1965 (service-public F16336).
+pub const PARENTAL_SURCOTE_MAX_QUARTERS: u32 = 4;
+pub fn parental_surcote_from() -> NaiveDate {
+    NaiveDate::from_ymd_opt(1965, 4, 1).expect("valid date")
+}
+
+/// Minimum contributif in 2027, per month (service-public F21552): basic amount,
+/// amount increased for contributed quarters, and cap on all pensions.
+pub const MINIMUM_BASIC: f64 = 787_14.0;
+pub const MINIMUM_INCREASED: f64 = 940_81.0;
+pub const MINIMUM_ALL_PENSIONS_CAP: f64 = 1_468_00.0;
+/// Contributed quarters that open the increase.
+pub const MINIMUM_CONTRIBUTED_QUARTERS: u32 = 120;
+
+/// Monthly minimum of a full-rate basic pension, in cents.
+pub fn minimum_contributif(quarters: u32, contributed: u32, required: u32) -> f64 {
+    let required_f = required as f64;
+    if quarters < required {
+        // Full rate at 67 (or for incapacity) without the whole duration.
+        return MINIMUM_BASIC * quarters as f64 / required_f;
+    }
+    let increase = MINIMUM_INCREASED - MINIMUM_BASIC;
+    if contributed < MINIMUM_CONTRIBUTED_QUARTERS {
+        MINIMUM_BASIC
+    } else {
+        MINIMUM_BASIC + increase * contributed.min(required) as f64 / required_f
+    }
+}
+
+/// Civil service minimum garanti for 40 years of service, per month
+/// (service-public F13300).
+pub const CIVIL_MINIMUM: f64 = 1_390_94.0;
+
+/// Monthly minimum garanti of a full-rate civil service pension, in cents.
+pub fn civil_minimum(service_quarters: u32, required: u32) -> f64 {
+    let years = (service_quarters / 4) as f64;
+    let share = if years < 15.0 {
+        service_quarters as f64 / required as f64
+    } else if years >= 40.0 {
+        1.0
+    } else {
+        0.575 + 0.025 * (years.min(30.0) - 15.0) + 0.005 * (years - 30.0).max(0.0)
+    };
+    CIVIL_MINIMUM * share
+}
+
 /// Increase for having had or raised at least 3 children.
 pub const CHILDREN_BONUS: f64 = 0.10;
 
 /// Civil service: 75% of the traitement indiciaire of the last 6 months at the
-/// full rate; décote of 1.25% per missing quarter (20 at most).
+/// full rate; 5% more for each child beyond the third (pension capped at the
+/// traitement); décote of 1.25% per missing quarter (20 at most).
 pub const CIVIL_FULL_RATE: f64 = 0.75;
 pub const CIVIL_DECOTE_PER_QUARTER: f64 = 0.0125;
+pub const CIVIL_EXTRA_CHILD_BONUS: f64 = 0.05;
 
 /// Agirc-Arrco: point service value at 1 November 2026, 2026 purchase value
 /// ("salaire de référence"), point acquisition rates.
@@ -86,17 +142,11 @@ pub const AGIRC_ARRCO_RATE_T2: f64 = 0.17;
 /// Bracket 2: from 1 to 8 PASS.
 pub const AGIRC_ARRCO_T2_CEILING_PASS: f64 = 8.0;
 
-/// Social contributions on pensions at the standard rate: CSG 8.3%, CRDS
-/// 0.5%, Casa 0.3%; plus 1% health insurance on supplementary pensions.
-/// (Reduced rates or exemption depending on the revenu fiscal de référence.)
-pub const BASE_SOCIAL_RATE: f64 = 0.091;
-pub const COMPLEMENTARY_SOCIAL_RATE: f64 = 0.101;
-
 /// Net paid ≈ 78% of gross for a private-sector employee (employee contributions).
 pub const NET_TO_GROSS: f64 = 0.78;
 
 /// Effective date of the values above.
-pub const RULES_AS_OF: &str = "1er novembre 2026";
+pub const RULES_AS_OF: &str = "1er janvier 2027";
 
 #[cfg(test)]
 mod tests {

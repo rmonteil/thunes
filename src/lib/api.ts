@@ -818,7 +818,7 @@ export interface RetirementMarker {
 
 // ------------------------------------------------------------------ retirement
 
-export type RetirementStatus = "salarie" | "fonctionnaire" | "independant" | "sans_activite" | "retraite";
+export type RetirementStatus = "salarie" | "fonctionnaire" | "independant" | "profession_liberale" | "sans_activite" | "retraite";
 export type RetirementConfidence = "officielle" | "releve" | "approximative";
 
 export interface YearIncome { year: number; income_cents: number; quarters: number | null }
@@ -840,6 +840,10 @@ export interface RetirementRecord {
   stop_age_months: number | null;
   claim_age_months: number | null;
   children: number | null;
+  /** Among `quarters`: granted for children, actually paid for, in the current scheme. */
+  child_quarters?: number | null;
+  contributed_quarters?: number | null;
+  scheme_quarters?: number | null;
   current_pension_cents: number | null;
   /** The situation has been chosen: "Touches-tu déjà ta retraite ?" is no longer asked. */
   status_confirmed: boolean;
@@ -858,6 +862,10 @@ export interface RetirementClaim {
   other_gross_cents: number;
   gross_cents: number;
   net_cents: number;
+  /** CSG, CRDS and Casa rate applied. */
+  social_rate?: number;
+  /** Raised to the legal minimum pension. */
+  minimum?: boolean;
   official: boolean;
 }
 
@@ -3171,6 +3179,13 @@ export interface TaxEstimate {
   /** Shown when the scale is from a bill or carried forward. */
   rules_note: string | null;
   qf_half_part_cap_cents: number;
+  /** Said when the cap of some half-parts is only approximate. */
+  parts_note?: string | null;
+  /** Contribution on high incomes, on top of the tax. */
+  high_income_cents?: number;
+  high_income_note?: string | null;
+  /** Contribution year of `per_room_cents`. */
+  per_room_year?: number;
 }
 /** An official figure that changed (Livret A rate, PASS, tax scale). */
 export interface RuleChange {
@@ -3299,6 +3314,8 @@ export interface TaxNotice {
   lives_alone: boolean | null;
   reductions_cents?: number | null;
   credits_cents?: number | null;
+  /** Why the notice counts more parts than the family. */
+  extra_part?: "raised_alone" | "disabled_or_veteran" | null;
 }
 /** Signature check of a 2D-Doc (twoddoc::Seal). */
 export type Seal = "valid" | "invalid" | "unknown_key";
