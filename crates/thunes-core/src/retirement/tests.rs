@@ -536,7 +536,15 @@ fn parental_surcote_before_the_legal_age() {
         child_quarters: Some(8),
         ..rec
     };
-    assert_eq!(at_legal(&parent).surcote_quarters, 4);
+    // Legal age on 1 June 2034: the quarter of the legal age is not complete
+    // yet, so three whole quarters (July 2033 to March 2034).
+    assert_eq!(at_legal(&parent).surcote_quarters, 3);
+    // Leaving one month later, on 1 July 2034: the four quarters, 5 % at most.
+    let later = Record {
+        claim_age_months: Some(64 * 12 + 1),
+        ..parent
+    };
+    assert_eq!(estimate(&later, &ctx).unwrap().chosen.surcote_quarters, 4);
 }
 
 #[test]
@@ -580,4 +588,115 @@ fn liberal_profession_is_not_computed_like_an_employee() {
     let e = estimate(&rec, &ctx).unwrap();
     assert_eq!(e.chosen.base_gross_cents, 0);
     assert!(e.missing.iter().any(|m| m.field == "other"));
+}
+
+/// Career at a constant wage, statement up to the end of 2026.
+fn steady(status: Status, quarters: u32, wage: Cents) -> Record {
+    Record {
+        person_id: 1,
+        status,
+        statement_date: Some(d(2027, 1, 1)),
+        quarters: Some(quarters),
+        incomes: (2001..2027)
+            .map(|y| YearIncome {
+                year: y,
+                income_cents: wage,
+                quarters: Some(4),
+            })
+            .collect(),
+        agirc_arrco_points: Some(5_000.0),
+        ..Record::default()
+    }
+}
+
+/// Basic pension = average × rate × quarters / required (service-public F21552),
+/// Agirc-Arrco = points × value × coefficient (F15396), CSG from the household
+/// reference income (F2971).
+#[test]
+fn early_claim_recomputed_by_hand() {
+    let birth = d(1964, 6, 15); // legal age 62 years 9 months, 170 quarters
+    let ctx = jan_2027(birth);
+    let e = estimate(&steady(Status::NotWorking, 160, 30_000_00), &ctx).unwrap();
+    let sam = e.average_income_cents as f64;
+    let at = |age: u32| e.claims.iter().find(|c| c.age_months == age).unwrap();
+    // At the legal age: 10 quarters missing, rate 50 − 10 × 0.625 = 43.75 %.
+    let legal = at(62 * 12 + 9);
+    assert_eq!(legal.decote_quarters, 10);
+    assert_eq!(legal.base_gross_cents, c(sam * 0.4375 * 160.0 / 170.0 / 12.0));
+    // 5,000 points × €1.4587 / 12 = €607.79, minus 1 % per missing quarter.
+    assert_eq!(legal.complementary_gross_cents, 547_01);
+    // At 65: 8 quarters to 67, fewer than the 10 missing: 45 % and −8 %.
+    let at_65 = at(65 * 12);
+    assert_eq!(at_65.decote_quarters, 8);
+    assert_eq!(at_65.base_gross_cents, c(sam * 0.45 * 160.0 / 170.0 / 12.0));
+    assert_eq!(at_65.complementary_gross_cents, 559_17);
+    // At 67: full rate, still prorated; no minimum above the €1,468 cap.
+    let at_67 = at(67 * 12);
+    assert!(at_67.full_rate && !at_67.minimum);
+    assert_eq!(at_67.base_gross_cents, c(sam * 0.5 * 160.0 / 170.0 / 12.0));
+    assert_eq!(at_67.complementary_gross_cents, 607_79);
+    // About €22,000 a year alone: median rate, 7.4 % and 8.4 %.
+    assert_eq!(legal.social_rate, 0.074);
+    let net = legal.base_gross_cents as f64 * 0.926 + 547_01.0 * 0.916;
+    assert!((legal.net_cents as f64 - net).abs() <= 1.0);
+}
+
+/// Official example of service-public F19643: born on 15 April 1965, 171
+/// quarters at 63, working until 30 June 2029: 2 quarters in 2028 and 2 in
+/// 2029, 5 % more.
+#[test]
+fn surcote_counts_whole_calendar_quarters() {
+    let birth = d(1965, 4, 15);
+    let ctx = jan_2027(birth);
+    let rec = Record {
+        annual_income_cents: Some(40_000_00),
+        ..steady(Status::Employee, 166, 40_000_00)
+    };
+    let at = |age: u32| {
+        let r = Record {
+            claim_age_months: Some(age),
+            ..rec.clone()
+        };
+        estimate(&r, &ctx).unwrap().chosen
+    };
+    // At 63 (15 April 2028): 166 + 4 in 2027 + the first quarter of 2028, the
+    // only whole one in the year of the retirement (F1761).
+    let legal = at(63 * 12);
+    assert_eq!((legal.quarters, legal.surcote_quarters), (171, 0));
+    // 15 April 2029: July 2028 to March 2029; 15 July 2029: one more.
+    assert_eq!(at(64 * 12).surcote_quarters, 3);
+    let july = at(64 * 12 + 3);
+    assert_eq!(july.surcote_quarters, 4);
+    assert_eq!(july.base_gross_cents, c(legal.base_gross_cents as f64 * 1.05));
+}
+
+/// Already past the legal age with more quarters than required and still
+/// working: the surcote earned before this year is kept.
+#[test]
+fn surcote_already_earned_is_kept() {
+    let birth = d(1963, 1, 10); // legal age on 10 October 2025, 170 quarters
+    let ctx = jan_2027(birth);
+    let rec = Record {
+        annual_income_cents: Some(40_000_00),
+        ..steady(Status::Employee, 176, 40_000_00)
+    };
+    let e = estimate(&rec, &ctx).unwrap();
+    // The four quarters of 2026, among the 6 beyond the required duration.
+    assert_eq!(e.claims[0].surcote_quarters, 4);
+    let at_65 = e.claims.iter().find(|c| c.age_months == 65 * 12).unwrap();
+    assert_eq!(at_65.surcote_quarters, 8);
+    // Only 2 quarters beyond the duration: no more than 2.
+    let e = estimate(&Record { quarters: Some(172), ..rec }, &ctx).unwrap();
+    assert_eq!(e.claims[0].surcote_quarters, 2);
+}
+
+/// 2027 example of service-public F15396 (€75,500): 48,900 × 6.20 % + 26,600 ×
+/// 17 % = 7,553.80, i.e. 374.18 points at €20.1877. The page still prints the
+/// 2026 total (7,644.52, 378.67 points), computed with the 2026 ceiling.
+#[test]
+fn agirc_arrco_points_of_a_year() {
+    let points = points_for(75_500_00.0, pass(2027) as f64);
+    assert!((points - 374.18).abs() < 0.005, "{points}");
+    let last_year = points_for(75_500_00.0, pass(2026) as f64);
+    assert!((last_year - 378.67).abs() < 0.005, "{last_year}");
 }

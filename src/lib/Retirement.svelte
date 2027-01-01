@@ -45,6 +45,8 @@
   let imported = $state<{ file: string; draft: StatementDraft } | null>(null);
 
   const current = $derived(ov?.persons.find((p) => p.person.id === selected) ?? null);
+  // Regulated liberal professions: points-based schemes, entered, never computed.
+  const liberal = $derived(rec?.status === "profession_liberale");
 
   const keeper = new DraftKeeper<{ file: string; draft: StatementDraft } | null>({
     kind: () => `retirement-import:${selected ?? 0}`,
@@ -357,11 +359,14 @@
                 <span class="muted">€ nets versés par mois, tous régimes</span>
               </label>
               <span class="muted small">Le montant ira dans ton budget (ligne « Pension, retraite ») : il comptera dans ton impôt, ton reste à vivre et ton plan, sans le retaper.</span>
+            {:else if liberal && est.chosen.net_cents === 0}
+              <b class="big">à saisir</b>
             {:else}
               <b class="big num">{money0(est.chosen.net_cents)} <span class="unit">nets / mois</span></b>
             {/if}
             {#if !est.already_retired}
-              <span class="muted small">à partir de {date(est.chosen.date)} · en euros d'aujourd'hui, avant impôt sur le revenu · {CONFIDENCE[est.confidence]}</span>
+              <span class="muted small">à partir de {date(est.chosen.date)} · en euros d'aujourd'hui, avant impôt sur le revenu · {liberal ? "montants saisis, non calculés par Thunes" : CONFIDENCE[est.confidence]}</span>
+              <span class="muted small">Non comptés : départ anticipé, réversion, cumul emploi-retraite <Help entry={H.not_computed} /></span>
             {:else if est.pension_source === "budget"}
               <span class="muted small">d'après ton budget · <button class="bridge" onclick={() => openBudgetEditor()}>modifier</button></span>
             {:else if est.pension_source === "saisie"}
@@ -380,7 +385,7 @@
         </div>
         {#if !est.already_retired}
           <div class="split">
-            <div><span class="muted small">Régime de base</span><b class="num">{money0(est.chosen.base_gross_cents)}</b><span class="muted small">brut{est.chosen.minimum ? ", minimum légal" : ""}</span></div>
+            {#if !liberal}<div><span class="muted small">Régime de base</span><b class="num">{money0(est.chosen.base_gross_cents)}</b><span class="muted small">brut{est.chosen.minimum ? ", minimum légal" : ""}</span></div>{/if}
             {#if est.chosen.complementary_gross_cents}<div><span class="muted small">Agirc-Arrco</span><b class="num">{money0(est.chosen.complementary_gross_cents)}</b><span class="muted small">brut</span></div>{/if}
             {#if est.chosen.other_gross_cents}<div><span class="muted small">Autres régimes</span><b class="num">{money0(est.chosen.other_gross_cents)}</b><span class="muted small">brut</span></div>{/if}
             {#if est.replacement_rate !== null}
@@ -478,6 +483,7 @@
               {/each}
             </tbody>
           </table>
+          {#if liberal}<p class="muted small">Les montants saisis restent les mêmes à tout âge : la décote et la surcote des régimes en points ne sont pas calculées.</p>{/if}
           <p class="muted small">Coche un autre âge pour que ton plan et tes projections le suivent. <Help entry={{ text: "Par défaut, Thunes retient le premier âge du taux plein." }} /></p>
         </section>
 
@@ -623,7 +629,7 @@
   {#if ov && !est?.already_retired}
     <details class="more foot"><summary>Règles retenues</summary><p class="muted small">Règles en vigueur au {ov.rules_as_of} : âges et durées après la suspension de la réforme par la loi de financement de la Sécurité sociale pour 2026,
       point Agirc-Arrco à {ov.point_value.toLocaleString("fr-FR")} €. CSG, CRDS et Casa : {shareOf(est?.chosen.social_rate ?? 0)}, d'après la pension estimée de ton foyer.
-      Non calculés : départ anticipé (carrière longue, handicap, inaptitude), pension de réversion, cumul emploi-retraite. Estimation indicative ; seule ta caisse fait foi
+      Estimation indicative ; seule ta caisse fait foi
       (<button class="bridge" onclick={() => fileInput?.click()}>relevé info-retraite</button>).</p></details>
   {/if}
 </div>
