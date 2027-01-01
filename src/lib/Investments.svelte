@@ -133,12 +133,12 @@
       <table>
         <tbody>
           {#each ind.diversification.institutions.slice(0, 8) as i}
-            <tr class="static"><td>{i.institution}{#if i.over_guarantee}<div class="down small">⚠ dépôts au-delà de la garantie de 100 000 €</div>{/if}</td>
+            <tr class="static"><td>{i.institution}{#if i.over_guarantee}<div class="down small">⚠ plus de 100 000 € de dépôts pour une personne</div>{/if}</td>
               <td class="right num">{money0(i.total_cents)}</td></tr>
           {/each}
         </tbody>
       </table>
-      {#if !exposed.length}<p class="muted small">Dépôts sous le plafond de garantie de 100 000 € par banque.</p>{/if}
+      {#if !exposed.length}<p class="muted small">Dépôts sous la garantie de 100 000 € par personne et par banque.</p>{/if}
     </div>
   {/if}
 {:else if cmp || (alloc && alloc.lines)}
@@ -151,6 +151,7 @@
         </div>
         <p class="small">Depuis {year(cmp.since)}, tes {money0(cmp.invested_cents)} (valeur de départ et versements depuis) valent {money0(cmp.value_cents)}. Les mêmes sommes, ailleurs :</p>
         {#if curveOption}<Chart option={curveOption} height="220px" />{/if}
+        <p class="muted small">Les performances passées ne préjugent pas des performances futures.</p>
         <ul class="bench">
           <li class="mine"><span class="dot" style:background={SERIES_COLOR.mine}></span><span>Tes placements</span><span class="num muted">{money0(cmp.value_cents)}</span><span class="num" class:down={cmp.value_cents < cmp.invested_cents}>{signed(cmp.value_cents - cmp.invested_cents)}</span><span class="num muted">{pct(cmp.irr)}/an</span></li>
           {#each cmp.benchmarks as b (b.code)}

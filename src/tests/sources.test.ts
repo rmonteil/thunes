@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async (u: string) =
 
 import Help from "../lib/Help.svelte";
 import * as HELP from "../lib/help";
-import { SOURCES, sourcesOf, type SourceId } from "../lib/sources";
+import { SOURCES, SOURCES_CHECKED_ON, checkedOn, sourcesOf, type SourceId } from "../lib/sources";
 
 const OFFICIAL = [
   "www.service-public.gouv.fr",
@@ -94,6 +94,11 @@ describe("official sources", () => {
     expect(sourcesOf(undefined)).toEqual([]);
   });
 
+  it("gives the oldest check date of the sources quoted together", () => {
+    expect(checkedOn(sourcesOf("pel"))).toBe("01/01/2027");
+    expect(checkedOn(sourcesOf(["pel", "livret_a"]))).toBe(SOURCES_CHECKED_ON);
+  });
+
   it("the help bubble shows the source and opens it in the browser", () => {
     const target = document.createElement("div");
     document.body.appendChild(target);
@@ -101,10 +106,10 @@ describe("official sources", () => {
     (target.querySelector("button.help") as HTMLButtonElement).click();
     flushSync();
     const link = target.querySelector("button.srclink") as HTMLButtonElement;
-    expect(target.textContent).toContain("Source officielle, vérifiée le");
+    expect(target.textContent).toContain("Sources officielles, vérifiées le 01/01/2027");
     expect(link.textContent).toContain("garantiedesdepots.fr");
     link.click();
-    expect(opened).toEqual([SOURCES.fgdr.url]);
+    expect(opened).toEqual([SOURCES.fgdr_accounts.url]);
     unmount(app);
     target.remove();
   });

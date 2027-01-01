@@ -31,6 +31,7 @@
   let defaults = $state<Record<string, Assumption>>({});
   let ceilings = $state<Partial<Record<AccountKind, number>>>({});
   let ratesAsOf = $state("");
+  let livretARate = $state(0);
   let scenarios = $state<Scenario[]>([]);
   let results = $state<Projection[]>([]);
   let current = $state(0);
@@ -58,6 +59,7 @@
       defaults = ctx.defaults;
       ceilings = ctx.ceilings;
       ratesAsOf = ctx.rates_as_of;
+      livretARate = ctx.livret_a_rate;
       referenceInflation = ctx.reference_inflation;
       currentTmi = ctx.current_tmi;
       currentTmiNotice = ctx.current_tmi_from_notice;
@@ -513,13 +515,14 @@
         </label>
         <p class="muted small">
           Rendement annuel moyen attendu, avant frais, et volatilité (amplitude des variations). Valeurs par défaut
-          prudentes, modifiables. Livret A, LDDS, LEP et CEL suivent l'inflation{ratesAsOf ? ` (Livret A à 1,7 % depuis le ${date(ratesAsOf)})` : ""} ;
+          prudentes, modifiables. Livret A, LDDS, LEP et CEL suivent l'inflation{ratesAsOf ? ` (Livret A à ${percent(livretARate).replace("+", "")} depuis le ${date(ratesAsOf)})` : ""} ;
           un PEL garde le taux de son année d'ouverture ; les frais de chaque compte sont déduits.
         </p>
         <details class="more"><summary>Inflation et rendements</summary>
           <p>Les rendements sont donnés inflation comprise. Si tu montes l'inflation sans toucher aux rendements des actions et des fonds, leur gain réel baisse d'autant.</p>
           <p>Le Livret A est supposé à l'inflation moins 0,3 point, avec 0,5 % au minimum. La vraie formule fait la moyenne de l'inflation et des taux courts entre banques, deux fois par an.</p>
         </details>
+        <p class="muted small">Actions, cryptos et SCPI peuvent faire perdre une partie de la somme, et les performances passées ne préjugent pas des performances futures.</p>
         <div class="assump head-row muted small"><span></span><span>Rendement <Help topic="glossary.rendement" /></span><span>Volatilité <Help topic="glossary.volatilite" /></span><span></span></div>
         {#each editorKinds as k (k)}
           {@const a = assumption(k)}
@@ -624,7 +627,7 @@
             {real ? "d'aujourd'hui" : "(euros courants)"}, entre {moneyCompact(pick(last)[0])} et {moneyCompact(pick(last)[4])} dans 8 cas sur 10. <Help topic="glossary.mediane" />
           </p>
           <p class="muted small">Dont {moneyCompact(r.years[0].contributed)} de patrimoine de départ et {moneyCompact((real ? last.contributed_real : last.contributed) - r.years[0].contributed)} de versements.
-            Après impôts, si tout était retiré : {money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)} (fiscalité 2026).</p>
+            Après impôts, si tout était retiré : {money0(real ? r.median_after_tax_real : r.median_after_tax_nominal)} (règles fiscales d'aujourd'hui).</p>
           {#if s.goal_cents}
             <div class="goal">
               <span>Objectif {money0(s.goal_cents)} : <b>{shareOf(r.goal_probability ?? 0)} de chances</b>
@@ -729,9 +732,10 @@
           <p class="muted small note">
             Simulation de {r.paths.toLocaleString("fr-FR")} trajectoires de marché. La médiane de chaque enveloppe est calculée à part :
             leur somme n'est pas exactement la médiane du total. L'impôt est estimé sur la médiane, comme si tout était retiré cette année-là.
-            Fiscalité 2026 si tout est retiré : PEA 18,6 % après 5 ans (31,4 % avant) ; compte-titres, crypto et livrets
-            bancaires 31,4 % ; PEL et CEL 30 % ; assurance vie 17,2 % + 7,5 % au-delà de 4 600 € de gains après 8 ans
-            (30 % avant) ; PER : versements déduits imposés à ta tranche + 31,4 % sur les gains. Livrets réglementés
+            Règles fiscales d'aujourd'hui, si tout est retiré : PEA 18,6 % après 5 ans (31,4 % avant) ; compte-titres, crypto et livrets
+            bancaires 31,4 % ; PEL et CEL 30 % ; assurance vie après 8 ans 17,2 %, plus 7,5 % (12,8 % pour la part des versements
+            au-delà de 150 000 €) sur les gains qui dépassent 4 600 €, ou 9 200 € en imposition commune (30 % avant 8 ans) ;
+            PER retiré en une fois : versements déduits imposés au barème, tranche après tranche, + 31,4 % sur les gains. Livrets réglementés
             exonérés, résidence principale supposée. L'immobilier est projeté valeur brute moins le crédit restant.
             * frais déduits. Ce sont des ordres de grandeur, pas un conseil en investissement.
           </p>

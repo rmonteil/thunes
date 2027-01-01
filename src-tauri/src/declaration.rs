@@ -197,6 +197,17 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
             in_household: p.in_household,
         })
         .collect();
+    let answer = |a: &thunes_core::model::Account| profile.accounts.get(&a.id).and_then(|m| m.held_abroad);
+    let abroad = |a: &thunes_core::model::Account| decl::held_abroad(a, answer(a));
+    let crypto_abroad = |a: &thunes_core::model::Account| {
+        answer(a).unwrap_or_else(|| {
+            decl::is_foreign_crypto(if a.institution.is_empty() {
+                &a.name
+            } else {
+                &a.institution
+            })
+        })
+    };
     let has_partner = people.iter().any(|p| {
         p.relation == Relation::Spouse && p.in_household && p.death_date.is_none() && !p.archived
     });
@@ -218,7 +229,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     let mut foreign_interest = 0;
     let foreign_ids: BTreeSet<i64> = accounts
         .iter()
-        .filter(|a| decl::is_foreign_bank(&a.institution, &a.name))
+        .filter(|a| abroad(a))
         .map(|a| a.id)
         .collect();
     let mut active_ids: BTreeSet<i64> = BTreeSet::new();
@@ -326,7 +337,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         .map(|a| {
             (
                 a.id,
-                (a.kind, decl::is_foreign_bank(&a.institution, &a.name)),
+                (a.kind, abroad(a)),
             )
         })
         .collect();
@@ -407,11 +418,23 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         } else {
             &a.institution
         };
-        if decl::is_foreign_crypto(name) && !platforms.iter().any(|p| p.eq_ignore_ascii_case(name))
+        if crypto_abroad(a) && !platforms.iter().any(|p| p.eq_ignore_ascii_case(name))
         {
             platforms.push(name.clone());
         }
     }
+    // Their highest value during the year: the fine doubles above €50,000.
+    let foreign_crypto: BTreeSet<i64> = accounts
+        .iter()
+        .filter(|a| a.kind == AccountKind::Crypto && crypto_abroad(a))
+        .map(|a| a.id)
+        .collect();
+    let crypto_foreign_peak_cents = yearly_peak(
+        s.all_valuations()?
+            .into_iter()
+            .filter(|v| foreign_crypto.contains(&v.account_id)),
+        year,
+    );
     // Accounts closed during the year: they must be declared too.
     let declared = |a: &&thunes_core::model::Account| {
         (!a.archived || active_ids.contains(&a.id)) && w(a.id) > 0.0
@@ -425,11 +448,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
                 AccountKind::Crypto | AccountKind::RealEstate | AccountKind::Credit
             )
         })
-        // A foreign-currency account is almost always held abroad (Wise, Revolut…):
-        // when in doubt, declaring it costs nothing.
-        .filter(|a| {
-            decl::is_foreign_bank(&a.institution, &a.name) || decl::is_foreign_currency(&a.currency)
-        })
+        .filter(|a| abroad(a))
         .map(|a| ForeignAccount {
             account_id: Some(a.id),
             name: a.name.clone(),
@@ -459,6 +478,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         crypto,
         foreign_accounts,
         crypto_platforms: platforms,
+        crypto_foreign_peak_cents,
         donations,
         aid_donations_cents: aid,
         home_help,
@@ -480,6 +500,30 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         holds_pea: holds(&[AccountKind::Pea, AccountKind::PeaPme]),
         holds_life_insurance: holds(&[AccountKind::LifeInsurance]),
     })
+}
+
+/// Highest total of the accounts at any date of the year, from their recorded values.
+fn yearly_peak(
+    valuations: impl Iterator<Item = thunes_core::model::Valuation>,
+    year: i32,
+) -> Option<Cents> {
+    let mut by_date: Vec<_> = valuations.filter(|v| v.date.year() <= year).collect();
+    by_date.sort_by_key(|v| v.date);
+    let mut latest: HashMap<i64, Cents> = HashMap::new();
+    let mut before = None;
+    let mut peak = None;
+    for day in by_date.chunk_by(|a, b| a.date == b.date) {
+        for v in day {
+            latest.insert(v.account_id, v.value_cents);
+        }
+        let total: Cents = latest.values().sum();
+        if day[0].date.year() < year {
+            before = Some(total);
+        } else {
+            peak = peak.max(Some(total));
+        }
+    }
+    peak.max(before)
 }
 
 pub(crate) fn guide_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Guide> {
@@ -567,6 +611,28 @@ mod tests {
 
     /// The motorway toll is no longer a union due; a removed or
     /// moved transaction follows your choice, and « Annuler » (undo) hands control back to Thunes.
+    #[test]
+    fn highest_total_of_the_year() {
+        let v = |id, date: &str, value| thunes_core::model::Valuation {
+            id: 0,
+            account_id: id,
+            date: date.parse().unwrap(),
+            value_cents: value,
+            source: String::new(),
+            invested_cents: None,
+        };
+        let all = [
+            v(1, "2025-12-31", 40_000_00),
+            v(2, "2026-03-01", 20_000_00),
+            v(1, "2026-06-01", 10_000_00),
+            v(1, "2027-01-05", 90_000_00),
+        ];
+        assert_eq!(yearly_peak(all.iter().cloned(), 2026), Some(60_000_00));
+        // Nothing recorded in the year: the value carried over.
+        assert_eq!(yearly_peak(all.into_iter().take(1), 2026), Some(40_000_00));
+        assert_eq!(yearly_peak(std::iter::empty(), 2026), None);
+    }
+
     #[test]
     fn toll_ignored_and_corrections_remembered() {
         let dir = tempfile::tempdir().unwrap();

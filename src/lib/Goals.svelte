@@ -186,9 +186,9 @@
             {#each ind.ceilings.maturities as m}
               <tr><td>{m.name}<div class="muted small">{KIND_LABELS[m.kind]} · {m.kind === "assurance_vie" ? "8 ans" : "5 ans"}</div></td>
                 <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : `${m.opened_estimated ? "au plus tard le " : ""}${date(m.matures_on)}`}{#if m.opened_estimated}<div><button class="bridge small" title="Calculé depuis la première valeur connue ; la date d'ouverture réelle peut être plus ancienne" onclick={() => openAccount(m.account_id, "opened")}>Préciser la date d'ouverture</button></div>{/if}{:else}<button class="bridge" onclick={() => openAccount(m.account_id, "opened")}>Indiquer la date d'ouverture</button>{/if}</td></tr>
-              {#if m.tax_free_withdrawal_cents}
-                <tr class="sub"><td colspan="2" class="muted small">Jusqu'à <b class="num">{money0(m.tax_free_withdrawal_cents)}</b> de gains retirables cette année sans impôt sur le revenu <Help topic="glossary.purge_av" /></td></tr>
-              {/if}
+            {/each}
+            {#each ind.ceilings.life_insurance as w}
+              <tr class="sub"><td colspan="2" class="muted small">{w.accounts.length > 1 || ind.ceilings.life_insurance.length > 1 ? `${w.accounts.join(", ")} : ` : ""}retrait possible de <b class="num">{money0(w.withdrawal_cents)}</b> cette année sans impôt sur le revenu, dont {money0(w.gains_cents)} de gains{w.accounts.length > 1 ? ", tous contrats réunis" : ""}. Les prélèvements sociaux restent dus. <Help topic="glossary.purge_av" /></td></tr>
             {/each}
             {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
           </tbody>

@@ -51,7 +51,8 @@ function accountValue(ctx: HelpCtx): HelpEntry {
   if (k === "epargne_salariale")
     return {
       title: "Valeur de l'épargne salariale",
-      text: "Le total de tous tes fonds (PEE, intéressement, participation), disponibles ou bloqués. Le PERCO/PERECO se saisit plutôt comme un PER.",
+      text: "Le total de tous tes fonds (PEE, intéressement, participation), disponibles ou bloqués. Le PERCO/PERECO se saisit plutôt comme un PER. Bloqué 5 ans, sauf cas de déblocage (résidence principale, mariage ou pacs, 3e enfant ; tout enfant pour la participation…).",
+      source: "employee_savings",
       example: "6 200 € disponibles + 3 800 € bloqués : saisis 10 000 €.",
       where: "Sur le site de ton teneur de compte (Amundi, Natixis Interépargne, Esalia…), rubrique « Mon épargne ».",
     };
@@ -67,9 +68,11 @@ function accountValue(ctx: HelpCtx): HelpEntry {
       title: "Valeur des parts",
       text: "Nombre de parts × prix de retrait (ou valeur de reconstitution si tu n'as rien d'autre).",
       example: "40 parts × 190 € de prix de retrait : saisis 7 600 €.",
+      where: "Les revenus versés sont des revenus fonciers : ta tranche plus 17,2 % de prélèvements sociaux, à déclarer d'après le relevé annuel de la société de gestion. Ils comptent dans Revenus du patrimoine quand l'opération contient « SCPI » ou est classée « Dividendes ».",
+      source: "property_capital_gains",
     };
   if (k === "metaux")
-    return { source: ["metaux", "property_capital_gains"], text: "Le prix auquel tu pourrais revendre aujourd'hui (cours de rachat), pas le prix d'achat.", example: "2 napoléons au cours de rachat du jour (par exemple 650 € pièce) : saisis 1 300 €.", where: "À la revente : taxe de 11,5 % du prix, ou 36,2 % de la plus-value avec un abattement de 5 % par an au-delà de 2 ans (exonération après 22 ans) si tu as la facture." };
+    return { source: ["metaux", "property_capital_gains"], text: "Le prix auquel tu pourrais revendre aujourd'hui (cours de rachat), pas le prix d'achat.", example: "2 napoléons au cours de rachat du jour (par exemple 650 € pièce) : saisis 1 300 €.", where: "À la revente : taxe de 11,5 % du prix, ou 36,2 % de la plus-value avec un abattement de 5 % par an au-delà de 2 ans (exonération après 22 ans). Ce second choix demande une facture ou un acte à ton nom, avec la date et le prix : sans cette preuve, la taxe de 11,5 % est due même si tu vends à perte. Bijoux et objets d'art : taxe de 6,5 %, au-delà de 5 000 € par vente." };
   if (k && SAVINGS.includes(k))
     return { title: "Solde", text: "Le solde affiché par ta banque aujourd'hui.", example: "Livret A : 12 480,35 €." };
   return { title: "Valeur actuelle", text: "Ce que vaut ce placement aujourd'hui si tu le revendais.", example: "12 345,67" };
@@ -131,8 +134,8 @@ export const STATIC = {
     title: "Plus-values des titres vendus",
     text: "Pour chaque vente : ce que tu as reçu, frais déduits, moins le prix d'achat moyen des parts vendues, frais d'achat compris (prix moyen pondéré). Une vente partielle ne change pas le prix moyen des parts qui restent. Sur un compte-titres, ces gains se déclarent l'année suivante (case 3VG, ou 3VH pour une perte) ; une perte s'impute sur les gains de la même année puis des 10 années suivantes. Dans un PEA, rien à déclarer tant que tu ne retires pas d'argent.",
     example: "100 parts achetées 95 € et 200 parts à 110 € : prix moyen 105 €. 150 parts vendues 18 000 € nets : gain de 18 000 − 15 750 = 2 250 €.",
-    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074. Thunes calcule compte par compte : si tu détiens le même titre dans deux comptes-titres, le prix moyen se calcule sur l'ensemble.",
-    source: "securities_gains",
+    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074. Thunes calcule un prix moyen par compte, comme le fait chaque banque. Il ne compte ni les moins-values des années passées, ni les divisions d'actions, ni les abattements des titres achetés avant 2018 : à vérifier si tu es concerné.",
+    source: ["securities_gains", "securities_sale"],
   },
   "position.pru": {
     title: "Prix d'achat moyen (PRU)",
@@ -326,6 +329,11 @@ export const STATIC = {
     source: "ecb_rates",
   },
   "account.institution": { text: "La banque, l'assureur ou la plateforme qui tient le compte. Commence à taper pour choisir dans la liste.", example: "BoursoBank, Crédit Agricole, Linxea, Coinbase…" },
+  "account.held_abroad": {
+    title: "Compte ou contrat à l'étranger",
+    text: "Un compte ou une assurance vie tenus par un établissement hors de France se déclarent chaque année (formulaire 3916, ou 3916-bis pour les cryptos). Thunes le devine d'après le nom de l'établissement et la devise ; choisis Oui ou Non s'il se trompe.",
+    where: "Le siège de l'établissement est écrit dans les conditions générales ou au bas des relevés.",
+  },
   "account.opened": {
     source: ["assurance_vie", "pea_tax"],
     title: "Date d'ouverture",
@@ -416,7 +424,7 @@ export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
   pel: "Épargne logement bloquée, taux fixé à l'ouverture. Plafond 61 200 €.",
   cel: "Épargne logement disponible, plafond 15 300 €.",
   autre_livret: "Livret bancaire ordinaire (livret « boosté », super livret…), intérêts imposés.",
-  pea: "Actions européennes et ETF. Plafond 150 000 € de versements, gains sans impôt sur le revenu après 5 ans.",
+  pea: "Actions européennes et ETF. Plafond 150 000 € de versements (20 000 € pour un adulte rattaché au foyer fiscal de ses parents), gains sans impôt sur le revenu après 5 ans.",
   pea_pme: "PEA dédié aux PME, plafond 225 000 € cumulé avec le PEA.",
   cto: "Compte-titres ordinaire : toutes les actions et ETF, sans plafond ni avantage fiscal.",
   assurance_vie: "Contrat chez un assureur : fonds euros et unités de compte. Avantage fiscal après 8 ans et pour la transmission.",
@@ -424,8 +432,8 @@ export const KIND_HINTS: Partial<Record<AccountKind, string>> = {
   epargne_salariale: "PEE de ton entreprise (Amundi, Natixis, Esalia…). Un PERCO ou PERECO ? Choisis PER.",
   crypto: "Bitcoin, Ethereum… Coinbase et Binance peuvent se connecter ; l'historique importé donne la plus-value et l'aide à la déclaration.",
   immobilier: "Un bien immobilier : sa valeur suit les prix du quartier.",
-  scpi: "Parts de sociétés civiles de placement immobilier (« pierre-papier »).",
-  metaux: "Or physique, pièces, lingots.",
+  scpi: "Parts de sociétés civiles de placement immobilier (« pierre-papier »). Les revenus versés sont imposés comme des loyers.",
+  metaux: "Or physique, pièces, lingots, bijoux.",
   credit: "Crédit conso, auto, étudiant, prêt familial. Le crédit immobilier se saisit avec son bien.",
 };
 
@@ -516,6 +524,13 @@ export const DEVICE_SYNC_HELP: HelpEntry = {
   where: "Si le coffre a été modifié sur les deux appareils avant que la copie ait eu le temps de se synchroniser, Thunes te demande quelle version garder, et l'autre reste disponible comme coffre à part : rien n'est perdu, mais ce que tu avais saisi dans la version écartée est à reprendre à la main en l'ouvrant. Pour l'éviter, laisse quelques secondes à ton service de synchronisation avant de passer d'un appareil à l'autre. La copie synchronisée ne remplace pas une sauvegarde : une erreur faite sur un appareil part aussi sur l'autre. Comme ce fichier est stocké chez ton service, choisis un mot de passe long (une phrase de 4 mots ou plus) : il protège tes données même si ce compte était piraté.",
 };
 
+export const TERRITORY_HELP: HelpEntry = {
+  source: "lep",
+  title: "Où tu habites",
+  text: "Le revenu à ne pas dépasser pour ouvrir un LEP est plus élevé outre-mer. Thunes s'en sert pour dire si tu y as droit.",
+  example: "Une part en 2026 : 23 028 € en métropole, 27 251 € à La Réunion, 28 489 € en Guyane.",
+};
+
 export const USAGE_HELP: HelpEntry = {
   title: "Ce qui te concerne",
   text: `Thunes masque les pages et les choix qui ne te servent pas. Une page réapparaît d'elle-même dès que tu y ajoutes quelque chose (un compte crypto, une facture…). Tu peux changer d'avis à tout moment dans Réglages › Préférences, et la recherche (${shortcut("Ctrl+K")}) trouve toujours toutes les pages.`,
@@ -524,13 +539,13 @@ export const USAGE_HELP: HelpEntry = {
 
 /** Technical terms explained simply, reused everywhere. */
 export const GLOSSARY = {
-  comparaison: { source: ["livret_a", "investment_income"], title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits). Le Livret A est net d'impôt, tes placements sont affichés bruts. Pour un compte-titres, Thunes affiche aussi le rendement après flat tax (31,4 % des gains).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes choix ont rapporté 3 points de moins par an qu'un ETF monde." },
+  comparaison: { source: ["livret_a", "investment_income"], title: "Comparé à…", text: "Thunes rejoue tes versements, aux mêmes dates et pour les mêmes montants, sur un Livret A (taux officiels de chaque période, sans plafond), sur la simple inflation (ce qu'il fallait pour garder ton pouvoir d'achat) et sur un fonds MSCI World (iShares Core MSCI World en euros, dividendes réinvestis, frais déduits). Le Livret A est net d'impôt, tes placements sont affichés bruts. Pour un compte-titres, Thunes affiche aussi le rendement après flat tax (31,4 % des gains).", example: "Si le MSCI World affiche 9 % et ton compte 6 %, tes placements ont rapporté 3 points de moins par an. Un fonds d'actions est aussi plus risqué : la comparaison ne dit pas ce qu'il rapportera demain." },
   tri: { title: "Rendement par an (TRI)", text: "Le rendement annuel effectif de ton placement, avant inflation, en tenant compte de la date de chaque versement (taux de rendement interne). Il faut au moins un an d'historique avec le total versé.", example: "5 % par an : comme si chaque euro versé avait rapporté 5 % par an." },
   plus_value: { title: "Plus-value", text: "Valeur actuelle moins total versé. Elle n'est imposable que si tu retires.", example: "13 400 € pour 11 000 € versés : +2 400 €." },
   variation_30j: { title: "Sur 30 jours", text: "Écart avec la valeur d'il y a 30 jours, versements et retraits compris : ce n'est pas que de la performance.", example: "+600 € dont 500 € versés : 100 € de gain réel." },
   cout_20_ans: { title: "Coût des frais sur 20 ans", text: "Ce que tes frais actuels te coûteraient en 20 ans, rendement perdu compris : chaque euro prélevé ne rapporte plus rien ensuite.", example: "0,6 % de frais sur 50 000 € : environ 12 000 € en 20 ans avec un rendement de 4 %." },
-  reste_a_verser: { source: ["livret_a", "ldds", "pea"], title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA. « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
-  fgdr: { source: "fgdr", title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque sur les comptes et livrets bancaires. Livret A, LDDS et LEP ont leur propre plafond de 100 000 € en plus. Les titres (PEA, compte-titres) restent à toi : ils sont seulement conservés par la banque.", example: "Deux banques du même groupe comptent parfois comme une seule." },
+  reste_a_verser: { source: ["livret_a", "ldds", "pea"], title: "Reste à verser", text: "Ce que tu peux encore verser avant le plafond : 22 950 € pour un Livret A, 12 000 € pour un LDDS, 150 000 € de versements pour un PEA (20 000 € pour un adulte rattaché au foyer fiscal de ses parents). « plein » : le plafond est atteint, les intérêts peuvent continuer à s'ajouter.", example: "Livret A à 15 000 € : 7 950 € de reste à verser." },
+  fgdr: { source: ["fgdr_accounts", "fgdr_securities"], title: "Garantie des dépôts", text: "Si une banque fait faillite, le fonds de garantie des dépôts rembourse jusqu'à 100 000 € par personne et par banque, l'argent non investi d'un PEA compris. Un compte joint est partagé à parts égales. Livret A, LDDS et LEP sont garantis à part par l'État, jusqu'à 100 000 €. Les titres restent à toi ; s'ils ont disparu, la garantie va jusqu'à 70 000 € par personne et par établissement. Les cryptos ne sont pas couvertes, et l'assurance vie a son propre fonds.", example: "150 000 € sur un compte joint : 75 000 € chacun, tout est garanti. Deux marques d'une même banque peuvent compter comme une seule." },
   endettement: { source: ["hcsf", "hcsf_cost"], title: "Taux d'endettement", text: "Tes mensualités de crédit, assurance emprunteur comprise, divisées par tes revenus avant impôt. Les banques doivent rester à 35 % au plus (sauf une petite part de leurs prêts), sur 25 ans au plus (27 ans avec un différé pour construction ou travaux) : c'est la règle du Haut Conseil de stabilité financière.", example: "1 050 € de mensualités pour 3 000 € de revenus : 35 %." },
   fire: { title: "FIRE (indépendance financière)", text: "Le moment où ton patrimoine placé peut couvrir tes dépenses sans travailler, en n'en retirant qu'un petit pourcentage par an (souvent 3,5 à 4 %).", example: "30 000 € de dépenses par an ÷ 4 % = 750 000 € à atteindre." },
   montecarlo: { title: "Simulation Monte-Carlo", text: "Thunes rejoue des milliers d'avenirs possibles avec des bonnes et mauvaises années tirées au hasard, pour montrer une fourchette plutôt qu'un seul chiffre.", example: "« 8 chances sur 10 d'avoir au moins 300 000 € à 60 ans »." },
@@ -540,12 +555,12 @@ export const GLOSSARY = {
   fire_retraite: { title: "Indépendance financière et retraite", text: "Les pensions de retraite prennent le relais de ton patrimoine : il doit couvrir toutes tes dépenses jusqu'au départ, puis seulement ce que la pension ne couvre pas. L'objectif baisse d'autant. Si tu arrêtes de travailler tôt, tu valides moins de trimestres et de points : Thunes recalcule la pension pour chaque date d'arrêt.", example: "30 000 € de dépenses, 18 000 € de pension à 64 ans : il faut tenir jusqu'à 64 ans, puis ne financer que 12 000 € par an (300 000 € à 4 %)." },
   revenu_passif: { title: "Revenu passif possible", text: "Ce que ton patrimoine placé pourrait te verser chaque mois, sans s'épuiser, selon le taux de retrait choisi.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
   mediane: { title: "Médiane", text: "Le résultat du milieu : une chance sur deux de faire mieux, une sur deux de faire moins bien. Plus parlant qu'une moyenne, que quelques scénarios très favorables tirent vers le haut." },
-  mediane_volatile: { title: "Médiane d'un placement très variable", text: "Un placement qui monte et baisse fortement (crypto, actions d'un seul pays) peut finir, dans le cas du milieu, sous sa valeur d'aujourd'hui malgré un bon rendement moyen : une baisse de 50 % demande une hausse de 100 % pour revenir au point de départ. Les quelques très bons scénarios tirent la moyenne vers le haut, pas la médiane.", example: "Crypto à 12 % de rendement moyen et 50 % de volatilité : la médiane à 20 ans peut être sous la valeur actuelle." },
-  purge_av: { source: "assurance_vie", title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € pour un couple marié ou pacsé) sur l'impôt sur le revenu. Un retrait contient du capital et des gains au prorata : on peut donc retirer bien plus que 4 600 €. Retirer puis réinvestir chaque année « purge » les gains sans impôt.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € retirables sans impôt sur le revenu." },
-  flat_tax: { source: ["investment_income", "pea_tax", "assurance_vie", "pel"], title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt sur la plupart des gains de placement : 31,4 % en 2026, soit 12,8 % d'impôt sur le revenu et 18,6 % de prélèvements sociaux. Assurance vie, PEL et CEL restent à 30 % (prélèvements sociaux à 17,2 %). Après 5 ans pour un PEA et 8 ans pour une assurance vie, l'impôt sur le revenu disparaît ou baisse fortement ; seuls restent les prélèvements sociaux.", example: "1 000 € de plus-value sur un compte-titres : 314 € d'impôt." },
+  mediane_volatile: { title: "Médiane d'un placement très variable", text: "Un placement qui monte et baisse fortement (crypto, actions d'un seul pays) peut finir, dans le cas du milieu, sous sa valeur d'aujourd'hui malgré un bon rendement moyen : une baisse de 50 % demande une hausse de 100 % pour revenir au point de départ. Les quelques très bons scénarios tirent la moyenne vers le haut, pas la médiane.", example: "Avec 12 % de rendement moyen et 50 % de volatilité : la médiane à 20 ans peut être sous la valeur actuelle." },
+  purge_av: { source: "assurance_vie", title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € en imposition commune) sur l'impôt sur le revenu, tous contrats réunis. Un retrait contient du capital et des gains au prorata : il peut donc dépasser 4 600 €. Les prélèvements sociaux (17,2 % des gains) restent dus, et un nouveau versement peut payer des frais d'entrée. Contrats d'avant 1983, versements d'avant le 26/09/1997, licenciement, invalidité ou retraite anticipée : règles plus favorables, non calculées ici.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € sans impôt sur le revenu, mais 791 € de prélèvements sociaux (moins si le fonds euros les a déjà payés)." },
+  flat_tax: { source: ["investment_income", "pea_tax", "assurance_vie", "pel"], title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt sur la plupart des gains de placement : 31,4 %, soit 12,8 % d'impôt sur le revenu et 18,6 % de prélèvements sociaux. Assurance vie, PEL et CEL restent à 30 % (prélèvements sociaux à 17,2 %) ; un PEL ou un CEL ouvert avant 2018 ne paie que 17,2 %, et le PEL passe à 30 % après 12 ans. Après 5 ans pour un PEA et 8 ans pour une assurance vie, l'impôt sur le revenu disparaît ou baisse fortement ; seuls restent les prélèvements sociaux.", example: "1 000 € de plus-value sur un compte-titres : 314 € d'impôt." },
   volatilite: { title: "Volatilité", text: "L'ampleur des hausses et des baisses d'une année sur l'autre. Plus elle est forte, plus la fourchette des projections est large.", example: "Actions mondiales : environ 15 %, une année sur six fait pire que −8 %. Fonds euros : presque 0 %." },
   tmi: { source: "income_tax_brochure", title: "Tranche marginale d'imposition (TMI)", text: "Le taux d'impôt sur ta dernière tranche de revenus. Elle détermine l'économie d'impôt d'un versement sur un PER et l'impôt à la sortie.", example: "Célibataire avec 35 000 € de revenu imposable : 30 %.", where: "Sur ton avis d'impôt ou le simulateur impots.gouv.fr." },
-  rendement: { source: "livret_a", title: "Rendement annuel", text: "Le gain moyen espéré par an, avant frais (les frais de chaque compte sont déduits ensuite). Une valeur prudente évite les mauvaises surprises.", example: "Fonds euros 2,5 %, ETF monde 6 à 7 %, Livret A 1,7 %." },
+  rendement: { title: "Rendement annuel", text: "Le gain moyen supposé par an, avant frais (les frais de chaque compte sont déduits ensuite). C'est une hypothèse, pas une promesse : les performances passées ne préjugent pas des performances futures et tu peux perdre de l'argent. Les cryptos sont à 0 % par défaut, faute de source sérieuse.", example: "Fonds euros 2,5 %, actions du monde entier 6 à 7 %." },
   taeg: { title: "TAEG (taux annuel effectif global)", text: "Le vrai coût du crédit en pourcentage : intérêts, assurance, frais de dossier et garantie compris. C'est lui qu'on compare entre deux offres, pas le taux nominal.", example: "Taux nominal 3,5 %, TAEG 4,1 % une fois l'assurance et les frais ajoutés.", where: "Offre de prêt, page « coût total du crédit »." },
   tmi_reelle: { source: "income_tax_brochure", title: "Ce que coûte 1 000 € de revenu en plus", text: "La tranche ne suffit pas toujours : avec la décote (petits impôts) ou le plafonnement du quotient familial (familles), un euro de plus coûte plus ou moins que le taux de la tranche. Thunes calcule l'impôt réel avec et sans 1 000 € de plus.", example: "Célibataire à 20 000 € imposables : tranche 11 %, mais 1 000 € de plus coûtent 160 € à cause de la décote." },
   epargne_periode: { title: "Épargne", text: "Revenus moins dépenses de tes comptes courants : c'est le seul taux d'épargne de l'app. Les virements vers tes placements sont de l'épargne, pas des dépenses ; le capital remboursé de ton crédit immobilier aussi. Le mois en cours ne compte pas dans les moyennes. Les intérêts et l'assurance du crédit restent des dépenses, tes dépenses exceptionnelles aussi. Ce que les autres membres du foyer versent sur tes comptes (apports) compte aussi : le taux se mesure alors sur tes revenus et ces apports.", example: "3 000 € de revenus, 2 400 € de dépenses dont 500 € de capital de prêt : 1 100 € épargnés, 37 %." },
@@ -644,8 +659,9 @@ export const PAYSLIP_HELP: Record<string, HelpEntry> = {
     example: "11 mois à 2 500 € et une prime de 1 200 € en décembre : 2 600 € par mois.",
   },
   extra: {
+    source: ["employee_savings", "profit_sharing"],
     title: "Épargne salariale et primes hors bulletin",
-    text: "L'intéressement et la participation sont versés une fois par an, en général au printemps. Placés sur le PEE ou le PER collectif, ils échappent à l'impôt sur le revenu. L'abondement est ce que ton employeur ajoute à tes versements.",
+    text: "L'intéressement et la participation sont versés une fois par an, en général au printemps. Placés sur le PEE ou le PER collectif, ils échappent à l'impôt sur le revenu. L'abondement est ce que ton employeur ajoute à tes versements. Jusqu'au 28/12/2027, tu peux débloquer une seule fois jusqu'à 7 500 € d'intéressement et de participation placés avant 2027, pour acheter un bien ou un service (pas depuis un PER).",
     example: "Intéressement 2025 de 1 800 € placé sur le PEE en mai 2026, abondé de 900 €.",
     where: "Sur le site de ton teneur de compte (Amundi, Natixis Interépargne, Esalia…) ou le courrier de choix d'affectation.",
   },
@@ -1122,9 +1138,9 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
     where: "Relevé fiscal annuel du courtier. Cases 2DC (dividendes), 2TR (intérêts), 2CK (acompte payé).",
   },
   option_bareme: {
-    source: ["investment_income", "income_tax_brochure"],
+    source: ["investment_income", "income_tax_brochure", "securities_sale"],
     title: "Option pour le barème (case 2OP)",
-    text: "Par défaut, dividendes et intérêts sont taxés à 12,8 % (plus les prélèvements sociaux). L'option pour le barème applique ta tranche, avec un abattement de 40 % sur les dividendes : gagnante si ta tranche est de 0 ou 11 %. Elle vaut pour tous les revenus de placement du foyer de l'année. Depuis la loi de finances 2026, elle n'est plus irrévocable.",
+    text: "Par défaut, dividendes et intérêts sont taxés à 12,8 % (plus les prélèvements sociaux). L'option pour le barème applique ta tranche, avec un abattement de 40 % sur les dividendes : gagnante si ta tranche est de 0 ou 11 %. Elle vaut pour tous les revenus de placement du foyer de l'année. Pour les revenus 2027 et suivants, tu pourras y renoncer par réclamation si elle se révèle défavorable ; pour ceux de 2026, compare avant de cocher.",
     example: "1 000 € de dividendes, tranche à 11 % : 66 € au barème au lieu de 128 €.",
     where: "Déclaration 2042, case 2OP. Le simulateur d'impôts permet de comparer avant de cocher.",
   },
@@ -1143,13 +1159,13 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
   crypto_3916bis: {
     source: ["crypto", "income_tax_brochure"],
     title: "Comptes crypto à l'étranger (3916-bis)",
-    text: "Un compte ouvert sur une plateforme étrangère (Coinbase, Binance, Kraken…) se déclare chaque année, même sans vente et même vide. L'oubli coûte 750 € par compte (1 500 € au-delà de 50 000 €). Un portefeuille personnel (Ledger, Metamask) ne se déclare pas.",
+    text: "Un compte ouvert sur une plateforme étrangère (Coinbase, Binance, Kraken…) se déclare chaque année, même sans vente et même vide. L'oubli coûte 750 € par compte, ou 1 500 € si tes comptes crypto à l'étranger ont dépassé 50 000 € ensemble dans l'année. Un portefeuille personnel (Ledger, Metamask) ne se déclare pas.",
     where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Mes cryptos › Déclarer pré-remplit chaque compte.",
   },
   comptes_etranger: {
     source: "income_tax_brochure",
-    title: "Comptes à l'étranger (3916)",
-    text: "Tout compte bancaire, de paiement ou titres ouvert, utilisé ou fermé à l'étranger dans l'année se déclare, même sans argent dessus (Revolut, N26, Trade Republic, Wise, PayPal…). Même avec un IBAN français, déclare en cas de doute : c'est gratuit, l'oubli coûte 1 500 € par compte.",
+    title: "Comptes et contrats à l'étranger (3916)",
+    text: "Tout compte bancaire, de paiement ou titres ouvert, utilisé ou fermé à l'étranger dans l'année se déclare, même sans argent dessus (Revolut, N26, Trade Republic, Wise, PayPal…), comme les contrats d'assurance vie ou de capitalisation souscrits à l'étranger (au Luxembourg par exemple). Thunes les devine d'après l'établissement ; tu peux le corriger dans la fiche du compte. Même avec un IBAN français, déclare en cas de doute : c'est gratuit, l'oubli coûte 1 500 € par compte.",
     where: "Sur impots.gouv.fr, Annexes › « 3916-3916 bis », et case 8UU cochée. Il faut le nom et l'adresse de l'établissement et le numéro du compte.",
   },
   frais_reels: {
@@ -1225,8 +1241,8 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
 export const PER_HELP = {
   verdict: {
     source: ["per", "income_tax_brochure"],
-    title: "Le PER est-il intéressant pour toi ?",
-    text: "Thunes calcule ce que ton impôt baisserait vraiment (décote, quotient familial et réductions d'impôt compris), puis compare, pour le même effort, ce qu'il te resterait à la retraite après impôt avec un PER, un PEA et une assurance vie. Le PER n'est conseillé que s'il fait nettement mieux (au moins 10 %) : sinon, l'argent bloqué jusqu'à la retraite ne vaut pas la peine.",
+    title: "Ce que le PER changerait pour toi",
+    text: "Thunes calcule ce que ton impôt baisserait vraiment (décote, quotient familial et réductions d'impôt compris), puis compare, pour le même effort, ce qu'il te resterait à la retraite après impôt avec un PER, un PEA et une assurance vie. Le calcul n'est dit favorable que si le PER fait nettement mieux (au moins 10 %), car l'argent y est bloqué jusqu'à la retraite.",
     example: "Seul, 45 000 € de revenu imposable : 4 500 € versés, 1 350 € d'impôt en moins. À la retraite (tranche à 11 %), environ 23 % de plus qu'avec un PEA.",
   },
   saving: {
@@ -1278,12 +1294,12 @@ export const CRYPTO_HELP = {
   acquisition: {
     source: "crypto",
     title: "Prix total d'acquisition",
-    text: "La somme payée en euros (frais compris) pour tous tes achats de cryptos, sur toutes les plateformes, depuis le premier. Les échanges crypto contre crypto (stablecoins comme USDC ou USDT compris) ne le changent pas. Il baisse après chaque vente ou don de la « fraction de capital initial » cédée. Staking et airdrops comptent pour 0 €.",
+    text: "La somme payée en euros (frais compris) pour tous tes achats de cryptos, sur toutes les plateformes, depuis le premier. Les échanges crypto contre crypto (stablecoins comme USDC ou USDT compris) ne le changent pas. Il baisse après chaque vente ou don de la « fraction de capital initial » cédée. Staking et airdrops comptent pour 0 €. Minage ou staking exercés comme une activité : revenus à déclarer à part, non gérés ici. NFT : depuis 2026, leur imposition suit en principe le bien qu'ils représentent ; ne les mélange pas avec tes cryptos.",
   },
   exemption: {
     source: "crypto",
     title: "Seuil de 305 €",
-    text: "Si le total des ventes contre des euros (et paiements en crypto) de l'année ne dépasse pas 305 € pour tout le foyer fiscal (conjoint compris), les plus-values de l'année sont exonérées. C'est le total des prix de vente qui compte, pas le gain. Les échanges entre cryptos et les dons n'entrent pas dans ce total.",
+    text: "Si le total des ventes contre des euros (et paiements en crypto) de l'année ne dépasse pas 305 € pour tout le foyer fiscal (conjoint compris), les plus-values de l'année sont exonérées. C'est le total des prix de vente qui compte, pas le gain. Les échanges entre cryptos et les dons n'entrent pas dans ce total. Thunes raisonne pour tout le coffre : deux concubins, qui déclarent chacun de leur côté, doivent refaire le calcul séparément.",
     example: "Ventes de 120 € et 150 € dans l'année : 270 € ≤ 305 €, exonéré. Le formulaire 2086 se joint quand même à la déclaration (brochure officielle de l'impôt sur le revenu).",
   },
   portfolio: {

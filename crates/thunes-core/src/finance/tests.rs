@@ -81,6 +81,7 @@ struct Fixture {
     holders: HashMap<i64, i64>,
     withholding: Cents,
     assumptions: BTreeMap<AccountKind, crate::projection::Assumption>,
+    facts: HouseholdFacts,
 }
 
 impl Fixture {
@@ -106,6 +107,7 @@ impl Fixture {
             holders: HashMap::new(),
             withholding: 0,
             assumptions: BTreeMap::new(),
+            facts: HouseholdFacts::default(),
         }
     }
 
@@ -145,6 +147,7 @@ impl Fixture {
             line_fees: &BTreeMap::new(),
             standing: &self.standing,
             joint: None,
+            household_facts: &self.facts,
         })
     }
 }
@@ -1120,4 +1123,96 @@ fn a_deferred_loan_adds_up_with_the_consumer_credit() {
     assert_eq!(debt.deferred[0].monthly_cents, 166_67);
     assert_eq!(debt.peak_payments_cents, 486_67);
     assert_eq!(debt.extra_capacity_monthly_cents, Some(2_100_00 - 486_67));
+}
+
+/// One life-insurance allowance per tax household, shared between its contracts.
+#[test]
+fn life_insurance_allowance_is_shared_by_the_contracts() {
+    let mut f = Fixture::new();
+    for id in [1, 2] {
+        f.add(
+            acc(id, AccountKind::LifeInsurance, "Assureur"),
+            vec![val(id, "2026-01-01", 50_000_00, Some(40_000_00))],
+        );
+        f.holders.insert(id, 1);
+        f.profile.accounts.insert(
+            id,
+            AccountMeta {
+                opened_on: Some(d("2015-03-01")),
+                ..Default::default()
+            },
+        );
+    }
+    let w = f.run().ceilings.life_insurance;
+    assert_eq!(w.len(), 1);
+    assert_eq!((w[0].withdrawal_cents, w[0].gains_cents), (23_000_00, 4_600_00));
+    // Joint taxation: €9,200 for both spouses' contracts together.
+    f.persons = vec![1, 2];
+    f.household = vec![1, 2];
+    f.holders.insert(2, 2);
+    f.facts.tax_household = HashMap::from([(2, 1)]);
+    f.facts.joint_household = Some(1);
+    let w = f.run().ceilings.life_insurance;
+    assert_eq!(w.len(), 1);
+    assert_eq!((w[0].withdrawal_cents, w[0].gains_cents), (46_000_00, 9_200_00));
+    // Unmarried couple: an allowance each.
+    f.facts = HouseholdFacts::default();
+    let w = f.run().ceilings.life_insurance;
+    assert_eq!(w.len(), 2);
+    assert!(w.iter().all(|w| w.withdrawal_cents == 23_000_00 && !w.joint));
+}
+
+/// Deposit guarantee: €100,000 per person and per bank, joint accounts split equally.
+#[test]
+fn deposit_guarantee_is_counted_per_person() {
+    let over = |f: &Fixture| f.run().diversification.institutions[0].over_guarantee;
+    let mut f = Fixture::new();
+    f.persons = vec![1, 2];
+    f.household = vec![1, 2];
+    f.add(
+        acc(1, AccountKind::OtherSavingsAccount, "Banque"),
+        vec![val(1, "2026-01-01", 150_000_00, None)],
+    );
+    f.facts.owners.insert(1, vec![1, 2]);
+    assert!(!over(&f));
+    // The same amount held by one person.
+    f.facts.owners.insert(1, vec![1]);
+    assert!(over(&f));
+    assert!(f.run().insights.iter().any(|i| i.title.contains("par personne")));
+    // €75,000 each, plus €30,000 of cash on one's PEA in the same bank.
+    f.facts.owners.insert(1, vec![1, 2]);
+    f.add(
+        acc(2, AccountKind::Pea, "Banque"),
+        vec![val(2, "2026-01-01", 60_000_00, Some(50_000_00))],
+    );
+    f.facts.owners.insert(2, vec![1]);
+    assert!(!over(&f));
+    f.facts.cash.insert(2, 30_000_00);
+    assert!(over(&f));
+    // Livret A, LDDS, LEP: their own guarantee.
+    let mut f = Fixture::new();
+    f.holders = HashMap::from([(1, 1), (2, 1)]);
+    f.add(
+        acc(1, AccountKind::CurrentAccount, "Banque"),
+        vec![val(1, "2026-01-01", 90_000_00, None)],
+    );
+    f.add(
+        acc(2, AccountKind::LivretA, "Banque"),
+        vec![val(2, "2026-01-01", 23_000_00, None)],
+    );
+    assert!(!over(&f));
+}
+
+/// PEA of an adult child attached to their parents' tax household: €20,000.
+#[test]
+fn pea_of_an_attached_child() {
+    let mut f = Fixture::new();
+    f.add(
+        acc(1, AccountKind::Pea, "Banque"),
+        vec![val(1, "2026-01-01", 16_000_00, Some(15_000_00))],
+    );
+    f.holders.insert(1, 7);
+    f.facts.attached_children.insert(7);
+    let c = &f.run().ceilings.accounts[0];
+    assert_eq!((c.limit_cents, c.room_cents, c.attached_child), (20_000_00, 5_000_00, true));
 }

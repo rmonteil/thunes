@@ -484,11 +484,11 @@ fn value_at(points: &[(NaiveDate, Cents)], date: NaiveDate) -> Option<Cents> {
 /// Where to put a project's money depending on the time left.
 pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
     let base = match months {
-        None => "Sans date, garde l'argent disponible : Livret A ou LDDS, sans risque et retirables à tout moment.".to_string(),
-        Some(m) if m < 24 => "Moins de 2 ans : un livret (Livret A, LDDS, LEP si tu y as droit). Pas de bourse : une baisse n'aurait pas le temps de se rattraper.".to_string(),
-        Some(m) if m < 60 => "Entre 2 et 5 ans : livrets, ou fonds en euros d'une assurance vie (capital garanti). Évite la bourse pour l'essentiel de la somme.".to_string(),
-        Some(m) if m < 96 => "Entre 5 et 8 ans : une assurance vie mêlant fonds en euros et une part d'actions, à sécuriser à l'approche de la date.".to_string(),
-        Some(_) => "Plus de 8 ans : PEA ou assurance vie en actions (fonds indiciels) pour faire travailler l'argent, puis sécuriser progressivement dans les 2 à 3 dernières années.".to_string(),
+        None => "Sans date, un support disponible à tout moment et sans risque convient : Livret A ou LDDS.".to_string(),
+        Some(m) if m < 24 => "Moins de 2 ans : on utilise en général un livret (Livret A, LDDS, LEP si tu y as droit). En bourse, une baisse n'aurait pas le temps de se rattraper.".to_string(),
+        Some(m) if m < 60 => "Entre 2 et 5 ans : livrets, ou fonds en euros d'une assurance vie (capital garanti par l'assureur, souvent avant frais de gestion). La bourse reste risquée sur cette durée.".to_string(),
+        Some(m) if m < 96 => "Entre 5 et 8 ans : une assurance vie peut mêler fonds en euros et une part d'actions, réduite à l'approche de la date. Cette part peut perdre de la valeur.".to_string(),
+        Some(_) => "Plus de 8 ans : un PEA ou une assurance vie peut contenir une part d'actions, réduite dans les 2 à 3 dernières années. Le rendement espéré est plus élevé, avec un risque de perte en capital.".to_string(),
     };
     match kind {
         ProjectKind::DownPayment => format!(
@@ -498,32 +498,44 @@ pub fn placement_for(months: Option<i64>, kind: ProjectKind) -> String {
     }
 }
 
+/// End of the exceptional release of employee savings opened on 29/12/2026.
+const EXCEPTIONAL_RELEASE_END: NaiveDate = NaiveDate::from_ymd_opt(2027, 12, 29).unwrap();
+
 /// Is the account suitable for this project?
-fn account_notes(kind: AccountKind, months: Option<i64>, project: ProjectKind) -> Vec<Note> {
+fn account_notes(
+    kind: AccountKind,
+    months: Option<i64>,
+    project: ProjectKind,
+    today: NaiveDate,
+) -> Vec<Note> {
     let mut out = vec![];
     let short = months.is_none_or(|m| m < 60);
     match kind {
         AccountKind::Per if project != ProjectKind::DownPayment => out.push(warn(
-            "Un PER est bloqué jusqu'à la retraite : seul l'achat de la résidence principale (ou un accident de la vie) permet d'en sortir avant. Choisis un autre compte pour ce projet.",
+            "Un PER est bloqué jusqu'à la retraite : seul l'achat de la résidence principale (ou un accident de la vie) permet d'en sortir avant. Il ne convient pas à ce projet.",
         )),
         AccountKind::Per => out.push(info("Le PER peut être débloqué pour acheter ta résidence principale ; la part versée déduite de tes impôts sera alors imposée.")),
         AccountKind::EmployeeSavings => {
             if matches!(project, ProjectKind::DownPayment | ProjectKind::Wedding | ProjectKind::Birth) {
-                out.push(info("L'épargne salariale (PEE) se débloque pour ce type d'événement : demande-le dans les 6 mois qui suivent (acte d'achat, mariage ou pacs, naissance d'un 3e enfant)."));
+                out.push(info("L'épargne salariale (PEE) se débloque pour ce type d'événement : demande-le dans les 6 mois qui suivent (acte d'achat, mariage ou pacs, naissance d'un 3e enfant ; de tout enfant pour la participation)."));
             } else {
-                out.push(warn("L'épargne salariale (PEE) est bloquée 5 ans, sauf cas précis (résidence principale, mariage, naissance…). Vérifie que l'argent sera disponible à la date."));
+                out.push(warn("L'épargne salariale (PEE) est bloquée 5 ans, sauf cas précis (résidence principale, mariage, 3e enfant…). Vérifie que l'argent sera disponible à la date."));
+            }
+            // Exceptional release, one year from 29/12/2026 (F2142).
+            if today < EXCEPTIONAL_RELEASE_END {
+                out.push(info("Jusqu'au 28/12/2027, tu peux débloquer une seule fois jusqu'à 7 500 € d'intéressement et de participation placés avant 2027, pour acheter un bien ou un service. L'argent investi en actions de l'entreprise demande son accord."));
             }
         }
         AccountKind::Pel => out.push(info("Retirer de l'argent d'un PEL le clôture. Il convient si tu le vides pour ce projet.")),
         AccountKind::Pea | AccountKind::PeaPme if short => out.push(warn(
-            "Projet à moins de 5 ans sur un PEA : la bourse peut baisser au mauvais moment, et un retrait avant 5 ans clôture le plan. Sécurise l'argent sur un livret à l'approche de la date.",
+            "Projet à moins de 5 ans sur un PEA : la bourse peut baisser au mauvais moment, et un retrait avant 5 ans clôture le plan. Un livret évite ce risque à l'approche de la date.",
         )),
         AccountKind::Cto | AccountKind::Crypto | AccountKind::Scpi | AccountKind::PreciousMetals if short => out.push(warn(
             "Projet à moins de 5 ans sur un placement risqué : sa valeur peut baisser juste avant la date. Pour l'argent dont tu as besoin bientôt, un livret est plus sûr.",
         )),
         AccountKind::Scpi => out.push(info("Les parts de SCPI peuvent mettre des mois à se revendre : prévois la vente bien avant la date.")),
         AccountKind::LifeInsurance if months.is_some_and(|m| m < 24) => out.push(info(
-            "Sur une assurance vie, garde l'argent du projet sur le fonds en euros (capital garanti) : les unités de compte peuvent baisser.",
+            "Sur une assurance vie, seul le fonds en euros garantit le capital (souvent avant frais de gestion, selon l'assureur) : les unités de compte peuvent baisser.",
         )),
         AccountKind::CurrentAccount if months.is_none_or(|m| m > 6) => out.push(info(
             "Sur le compte courant, l'argent ne rapporte rien et se mélange aux dépenses. Un livret dédié rend le projet visible et rapporte des intérêts.",
@@ -682,7 +694,7 @@ pub fn summarize(
             if a.archived {
                 pnotes.push(warn(format!("Le compte {} est archivé : choisis le compte qui porte maintenant l'argent du projet.", a.name)));
             }
-            pnotes.extend(account_notes(a.kind, months_left, p.kind));
+            pnotes.extend(account_notes(a.kind, months_left, p.kind, today));
         } else if p.account_id.is_some() {
             pnotes.push(warn(
                 "Le compte de ce projet a été supprimé : choisis-en un autre.",
@@ -1537,5 +1549,22 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn employee_savings_exceptional_release_is_dated() {
+        let notes = |day| {
+            account_notes(
+                AccountKind::EmployeeSavings,
+                Some(12),
+                ProjectKind::Other,
+                NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap(),
+            )
+            .iter()
+            .filter(|n| n.text.contains("7 500 €"))
+            .count()
+        };
+        assert_eq!(notes("2027-12-28"), 1);
+        assert_eq!(notes("2027-12-29"), 0);
     }
 }

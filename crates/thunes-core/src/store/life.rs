@@ -265,12 +265,23 @@ impl Store {
             rates: self
                 .list_accounts()?
                 .iter()
-                .map(|a| {
-                    let rate = crate::projection::expected_rate(a.kind, meta.get(&a.id), from);
-                    (a.id, rate)
-                })
+                .map(|a| (a.id, crate::projection::expected_rate(a.kind, meta.get(&a.id), from)))
                 .collect(),
         })
+    }
+
+    /// Is the couple taxed jointly? Married or PACS, spouse present in the household.
+    pub fn joint_taxation(&self) -> Result<bool> {
+        let spouse = self.list_persons()?.iter().any(|p| {
+            p.relation == crate::people::Relation::Spouse
+                && p.in_household
+                && !p.archived
+                && p.death_date.is_none()
+        });
+        Ok(spouse
+            && self
+                .couple_union()?
+                .is_some_and(|u| u.married() || u == Union::CivilPartnership))
     }
 
     /// Union status of the "Moi" (me) / spouse couple, if it has been specified.

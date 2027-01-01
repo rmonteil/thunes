@@ -24,7 +24,9 @@ pub struct ProjectionContext {
     /// Deposit ceilings per account type.
     ceilings: BTreeMap<AccountKind, i64>,
     /// Date of the regulated rates used by default.
-    rates_as_of: &'static str,
+    rates_as_of: chrono::NaiveDate,
+    /// Livret A rate in force.
+    livret_a_rate: f64,
     /// General inflation (set in Projections, applies everywhere).
     reference_inflation: f64,
     /// Household's current marginal tax bracket (from the avis d'impôt or an estimate) and its source.
@@ -180,13 +182,15 @@ pub fn projection_context(
             .into_iter()
             .map(|sc| fix_full_livret(sc, room))
             .collect();
+        let (livret_a_since, livret_a_rate) =
+            thunes_core::securities::perf::livret_a_in_force(today);
         Ok(ProjectionContext {
             current_tmi,
             current_tmi_from_notice: tax.as_ref().is_some_and(|t| t.from_notice),
             positions,
             defaults: AccountKind::ALL
                 .iter()
-                .map(|k| (*k, projection::default_assumption(*k)))
+                .map(|k| (*k, projection::default_assumption(*k, today)))
                 .collect(),
             scenarios: if scenarios.is_empty() {
                 vec![with_reference(
@@ -200,7 +204,8 @@ pub fn projection_context(
                 .iter()
                 .filter_map(|k| projection::deposit_ceiling_cents(*k).map(|c| (*k, c)))
                 .collect(),
-            rates_as_of: projection::RATES_AS_OF,
+            rates_as_of: livret_a_since,
+            livret_a_rate,
             reference_inflation: reference,
             retirement: retirement_markers(s, &scope)?,
         })
@@ -211,19 +216,6 @@ pub fn projection_context(
 pub fn save_scenarios(state: State<'_, AppState>, scenarios: Vec<Scenario>) -> Result<()> {
     let json = serde_json::to_string(&scenarios).map_err(|e| Error::Invalid(e.to_string()))?;
     state.with_store(|s| s.set_setting(SCENARIOS_KEY, &json))
-}
-
-/// Married or PACS couple (known status, spouse present in the household):
-/// life insurance allowance doubled at withdrawal.
-fn married_couple(s: &thunes_core::Store) -> Result<bool> {
-    use thunes_core::life_insurance::Union;
-    use thunes_core::people::Relation;
-    let spouse = s.list_persons()?.iter().any(|p| {
-        p.relation == Relation::Spouse && p.in_household && !p.archived && p.death_date.is_none()
-    });
-    Ok(spouse
-        && s.couple_union()?
-            .is_some_and(|u| u.married() || u == Union::CivilPartnership))
 }
 
 /// Computes several scenarios at once (for comparison), off the main thread.
@@ -238,7 +230,7 @@ pub async fn run_projections(
         Ok((
             s.projection_positions(&scope, Local::now().date_naive())?,
             s.finance_profile()?.inflation,
-            married_couple(s)?,
+            s.joint_taxation()?,
         ))
     })?;
     let scenarios: Vec<Scenario> = scenarios

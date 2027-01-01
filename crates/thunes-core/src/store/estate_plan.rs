@@ -740,7 +740,7 @@ mod tests {
                 .map(|s| s.estate.gross_cents)
                 .unwrap()
         };
-        let expected = (2_000_000_00f64 * (1.0 + crate::projection::LIVRET_A_RATE).powf((later.as_of - d).num_days() as f64 / 365.25)).round() as Cents;
+        let expected = (2_000_000_00f64 * (1.0 + crate::securities::perf::livret_a_rate(d)).powf((later.as_of - d).num_days() as f64 / 365.25)).round() as Cents;
         assert!((gross(&later) - expected).abs() < 1_000_00, "{} vs {expected}", gross(&later));
         assert_eq!(gross(&o), 2_000_000_00);
         // both orders

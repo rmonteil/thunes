@@ -327,6 +327,8 @@ pub struct Inputs {
     pub crypto: Option<CryptoYear>,
     pub foreign_accounts: Vec<ForeignAccount>,
     pub crypto_platforms: Vec<String>,
+    /// Highest total value of the foreign crypto accounts during the year, when known.
+    pub crypto_foreign_peak_cents: Option<Cents>,
     pub donations: Spent,
     /// Share of donations made to organisations helping people in difficulty (75%).
     pub aid_donations_cents: Cents,
@@ -413,6 +415,41 @@ fn has_word(label: &str, words: &[&str]) -> bool {
 /// Account held by a foreign institution (3916).
 pub fn is_foreign_bank(institution: &str, name: &str) -> bool {
     has_word(institution, FOREIGN_BANKS) || has_word(name, FOREIGN_BANKS)
+}
+
+/// Insurers outside France (mostly Luxembourg): their life-insurance and
+/// capitalisation contracts go on form 3916 too.
+const FOREIGN_INSURERS: &[&str] = &[
+    "LUXEMBOURG",
+    "LUX VIE",
+    "LOMBARD INTERNATIONAL",
+    "LA MONDIALE EUROPARTNER",
+    "ONELIFE",
+    "WEALINS",
+    "VITIS LIFE",
+    "UTMOST",
+];
+
+/// Account or contract to declare as held abroad: the person's answer when there is
+/// one, otherwise a guess from the institution, the name and the currency.
+pub fn held_abroad(account: &crate::model::Account, answer: Option<bool>) -> bool {
+    answer.unwrap_or_else(|| {
+        let (institution, name) = (&account.institution, &account.name);
+        is_foreign_bank(institution, name)
+            || is_foreign_currency(&account.currency)
+            || (account.kind == crate::model::AccountKind::LifeInsurance
+                && (has_word(institution, FOREIGN_INSURERS) || has_word(name, FOREIGN_INSURERS)))
+    })
+}
+
+/// Fine per foreign crypto account left out (CGI art. 1736 X): doubled when those
+/// accounts were worth more than €50,000 at any time of the year.
+pub fn crypto_fine_per_account(peak_cents: Option<Cents>) -> Cents {
+    if peak_cents.is_some_and(|v| v > 50_000_00) {
+        1_500_00
+    } else {
+        750_00
+    }
 }
 
 /// Account held in a currency other than the euro: strong hint of a foreign
@@ -1240,7 +1277,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                     "2042",
                     "Option pour le barème sur tes dividendes",
                     format!(
-                        "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. En plus, 6,8 % de CSG deviennent déductibles l'année suivante. Vérifie avec le simulateur des impôts avant de cocher ; depuis la loi de finances 2026, l'option n'est plus irrévocable.",
+                        "Avec ta tranche, tes dividendes seraient moins imposés au barème (abattement de 40 %) qu'à la flat tax de 12,8 % : environ {} d'impôt au lieu de {}. Calcul fait sur les seuls dividendes : l'option vaut pour tous les revenus de placement du foyer de l'année (intérêts, coupons et plus-values compris, cryptos à part), et elle relève ton revenu fiscal de référence. En plus, 6,8 % de CSG deviennent déductibles l'année suivante. Vérifie avec le simulateur des impôts avant de cocher. Pour les revenus 2027 et suivants, tu pourras y renoncer par réclamation.",
                         euros(scale_tax),
                         euros(flat)
                     ),
@@ -1305,6 +1342,12 @@ pub fn guide(inp: &Inputs) -> Guide {
     }
     if !inp.crypto_platforms.is_empty() {
         let n = inp.crypto_platforms.len() as Cents;
+        let fine = crypto_fine_per_account(inp.crypto_foreign_peak_cents);
+        let amount = if fine > 750_00 {
+            "1 500 € par compte, car tes comptes crypto à l'étranger ont dépassé 50 000 € dans l'année"
+        } else {
+            "750 € par compte (1 500 € si l'ensemble a dépassé 50 000 € dans l'année)"
+        };
         b.push(
             "crypto_3916bis",
             "crypto_3916bis",
@@ -1312,7 +1355,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             "3916-bis",
             "Comptes crypto à l'étranger",
             format!(
-                "Un formulaire 3916-bis par plateforme ({}), même sans vente et même vide, et la case 8UU cochée. L'oubli coûte 750 € par compte.",
+                "Un formulaire 3916-bis par plateforme ({}), même sans vente et même vide, et la case 8UU cochée. L'oubli coûte {amount}.",
                 inp.crypto_platforms.join(", ")
             ),
             vec![case("8UU", "", None)],
@@ -1320,7 +1363,7 @@ pub fn guide(inp: &Inputs) -> Guide {
             Some(Link::CryptoTax),
         );
         if let Some(last) = b.items.last_mut() {
-            last.fine_cents = Some(750_00 * n);
+            last.fine_cents = Some(fine * n);
         }
     }
 
@@ -1345,9 +1388,9 @@ pub fn guide(inp: &Inputs) -> Guide {
             "comptes_etranger",
             Group::DontForget,
             "3916",
-            "Comptes ouverts à l'étranger",
+            "Comptes et contrats à l'étranger",
             format!(
-                "{} : un formulaire 3916 par compte ouvert, utilisé ou fermé en {year}, même à zéro, et la case 8UU cochée. Même avec un IBAN français, déclare-le en cas de doute : ça ne coûte rien, l'oubli coûte 1 500 € par compte. Leurs intérêts et dividendes ne sont pas préremplis.",
+                "{} : un formulaire 3916 par compte ou contrat d'assurance vie ouvert, utilisé ou fermé en {year}, même à zéro, et la case 8UU cochée. Même avec un IBAN français, déclare-le en cas de doute : ça ne coûte rien, l'oubli coûte 1 500 € par compte. Leurs intérêts et dividendes ne sont pas préremplis.",
                 uniq.join(", ")
             ),
             vec![case("8UU", "", None)],
@@ -2114,6 +2157,34 @@ mod tests {
             item(&g, "crypto_3916bis").unwrap().fine_cents,
             Some(1_500_00)
         );
+        // €80,000 on one foreign platform: €1,500 for that account.
+        inp.crypto_platforms.truncate(1);
+        inp.crypto_foreign_peak_cents = Some(80_000_00);
+        let g = guide(&inp);
+        let it = item(&g, "crypto_3916bis").unwrap();
+        assert_eq!(it.fine_cents, Some(1_500_00));
+        assert!(it.detail.contains("50 000"));
+        assert_eq!(crypto_fine_per_account(Some(50_000_00)), 750_00);
+    }
+
+    #[test]
+    fn contracts_held_abroad() {
+        use crate::model::{Account, AccountKind};
+        let account = |kind, institution: &str| Account {
+            id: 1,
+            name: "Contrat".into(),
+            institution: institution.into(),
+            kind,
+            currency: "EUR".into(),
+            created_at: String::new(),
+            archived: false,
+            link_id: None,
+        };
+        let av = account(AccountKind::LifeInsurance, "Generali Luxembourg");
+        assert!(held_abroad(&av, None));
+        assert!(!held_abroad(&av, Some(false)));
+        assert!(!held_abroad(&account(AccountKind::LifeInsurance, "Spirica"), None));
+        assert!(held_abroad(&account(AccountKind::LifeInsurance, "Spirica"), Some(true)));
     }
 
     #[test]

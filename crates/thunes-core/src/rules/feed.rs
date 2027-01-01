@@ -83,6 +83,9 @@ pub struct Feed {
     pub inflation: Vec<InflationYear>,
     #[serde(default)]
     pub mortgage_rates: Option<MortgageRates>,
+    /// PEL rates by opening month.
+    #[serde(default)]
+    pub pel: Vec<RateFrom>,
 }
 
 impl Feed {
@@ -150,7 +153,7 @@ impl Feed {
                 return Err(format!("PASS {} invalide", p.year));
             }
         }
-        for r in self.livret_a.iter().chain(&self.lep) {
+        for r in self.livret_a.iter().chain(&self.lep).chain(&self.pel) {
             if r.month().is_none_or(|(y, _)| y < 2000) || !(0.0..=0.10).contains(&r.rate) {
                 return Err(format!("taux de livret invalide ({})", r.from));
             }
@@ -271,6 +274,7 @@ pub fn extend_rates(
     let extra = with(|f| match which {
         Regulated::LivretA => f.livret_a.clone(),
         Regulated::Lep => f.lep.clone(),
+        Regulated::Pel => f.pel.clone(),
     })
     .unwrap_or_default();
     let mut extra: Vec<((i32, u32), f64)> = extra
@@ -284,7 +288,7 @@ pub fn extend_rates(
 }
 
 fn installed_is_empty() -> bool {
-    with(|f| f.livret_a.is_empty() && f.lep.is_empty()).unwrap_or(true)
+    with(|f| f.livret_a.is_empty() && f.lep.is_empty() && f.pel.is_empty()).unwrap_or(true)
 }
 
 /// The regulated rates the feed can complete.
@@ -292,6 +296,7 @@ fn installed_is_empty() -> bool {
 pub enum Regulated {
     LivretA,
     Lep,
+    Pel,
 }
 
 #[cfg(test)]
@@ -362,6 +367,10 @@ mod tests {
                 rate_20y: 0.036,
                 rate_25y: 0.0365,
             }),
+            pel: vec![RateFrom {
+                from: "2028-01".into(),
+                rate: 0.0225,
+            }],
         })
         .unwrap();
         assert_eq!(inflation(2026), Some(0.011));
@@ -375,6 +384,9 @@ mod tests {
         let rate = crate::securities::perf::livret_a_rate;
         assert_eq!(rate(d(2026, 9)), 0.017);
         assert_eq!(rate(d(2027, 3)), 0.015);
+        let pel = crate::passive::rates::pel_rate;
+        assert_eq!(pel(d(2028, 1)), Some(0.0225));
+        assert_eq!(pel(d(2027, 1)), Some(0.025));
         clear();
         assert_eq!(rate(d(2027, 3)), 0.017);
         assert_eq!(super::super::income_tax(2026).status, Status::Bill);

@@ -135,6 +135,7 @@ fn inputs() -> AdviceInputs {
         has_per: false,
         has_lep: false,
         rfr_cents: None,
+        territory: Territory::Mainland,
         projects_monthly_cents: 0,
         provisions_monthly_cents: 0,
         provisions_count: 0,
@@ -712,7 +713,7 @@ fn emergency_fund_before_projects_and_lep_first() {
     inp.has_lep = true;
     let a = advice(&r, &inp, &[], &[1], today);
     assert!(
-        a.steps[0].detail.starts_with("D'abord sur ton LEP"),
+        a.steps[0].detail.starts_with("Le LEP (2,5 %"),
         "{}",
         a.steps[0].detail
     );
@@ -720,8 +721,66 @@ fn emergency_fund_before_projects_and_lep_first() {
     inp.rfr_cents = Some(20_000_00);
     let a = advice(&r, &inp, &[], &[1], today);
     assert!(a.steps[0].detail.contains("LEP"));
-    assert_eq!(lep_rfr_limit(1.0), 23_028_00);
-    assert_eq!(lep_rfr_limit(2.0), 23_028_00 + 2 * 6_149_00);
+    // The rates shown are those in force that day.
+    assert!(a.steps[0].detail.contains("2,5"), "{}", a.steps[0].detail);
+}
+
+/// Table of service-public.gouv.fr F2367 (2026), quarters of part included.
+#[test]
+fn lep_income_ceilings_by_quarter_and_territory() {
+    use Territory::*;
+    for (parts, mainland, west_indies, guiana) in [
+        (1.0, 23_028, 27_251, 28_489),
+        (1.25, 26_103, 30_505, 32_410),
+        (1.5, 29_177, 33_758, 36_330),
+        (1.75, 32_252, 37_012, 40_251),
+        (2.0, 35_326, 39_907, 42_479),
+        (2.25, 38_401, 43_161, 46_400),
+        (3.0, 47_624, 52_205, 54_777),
+    ] {
+        assert_eq!(lep_rfr_limit(parts, Mainland), mainland * 100, "{parts}");
+        assert_eq!(lep_rfr_limit(parts, WestIndiesReunion), west_indies * 100, "{parts}");
+        assert_eq!(lep_rfr_limit(parts, GuianaMayotte), guiana * 100, "{parts}");
+    }
+}
+
+/// The match of the PER collectif does not count towards the PEE ceiling, and both
+/// run over the calendar year.
+#[test]
+fn employer_match_ceilings_per_plan_person_and_year() {
+    let today = d("2026-12-05");
+    let r = report(&[], &[], &[1], today, 0.02);
+    let given = |to_per, date: &str, amount| PayExtra {
+        id: 0,
+        person_id: 1,
+        date: d(date),
+        kind: ExtraKind::EmployerMatch,
+        amount_cents: amount,
+        placed: true,
+        to_per,
+        label: String::new(),
+    };
+    let step = |extras: &[PayExtra]| {
+        advice(&r, &inputs(), extras, &[1], today)
+            .steps
+            .into_iter()
+            .find(|s| s.key == "abondement")
+            .unwrap()
+    };
+    // €2,000 on each plan: above the PEE cap together, not separately.
+    let s = step(&[given(false, "2026-03-01", 2_000_00), given(true, "2026-03-01", 2_000_00)]);
+    assert!(!s.done);
+    assert_eq!(s.amount_cents, Some(4_000_00));
+    // Last December's match belongs to last year's ceiling.
+    assert!(!step(&[given(false, "2025-12-20", 2_000_00), given(false, "2026-03-01", 2_000_00)]).done);
+    assert!(step(&[given(false, "2026-03-01", 3_844_80)]).done);
+}
+
+/// Exemption of the profit-sharing invested: 75 % of the PASS a year.
+#[test]
+fn profit_sharing_exemption_is_capped() {
+    assert_eq!(profit_sharing_exemption_cap(2026), 36_045_00);
+    assert_eq!(profit_sharing_exemption_cap(2027), 36_675_00);
 }
 
 #[test]

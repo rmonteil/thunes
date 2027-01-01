@@ -1,6 +1,6 @@
 // Weekly check of docs/rules.json against the official websites.
 //
-// Reads the current Livret A and LEP rates on service-public.gouv.fr, the
+// Reads the current Livret A, LEP and PEL rates on service-public.gouv.fr, the
 // PASS on urssaf.fr, and whether impots.gouv.fr has published the brochure of
 // the next income-tax year. Prints one line per difference and exits with 1
 // when something must be updated (the workflow then opens an issue). A page
@@ -54,6 +54,12 @@ await rate(
   /taux d'intérêt du LEP est de (\d+,\d+) ?%/i,
   feed.lep,
 );
+await rate(
+  "PEL",
+  "https://www.service-public.gouv.fr/particuliers/vosdroits/F16140",
+  /(\d+(?:,\d+)?) ?% pour les PEL ouverts à partir du/i,
+  feed.pel,
+);
 
 // PASS of next year: once announced, it must be in the feed.
 try {
@@ -100,7 +106,9 @@ try {
   const nextBrochure = Math.max(...years) + 1; // brochure N describes income N-1
   const r = await fetch(`https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_${nextBrochure}/accueil.htm`, { headers: UA });
   const last = (feed.income_tax ?? []).find((t) => t.income_year === nextBrochure - 1);
-  if (r.ok && last?.status !== "official")
+  // While the site is closed, every address answers 200 with the same notice.
+  const published = r.ok && /brochure/i.test(await r.text());
+  if (published && last?.status !== "official")
     diffs.push(`Brochure IR ${nextBrochure} publiée sur impots.gouv.fr : le barème des revenus ${nextBrochure - 1} est définitif, à reporter dans ${file} et dans crates/thunes-core/src/rules/mod.rs`);
 } catch (e) {
   unreadable.push(`Brochure IR : ${e.message}`);

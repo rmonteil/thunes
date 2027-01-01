@@ -2,7 +2,7 @@
 //! scenarios. Read by the Projections screen and by the financial independence
 //! figures, so that both use the same assumptions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Months, NaiveDate};
 
@@ -66,6 +66,18 @@ impl Store {
         } else {
             0
         };
+        // Life insurance: premiums known to be paid in before 27/09/2017.
+        let last_old_day = NaiveDate::from_ymd_opt(2017, 9, 26).expect("date");
+        let mut before_2017: HashMap<i64, Cents> = HashMap::new();
+        for v in self
+            .all_valuations_shared()?
+            .iter()
+            .filter(|v| v.date <= last_old_day)
+        {
+            if let Some(invested) = v.invested_cents {
+                before_2017.insert(v.account_id, invested);
+            }
+        }
         // Deposits left per account; a holder with two accounts of the same capped
         // type still has a single ceiling.
         let mut used: BTreeMap<(AccountKind, Vec<i64>), Cents> = BTreeMap::new();
@@ -152,6 +164,12 @@ impl Store {
                     value_cents,
                     // Tax basis: the amount paid in when known, otherwise the current value.
                     invested_cents: a.invested_cents,
+                    invested_before_2017_cents: if kind == AccountKind::LifeInsurance {
+                        let paid = before_2017.get(&a.account.id).copied().unwrap_or(0);
+                        (paid as f64 * a.weight).round() as Cents
+                    } else {
+                        0
+                    },
                     age_years,
                     annual_fee,
                     debt_by_year,
