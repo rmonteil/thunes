@@ -572,7 +572,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX death_cover_beneficiaries_by_cover ON death_cover_beneficiaries(cover_id);
 "#,
     // 26: « vivants ou représentés » in a life-insurance clause
-    "ALTER TABLE life_beneficiaries ADD COLUMN represented INTEGER NOT NULL DEFAULT 0;",
+    // (on for the clauses whose recorded text says so)
+    r#"
+    ALTER TABLE life_beneficiaries ADD COLUMN represented INTEGER NOT NULL DEFAULT 0;
+    UPDATE life_beneficiaries SET represented = 1
+     WHERE person_id IS NOT NULL AND kinship <> 'epoux' AND account_id IN
+        (SELECT account_id FROM life_contracts WHERE clause_text LIKE '%représenté%');
+"#,
 ];
 
 pub struct Store {
@@ -1670,6 +1676,39 @@ mod tests {
         assert_eq!((v.value_cents, v.invested_cents), (100, None));
         assert_eq!(s.list_accounts().unwrap()[0].link_id, None);
         assert!(s.list_links().unwrap().is_empty());
+    }
+
+    /// A clause already recorded as « vivants ou représentés » keeps that meaning.
+    #[test]
+    fn a_recorded_clause_says_who_is_represented() {
+        let at = MIGRATIONS
+            .iter()
+            .position(|m| m.contains("ADD COLUMN represented"))
+            .unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        for m in &MIGRATIONS[..at] {
+            conn.execute_batch(m).unwrap();
+        }
+        conn.pragma_update(None, "user_version", at as i64).unwrap();
+        conn.execute_batch(
+            "INSERT INTO persons (id, name, relation) VALUES (11, 'A', 'conjoint'), (12, 'B', 'enfant');
+             INSERT INTO accounts (id, name, kind) VALUES (1, 'AV', 'assurance_vie'), (2, 'AV 2', 'assurance_vie');
+             INSERT INTO life_contracts (account_id, insured_id, clause_text) VALUES
+                (1, 11, 'Mon conjoint, à défaut mes enfants vivants ou représentés'), (2, 11, 'Mes enfants');
+             INSERT INTO life_beneficiaries (account_id, rank, person_id, kinship, share_bp) VALUES
+                (1, 1, 11, 'epoux', 10000), (1, 2, 12, 'ligne_directe', 10000), (2, 1, 12, 'ligne_directe', 10000);",
+        )
+        .unwrap();
+        let s = Store::init(conn).unwrap();
+        let flags: Vec<bool> = s
+            .conn
+            .prepare("SELECT represented FROM life_beneficiaries ORDER BY account_id, rank")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(flags, [false, true, false]);
     }
 
     #[test]

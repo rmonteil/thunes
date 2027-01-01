@@ -429,7 +429,8 @@
 
   <Bequests onChange={load} />
 
-  {#if optionSet && optionSet.rows.length > 1}
+  <!-- two deaths compared: meaningless while one person renounces -->
+  {#if optionSet && optionSet.rows.length > 1 && !renounced.length}
     <section class="card" aria-labelledby="opt-title">
       <h3 id="opt-title">
         Si {name(optionSet.first_id)} décède en premier : {married ? `le choix de ${name(optionSet.survivor_id)}` : "avec ou sans testament"}
