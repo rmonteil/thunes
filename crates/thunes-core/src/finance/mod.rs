@@ -1317,11 +1317,13 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     };
     let net = gross - debt;
     Wealth {
-        gross_cents: c(gross),
+        // Shown side by side: gross − debts = net and financial + real estate =
+        // net, to the cent (each rounded on its own, they could differ by one).
+        gross_cents: c(net) + c(debt),
         debt_cents: c(debt),
         net_cents: c(net),
         liquid_cents: c(liquid),
-        financial_cents: c(net - re),
+        financial_cents: c(net) - c(re),
         real_estate_net_cents: c(re),
         main_residence_net_cents: c(rp),
         by_category: sorted(by_cat),

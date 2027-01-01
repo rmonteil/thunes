@@ -498,6 +498,11 @@ impl Store {
                 .filter(|d| *d > 0 && income > 0)
                 .filter(|d| (d - income).abs() as f64 > INCOME_GAP * income as f64),
             exceptional_monthly_cents: sv.exceptional_monthly_cents,
+            // Measured on the net worth, the savings hold it without showing it.
+            loan_principal_monthly_cents: match sv.source {
+                Source::Operations | Source::Budget => sv.loan_principal_cents,
+                _ => 0,
+            },
             expenses_monthly_cents: ind.expenses.monthly_cents,
             expenses_source: match ind.expenses.source {
                 Source::Operations => "dépenses réelles, d'après les opérations".into(),

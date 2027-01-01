@@ -76,10 +76,12 @@ try {
 }
 
 // Inflation of last year (Insee, annual average of the consumer price index):
-// published mid-January.
+// published mid-January. Series 011814639: annual index, base 2025, all
+// households, France, all items. The base-2015 series (001764363) stopped in
+// December 2025 and will never show 2026.
 try {
   const year = new Date().getFullYear() - 1;
-  const r = await fetch("https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/001764363?lastNObservations=3", { headers: UA });
+  const r = await fetch("https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/011814639?lastNObservations=3", { headers: UA });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const xml = await r.text();
   const index = (y) => Number(xml.match(new RegExp(`TIME_PERIOD="${y}"[^>]*OBS_VALUE="([\\d.]+)"`))?.[1]);
@@ -87,7 +89,7 @@ try {
   const known = (feed.inflation ?? []).find((i) => i.year === year)?.rate;
   if (!Number.isFinite(official)) unreadable.push(`Inflation ${year} : pas encore publiée par l'Insee`);
   else if (known === undefined || Math.abs(known - official) > 1e-9)
-    diffs.push(`Inflation ${year} : ${(official * 100).toFixed(1)} % (Insee, série 001764363), ${known === undefined ? "absente" : `${(known * 100).toFixed(1)} %`} dans ${file}`);
+    diffs.push(`Inflation ${year} : ${(official * 100).toFixed(1)} % (Insee, série 011814639), ${known === undefined ? "absente" : `${(known * 100).toFixed(1)} %`} dans ${file}`);
 } catch (e) {
   unreadable.push(`Inflation : ${e.message}`);
 }

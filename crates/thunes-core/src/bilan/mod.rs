@@ -328,6 +328,9 @@ pub struct Budget {
     pub declared_income_gap_cents: Option<Cents>,
     /// Exceptional expenses, deducted from the savings (monthly average).
     pub exceptional_monthly_cents: Cents,
+    /// Loan principal repaid each month, counted in the savings: printed so that
+    /// income − expenses + principal gives the savings shown.
+    pub loan_principal_monthly_cents: Cents,
     pub expenses_monthly_cents: Cents,
     /// "dépenses réelles (opérations)" or "budget saisi".
     pub expenses_source: String,

@@ -461,10 +461,20 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     // ------------------------------------------------------------ income
     if let Some(bu) = b.budget.as_ref().filter(|_| s.budget) {
         d.section("Revenus, charges et endettement", 80.0);
+        // No income on the accounts followed (paid elsewhere): the income printed
+        // is the declared one, and the savings are measured on the contributions.
+        let unseen_income = bu.contributions_monthly_cents > 0
+            && bu.savings_base_cents == bu.contributions_monthly_cents;
         let mut facts = vec![
             (
                 "Revenus mensuels".to_string(),
-                if bu.contributions_monthly_cents > 0 {
+                if unseen_income {
+                    format!(
+                        "{} déclarés au budget ; sur les comptes suivis, {} d'apports",
+                        e0(bu.income_monthly_cents),
+                        e0(bu.contributions_monthly_cents)
+                    )
+                } else if bu.contributions_monthly_cents > 0 {
                     format!(
                         "{} de revenus et {} d'apports du foyer",
                         e0(bu.income_monthly_cents),
@@ -486,7 +496,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 "Taux d'endettement".to_string(),
                 match bu.debt_ratio {
                     Some(r) => format!(
-                        "{} de {} de revenus déclarés au budget (plafond du HCSF, décision D-HCSF-2021-7 : {} au plus)",
+                        "{} de {} de revenus avant impôt, d'après le budget (plafond du HCSF, décision D-HCSF-2021-7 : {} au plus)",
                         pct(r),
                         e0(bu.debt_income_monthly_cents),
                         pct(bu.debt_limit)
@@ -503,7 +513,9 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                         .map(|r| format!(
                             ", soit {} de {}",
                             pct(r),
-                            if bu.contributions_monthly_cents > 0 {
+                            if unseen_income {
+                                format!("{} d'apports", e0(bu.savings_base_cents))
+                            } else if bu.contributions_monthly_cents > 0 {
                                 format!("{} de revenus et apports", e0(bu.savings_base_cents))
                             } else {
                                 format!("{} de revenus", e0(bu.savings_base_cents))
@@ -514,6 +526,15 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 ),
             ),
         ];
+        if bu.loan_principal_monthly_cents > 0 {
+            facts.push((
+                "Capital de crédit remboursé".into(),
+                format!(
+                    "{} par mois, payés dans les dépenses et comptés dans l'épargne",
+                    e0(bu.loan_principal_monthly_cents)
+                ),
+            ));
+        }
         if bu.exceptional_monthly_cents > 0 {
             facts.push((
                 "Dépenses exceptionnelles".into(),
@@ -556,7 +577,7 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         if let Some(declared) = bu.declared_income_gap_cents {
             d.paragraph(
                 &format!(
-                    "À vérifier : le budget déclare {} de revenus par mois, les relevés en montrent {}, soit plus de 20 % d'écart. L'endettement repose sur les premiers, l'épargne sur les seconds.",
+                    "À vérifier : le budget déclare {} de revenus nets par mois, les relevés en montrent {}, soit plus de 20 % d'écart. L'endettement repose sur les premiers, l'épargne sur les seconds.",
                     e0(declared),
                     e0(bu.income_monthly_cents)
                 ),

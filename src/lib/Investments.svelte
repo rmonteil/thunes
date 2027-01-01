@@ -163,7 +163,7 @@
           <p class="small">{r.accounts.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
         {/each}
         <details class="more"><summary>Comment c'est calculé</summary>
-          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement : et la première valeur connue compte comme un versement : c'est pourquoi ce total diffère du « total versé » de tes comptes.</p>
+          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement. La première valeur connue compte comme un versement : c'est pourquoi ce total diffère du « total versé » de tes comptes.</p>
           {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : {cmp.msci_from ? `cours connus seulement depuis ${year(cmp.msci_from)}, après ton premier versement : comparaison impossible sur toute la durée.` : "cours pas encore téléchargés (ils arrivent avec la connexion internet)."}</p>{/if}
           <p class="muted small">Valeurs avant les impôts dus à la sortie (sauf Livret A, déjà net) : un PEA ou une assurance vie gardés longtemps en paient moins qu'un compte-titres.</p>
         </details>

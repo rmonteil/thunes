@@ -270,6 +270,9 @@
             {/if}
           </tbody>
         </table>
+        {#if r.livrets.some((l) => l.rate_source === "reglemente")}
+          <p class="muted small">Attendu au taux d'aujourd'hui. Les taux réglementés peuvent changer le 1er février et le 1er août : le prochain n'est pas encore connu.</p>
+        {/if}
         {#if r.livrets.some((l) => l.known_since && l.known_since > `${year}-01-01`)}
           <p class="muted small">Pour un livret connu seulement depuis cette année, le début d'année est compté avec son premier solde connu.</p>
         {/if}
