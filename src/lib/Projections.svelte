@@ -734,7 +734,7 @@
             leur somme n'est pas exactement la médiane du total. L'impôt est estimé sur la médiane, comme si tout était retiré cette année-là.
             Règles fiscales d'aujourd'hui, si tout est retiré : PEA 18,6 % après 5 ans (31,4 % avant) ; compte-titres, crypto et livrets
             bancaires 31,4 % ; PEL et CEL 30 % ; assurance vie après 8 ans 17,2 %, plus 7,5 % (12,8 % pour la part des versements
-            au-delà de 150 000 €) sur les gains qui dépassent 4 600 €, ou 9 200 € en imposition commune (30 % avant 8 ans) ;
+            au-delà de 150 000 €, tous tes contrats comptés ensemble) sur les gains qui dépassent 4 600 €, ou 9 200 € en imposition commune (30 % avant 8 ans) ;
             PER retiré en une fois : versements déduits imposés au barème, tranche après tranche, + 31,4 % sur les gains. Livrets réglementés
             et résidence principale exonérés ; autre bien immobilier : impôt sur la plus-value comme sur sa fiche, selon les années de détention.
             L'immobilier est projeté valeur brute moins le crédit restant.

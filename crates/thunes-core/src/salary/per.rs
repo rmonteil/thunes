@@ -440,7 +440,7 @@ fn texts(a: &PerAdvice, inp: &PerInputs, capacity: Option<Cents>) -> (String, St
     match a.verdict {
         Verdict::TooOld => (
             "PER : versements plus déductibles après 70 ans".into(),
-            "Depuis 2026, les versements faits à partir de 70 ans ne réduisent plus l'impôt (seuls leurs gains sont imposés à la sortie). Pour transmettre, l'assurance vie reste plus adaptée.".into(),
+            "Depuis 2026, les versements faits à partir de 70 ans ne réduisent plus l'impôt (seuls leurs gains sont imposés à la sortie). Pour transmettre, l'assurance vie suit ses propres règles.".into(),
         ),
         Verdict::CeilingReached => (
             "PER : plafond de l'année atteint".into(),

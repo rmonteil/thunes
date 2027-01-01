@@ -642,6 +642,8 @@ export interface PositionsView {
   account_id: number; lines: PositionLine[]; cash_cents: number; total_cents: number; cost_cents: number | null;
   gain_cents: number | null; oldest_price: string | null; missing_prices: string[]; txs: number; dividends_cents: number;
   realized: RealizedGain[];
+  /** Securities sold here that another securities account also holds: gain computed per account, to check. */
+  sold_also_elsewhere?: string[];
 }
 export interface RealizedGain {
   tx_id: number; isin: string; name: string; date: string; quantity: number;

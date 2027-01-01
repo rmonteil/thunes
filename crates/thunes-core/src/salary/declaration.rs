@@ -359,6 +359,9 @@ pub struct Inputs {
     /// Net capital gain (or loss) of those sales at the weighted average cost;
     /// `None` when a purchase is unknown.
     pub foreign_gain_cents: Option<Cents>,
+    /// Securities sold there that another securities account also holds: the
+    /// average cost is computed per account, over all of them it may differ.
+    pub foreign_gain_shared: Vec<String>,
     /// Transactions corrected by the user (shown at the bottom of the guide, undoable).
     pub corrections: Vec<Correction>,
     /// Investments held with nothing to declare.
@@ -1589,6 +1592,14 @@ pub fn guide(inp: &Inputs) -> Guide {
                 vec![case("3VG / 3VH", "", None)],
             ),
         };
+        let text = if inp.foreign_gain_cents.is_some() && !inp.foreign_gain_shared.is_empty() {
+            format!(
+                "{text} À vérifier : {} figure aussi sur un autre de tes comptes-titres. Thunes calcule un prix moyen par compte ; calculé sur tous tes comptes, le résultat peut être différent.",
+                inp.foreign_gain_shared.join(", ")
+            )
+        } else {
+            text
+        };
         b.push(
             "plus_values_etranger",
             "plus_values_etranger",
@@ -1976,6 +1987,12 @@ mod tests {
         let it = item(&g, "plus_values_etranger").unwrap();
         assert_eq!(it.cases[0].code, "3VH");
         assert_eq!(it.cases[0].amount_cents, Some(750_00));
+        assert!(!it.detail.contains("À vérifier"));
+        // The same security on another securities account: the per-account figure is to check.
+        inp.foreign_gain_shared = vec!["CW8".into()];
+        let g = guide(&inp);
+        let detail = &item(&g, "plus_values_etranger").unwrap().detail;
+        assert!(detail.contains("À vérifier : CW8"), "{detail}");
         inp.foreign_gain_cents = None;
         let g = guide(&inp);
         assert_eq!(item(&g, "plus_values_etranger").unwrap().cases[0].amount_cents, None);

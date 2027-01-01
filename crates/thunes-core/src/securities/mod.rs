@@ -358,6 +358,26 @@ pub fn realized_gains(txs: &[SecTx]) -> Vec<Realized> {
     out
 }
 
+/// Names of the securities sold in `sales` that `others` (the transactions and
+/// positions of the other securities accounts, by ISIN) also contain. The weighted
+/// average cost is computed account by account; for someone holding the same
+/// security with two intermediaries, the cost over all accounts may differ, and
+/// the rule could not be re-read on BOFiP (closed until 04/01/2027): the figure is
+/// then shown as "to check".
+pub fn sold_also_elsewhere(
+    sales: &[Realized],
+    others: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let mut names: Vec<String> = vec![];
+    for r in sales.iter().filter(|r| others.contains(&r.isin)) {
+        let name = if r.name.trim().is_empty() { &r.isin } else { &r.name };
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
 /// Quantities to 6 decimals (fractional shares) to avoid 0.99999…
 pub fn round_qty(q: f64) -> f64 {
     (q * 1e6).round() / 1e6
@@ -431,6 +451,9 @@ pub struct PositionsView {
     pub dividends_cents: Cents,
     /// Sales with their capital gain, most recent first.
     pub realized: Vec<Realized>,
+    /// Securities sold here that another securities account also holds or held:
+    /// the average cost is computed per account, over all of them it may differ.
+    pub sold_also_elsewhere: Vec<String>,
 }
 
 pub fn value_positions(
@@ -513,6 +536,7 @@ pub fn value_positions(
             .map(|t| t.net_cents)
             .sum(),
         realized: realized_gains(txs),
+        sold_also_elsewhere: vec![],
         lines,
     }
 }
