@@ -582,7 +582,7 @@ pub fn report(inp: &Inputs) -> Report {
         // Opening date: taxation of life insurance, PEA, PEL.
         let opened_why = match a.kind {
             AccountKind::LifeInsurance => Some(
-                "Après 8 ans, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € pour un couple).",
+                "Après 8 ans, les gains retirés profitent d'un abattement de 4 600 € par an (9 200 € en imposition commune), tous contrats réunis.",
             ),
             AccountKind::Pea | AccountKind::PeaPme => Some(
                 "Après 5 ans, les retraits ne paient plus que les prélèvements sociaux, sans clôturer le plan.",
@@ -1107,7 +1107,7 @@ pub fn report(inp: &Inputs) -> Report {
         };
         let missing = match notice {
             None => gap("tax_notice".into(), Area::Taxes, Weight::Useful, "Ton avis d'impôt".into(),
-                "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au conseil PER et à la fiscalité des retraits. Dépose le PDF de l'avis : Thunes le lit et vérifie son code 2D-Doc.".into(),
+                "Revenu imposable, parts et plafond PER : avec eux, ta tranche d'imposition est exacte au lieu d'être estimée. Elle sert au calcul du PER et à la fiscalité des retraits. Dépose le PDF de l'avis : Thunes le lit et vérifie son code 2D-Doc.".into(),
                 Some(Fix::open("revenus", "impot", "tax_notice", "Ajouter mon avis")), None),
             Some(n) if n.year.is_some_and(|y| y < expected) => gap(format!("tax_notice_old:{expected}"), Area::Taxes, Weight::Useful,
                 "Avis d'impôt à mettre à jour".into(),

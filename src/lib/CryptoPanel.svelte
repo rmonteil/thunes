@@ -747,7 +747,7 @@
           {:else if year.gain_cents > 0}
             <p>
               Impôt estimé (flat tax) : <strong class="num">{money0(year.ir_cents + year.social_cents)}</strong>
-              <span class="muted">= {money0(year.ir_cents)} d'impôt sur le revenu (12,8 %) + {money0(year.social_cents)} de prélèvements sociaux ({pctPlain(year.social_rate)})</span>
+              <span class="muted">= {money0(year.ir_cents)} d'impôt sur le revenu (12,8 %) + {money0(year.social_cents)} de prélèvements sociaux ({pctPlain(year.social_rate)}{year.year === 2025 ? ", taux à confirmer sur ton avis d'impôt" : ""})</span>
             </p>
             <p class="muted small">
               Option pour le barème (case 3CN de la 2042 C) : propre aux cryptos, indépendante de l'option 2OP des autres placements.
