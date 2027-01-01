@@ -747,7 +747,7 @@
           {:else if year.gain_cents > 0}
             <p>
               Impôt estimé (flat tax) : <strong class="num">{money0(year.ir_cents + year.social_cents)}</strong>
-              <span class="muted">= {money0(year.ir_cents)} d'impôt sur le revenu (12,8 %) + {money0(year.social_cents)} de prélèvements sociaux ({pctPlain(year.social_rate)})</span>
+              <span class="muted">= {money0(year.ir_cents)} d'impôt sur le revenu (12,8 %) + {money0(year.social_cents)} de prélèvements sociaux ({pctPlain(year.social_rate)}{year.year === 2025 ? ", taux à confirmer sur ton avis d'impôt" : ""})</span>
             </p>
             <p class="muted small">
               Option pour le barème (case 3CN de la 2042 C) : propre aux cryptos, indépendante de l'option 2OP des autres placements.
@@ -864,7 +864,7 @@
           <p class="muted small">
             Binance : depuis le 1er juillet 2026, Binance France SAS n'est plus autorisée en France (fin du statut PSAN au 30 juin,
             sans agrément MiCA) et tes cryptos peuvent être conservées par une entité étrangère. Vérifie l'entité dans tes conditions d'utilisation ; dans le doute, déclare le
-            compte : c'est gratuit, l'oubli coûte 750 €, ou 1 500 € si tes comptes crypto à l'étranger ont dépassé 50 000 € dans l'année.
+            compte : c'est gratuit, et l'oubli coûte l'amende ci-dessus.
           </p>
         {/if}
         {#if editInfo}

@@ -148,7 +148,7 @@ fn boursobank_trade_notices() {
     let t = &doc.txs[0];
     assert_eq!(
         (t.kind, t.quantity, t.net_cents, t.fees_cents),
-        (TxKind::Sell, 42.0, 858_78, 4_32)
+        (TxKind::Sell, 42.0, 858_78, 432)
     );
     assert_eq!(t.name, "AM.PEA MSCI EM.MKTS UC.ETF FCP");
 

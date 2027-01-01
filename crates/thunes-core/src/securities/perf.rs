@@ -237,6 +237,15 @@ pub fn curve(
         .collect()
 }
 
+/// Years of the period whose inflation is not published yet (the assumption is
+/// used instead). The year that has only just begun is left out on its first day.
+fn estimated_years(since: NaiveDate, today: NaiveDate, assumed_inflation: f64) -> Vec<i32> {
+    (since.year()..=today.year())
+        .filter(|y| NaiveDate::from_ymd_opt(*y, 1, 1).is_some_and(|d| d < today))
+        .filter(|y| inflation_of(*y, assumed_inflation).1)
+        .collect()
+}
+
 /// Compares dated deposits (positive = paid in, negative = withdrawn, in cents)
 /// and the current value with the same deposits invested elsewhere. `gain_tax`:
 /// tax rate on gains at exit (securities-account flat tax), to
@@ -283,7 +292,20 @@ pub fn compare(
         },
         Bench {
             code: "inflation".into(),
-            label: "Inflation".into(),
+            // Insee publishes a year's average in mid-January of the next one:
+            // until then the assumption stands in, and the line says so.
+            label: match estimated_years(since, today, assumed_inflation).as_slice() {
+                [] => "Inflation".into(),
+                [y] => format!("Inflation (dont {y} estimée)"),
+                years => format!(
+                    "Inflation (dont {} estimées)",
+                    years
+                        .iter()
+                        .map(i32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" et ")
+                ),
+            },
             value_cents: infl.round() as Cents,
             irr: xirr(&flows(infl)),
         },
@@ -416,6 +438,26 @@ mod tests {
         // Insee inflation for 2023 and 2024.
         let infl = c.benchmarks.iter().find(|b| b.code == "inflation").unwrap();
         assert!(infl.value_cents > 1_000_000 && infl.value_cents < 1_080_000);
+        assert_eq!(infl.label, "Inflation");
+    }
+
+    #[test]
+    fn inflation_not_published_yet_is_said_to_be_estimated() {
+        // Insee publishes the 2026 average in mid-January 2027: on 1 January the
+        // assumption (2 %) stands in for 2026. 2027 has not begun.
+        let deps = [(d("2025-01-01"), 1_000_000.0)];
+        let c = compare(&deps, 1_100_000.0, d("2027-01-01"), 0.02, None, None).unwrap();
+        let infl = c.benchmarks.iter().find(|b| b.code == "inflation").unwrap();
+        assert_eq!(infl.label, "Inflation (dont 2026 estimée)");
+        // 10 000 × 1.009 (Insee, 2025) × 1.02 (assumed, 2026) = 10 291.80.
+        assert!(
+            (infl.value_cents - 1_029_180).abs() < 100,
+            "{}",
+            infl.value_cents
+        );
+        let c = compare(&deps, 1_100_000.0, d("2027-07-01"), 0.02, None, None).unwrap();
+        let infl = c.benchmarks.iter().find(|b| b.code == "inflation").unwrap();
+        assert_eq!(infl.label, "Inflation (dont 2026 et 2027 estimées)");
     }
 
     #[test]

@@ -131,7 +131,8 @@
   const fcOf = (id: number) => (ind?.forecast.available ? ind.forecast.accounts.find((a) => a.account_id === id) ?? null : null);
   /** Cap breakdown, in the « Reste à verser » tooltip (the only place for this info). */
   function roomTitle(c: NonNullable<ReturnType<typeof roomOf>>) {
-    const used = `${money0(c.used_cents)} sur un plafond de ${money0(c.limit_cents)}`;
+    // An adult child under 25 is presumed attached to the parents' tax household (PEA capped at €20,000).
+    const used = `${money0(c.used_cents)} sur un plafond de ${money0(c.limit_cents)}${c.attached_child ? " (titulaire de moins de 25 ans, supposé rattaché au foyer fiscal de ses parents ; 150 000 € sinon)" : ""}`;
     if (c.room_cents > 0) return `${used}${c.from_invested ? " (versements)" : " (d'après la valeur, intérêts compris)"} : encore ${money0(c.room_cents)} de versements possibles.`;
     return c.from_invested ? `Plafond de versements atteint (${used}).` : `Plafond atteint grâce aux intérêts (${used}) : plus de versement possible, mais rien à retirer, les intérêts continuent de courir.`;
   }
@@ -607,7 +608,7 @@
       {:else}<span class="muted">—</span>{/if}
     </td>
     <td class="right num">
-      {#if room}<span title={roomTitle(room)}>{room.room_cents > 0 ? money0(room.room_cents) : "plein"}</span>{:else}<span class="muted">—</span>{/if}
+      {#if room}<span title={roomTitle(room)}>{room.room_cents > 0 ? money0(room.room_cents) : "plein"}{room.attached_child ? " *" : ""}</span>{:else}<span class="muted">—</span>{/if}
     </td>
   </tr>
 {/snippet}
@@ -683,7 +684,7 @@
   </table>
   </div>
   {#if ind && ind.fees.accounts.some((f) => f.estimated && f.fee > 0)}
-    <details class="more foot"><summary>Lire le tableau</summary><p class="muted small">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}</p></details>
+    <details class="more foot"><summary>Lire le tableau</summary><p class="muted small">Frais en italique : estimés (frais de tes fonds, sinon tarif habituel de l'établissement, sinon moyenne du marché). Ouvre le compte pour saisir les frais réels.{#if data.accounts.some((a) => a.loan_cents)} Les crédits immobiliers sont déduits de leur bien (valeur brute et crédit sous la valeur), c'est pourquoi ils ne figurent pas dans les Dettes.{/if}{#if ind?.ceilings.accounts.some((c) => c.attached_child)} * PEA d'un enfant de 18 à 24 ans : 20 000 € de plafond, en le supposant rattaché au foyer fiscal de ses parents (150 000 € sinon).{/if}</p></details>
   {/if}
 </section>
 {/if}

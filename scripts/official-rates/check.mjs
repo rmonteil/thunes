@@ -76,10 +76,12 @@ try {
 }
 
 // Inflation of last year (Insee, annual average of the consumer price index):
-// published mid-January.
+// published mid-January. Series 011814639: annual index, base 2025, all
+// households, France, all items. The base-2015 series (001764363) stopped in
+// December 2025 and will never show 2026.
 try {
   const year = new Date().getFullYear() - 1;
-  const r = await fetch("https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/001764363?lastNObservations=3", { headers: UA });
+  const r = await fetch("https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/011814639?lastNObservations=3", { headers: UA });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const xml = await r.text();
   const index = (y) => Number(xml.match(new RegExp(`TIME_PERIOD="${y}"[^>]*OBS_VALUE="([\\d.]+)"`))?.[1]);
@@ -87,7 +89,7 @@ try {
   const known = (feed.inflation ?? []).find((i) => i.year === year)?.rate;
   if (!Number.isFinite(official)) unreadable.push(`Inflation ${year} : pas encore publiée par l'Insee`);
   else if (known === undefined || Math.abs(known - official) > 1e-9)
-    diffs.push(`Inflation ${year} : ${(official * 100).toFixed(1)} % (Insee, série 001764363), ${known === undefined ? "absente" : `${(known * 100).toFixed(1)} %`} dans ${file}`);
+    diffs.push(`Inflation ${year} : ${(official * 100).toFixed(1)} % (Insee, série 011814639), ${known === undefined ? "absente" : `${(known * 100).toFixed(1)} %`} dans ${file}`);
 } catch (e) {
   unreadable.push(`Inflation : ${e.message}`);
 }
@@ -106,8 +108,15 @@ try {
   const nextBrochure = Math.max(...years) + 1; // brochure N describes income N-1
   const r = await fetch(`https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_${nextBrochure}/accueil.htm`, { headers: UA });
   const last = (feed.income_tax ?? []).find((t) => t.income_year === nextBrochure - 1);
-  // While the site is closed, every address answers 200 with the same notice.
-  const published = r.ok && /brochure/i.test(await r.text());
+  // While the site is closed (maintenance, load shedding), every address answers
+  // 200 with the same notice: that is not a publication. The real page names
+  // the brochure and its year.
+  const page = await r.text();
+  const title = page.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "";
+  const closed = /maintenance|temporairement ferm|indisponible/i.test(title) || /site (?:impots\.gouv )?est temporairement ferm|site en maintenance/i.test(page);
+  const named = /brochure/i.test(page) && page.includes(String(nextBrochure));
+  const published = r.ok && !closed && named && r.url.includes(`ir_${nextBrochure}`);
+  if (closed) unreadable.push("Brochure IR : impots.gouv.fr est fermé (page de maintenance), à relire plus tard");
   if (published && last?.status !== "official")
     diffs.push(`Brochure IR ${nextBrochure} publiée sur impots.gouv.fr : le barème des revenus ${nextBrochure - 1} est définitif, à reporter dans ${file} et dans crates/thunes-core/src/rules/mod.rs`);
 } catch (e) {

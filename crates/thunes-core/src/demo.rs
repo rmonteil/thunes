@@ -566,7 +566,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         p(checking.id, day(3), "VIR INST VERS COMPTE JOINT", -1_300_00);
         p(joint.id, day(4), "VIREMENT DE ROBIN", 1_300_00);
         p(joint.id, day(4), "VIREMENT DE LEA", 1_100_00);
-        p(joint.id, day(5), "PRELEVEMENT ECHEANCE PRET", -1_148_00);
+        p(joint.id, day(5), "PRELEVEMENT ECHEANCE PRET", -1_090_55);
         p(
             joint.id,
             day(6),

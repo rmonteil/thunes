@@ -123,6 +123,7 @@
       {#each ind.debt.deferred ?? [] as d}
         <p class="field-warn small">{d.name} est en différé : {money0(d.monthly_cents)} par mois s'ajouteront à partir du {date(d.from)}. Déjà compté dans cette marge.</p>
       {/each}
+      {#if ind.debt.peak_ratio}<p class="field-warn small">Ton endettement passera alors à {pct(ind.debt.peak_ratio, 1)} : les banques en tiennent compte.</p>{/if}
       <p class="muted small">Taux moyens du marché en {year(`${ind.debt.assumed_rate_as_of}-01`)}. Hors apport et frais de notaire. Les banques regardent aussi ton reste à vivre et ton épargne.</p>
     </div>
   {/if}
@@ -163,7 +164,7 @@
           <p class="small">{r.accounts.length > 1 ? `${a.name} après flat tax` : "Après flat tax"} ({pct(a.compare!.after_tax!.rate, 1)} des gains, si tu vendais tout aujourd'hui) : {money0(a.compare!.after_tax!.value_cents)}, soit <b>{pct(a.compare!.after_tax!.irr)}/an</b>. C'est ce rendement qu'il faut comparer au Livret A, déjà net d'impôt.</p>
         {/each}
         <details class="more"><summary>Comment c'est calculé</summary>
-          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement : et la première valeur connue compte comme un versement : c'est pourquoi ce total diffère du « total versé » de tes comptes.</p>
+          <p class="muted small">Mois après mois, ce que tes versements valent et ce que les mêmes versements, aux mêmes dates, vaudraient ailleurs. Seulement les placements dont on connaît la date de chaque versement. La première valeur connue compte comme un versement : c'est pourquoi ce total diffère du « total versé » de tes comptes.</p>
           {#if !benchValue(cmp, "msci_world")}<p class="muted small">MSCI World : {cmp.msci_from ? `cours connus seulement depuis ${year(cmp.msci_from)}, après ton premier versement : comparaison impossible sur toute la durée.` : "cours pas encore téléchargés (ils arrivent avec la connexion internet)."}</p>{/if}
           <p class="muted small">Valeurs avant les impôts dus à la sortie (sauf Livret A, déjà net) : un PEA ou une assurance vie gardés longtemps en paient moins qu'un compte-titres.</p>
         </details>
@@ -230,7 +231,6 @@
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .small { font-size: 12px; }
   .muted { color: var(--text-secondary); }
-  .up { color: var(--good); }
   .bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
   .bars li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
   .bars.alloc li { grid-template-columns: minmax(0, 40%) minmax(0, 1fr) 44px; }

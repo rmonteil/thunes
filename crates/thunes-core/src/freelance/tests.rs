@@ -809,3 +809,39 @@ Total HT                                                      950,00
     // Only valid numbers are kept.
     assert_eq!(d0.sirets, ["73282932000074"]);
 }
+
+/// €10,000 collected in February 2027, by hand: 12.3 %, 21.2 % and 25.6 % of
+/// revenue (entreprendre.service-public.gouv.fr F36232), training contribution
+/// of 0.1 %, 0.3 % or 0.2 %, and 75 % of the rate during the ACRE (F11677:
+/// 15.9 % instead of 21.2 % for services).
+#[test]
+fn micro_contributions_2027_by_hand() {
+    let day = d("2027-02-01");
+    let started = Some(d("2026-09-03")); // ACRE until 30 June 2027
+    for (regime, artisan, social, cfp, with_acre) in [
+        (Regime::MicroSales, false, 1_230_00, 10_00, 922_50),
+        (Regime::MicroServices, true, 2_120_00, 30_00, 1_590_00),
+        (Regime::MicroBnc, false, 2_560_00, 20_00, 1_920_00),
+    ] {
+        let a = Activity {
+            regime,
+            artisan,
+            started_on: started,
+            ..bnc()
+        };
+        let s = split(&a, 10_000_00, day);
+        assert_eq!((s.social_cents, s.cfp_cents), (social, cfp), "{regime:?}");
+        assert_eq!(s.net_cents, 10_000_00 - social - cfp);
+        let acre = Activity { acre: true, ..a };
+        assert_eq!(acre.acre_until(), Some(d("2027-06-30")));
+        assert_eq!(split(&acre, 10_000_00, day).social_cents, with_acre, "{regime:?}");
+        // Back to the full rate the day after.
+        assert_eq!(split(&acre, 10_000_00, d("2027-07-01")).social_cents, social);
+    }
+    // Versement libératoire: 2.2 % of liberal revenue on top.
+    let lib = Activity {
+        liberatoire: true,
+        ..bnc()
+    };
+    assert_eq!(split(&lib, 10_000_00, day).liberatoire_cents, 220_00);
+}

@@ -336,6 +336,8 @@ pub struct Debt {
     /// look at that month, so the borrowing capacity does too.
     pub deferred: Vec<DeferredLoan>,
     pub peak_payments_cents: Cents,
+    /// Debt ratio in that month, when a deferred loan raises it above today's.
+    pub peak_ratio: Option<f64>,
     /// Outstanding principal / value of the properties.
     pub loan_to_value: Option<f64>,
     pub loans: Vec<LoanLine>,
@@ -361,6 +363,9 @@ pub struct Fire {
     /// Expected real return (after inflation) of the selected assets.
     pub expected_real_return: f64,
     pub monthly_savings_cents: Cents,
+    /// Loan principal repaid on a main residence that is left out of the assets,
+    /// taken off the savings above: it builds a wealth that is not counted here.
+    pub home_principal_monthly_cents: Cents,
     pub savings_source: SavingsSource,
     pub months_to_fire: Option<u32>,
     pub fire_date: Option<NaiveDate>,
@@ -1317,11 +1322,13 @@ fn wealth(tracks: &[Track], today: NaiveDate) -> Wealth {
     };
     let net = gross - debt;
     Wealth {
-        gross_cents: c(gross),
+        // Shown side by side: gross − debts = net and financial + real estate =
+        // net, to the cent (each rounded on its own, they could differ by one).
+        gross_cents: c(net) + c(debt),
         debt_cents: c(debt),
         net_cents: c(net),
         liquid_cents: c(liquid),
-        financial_cents: c(net - re),
+        financial_cents: c(net) - c(re),
         real_estate_net_cents: c(re),
         main_residence_net_cents: c(rp),
         by_category: sorted(by_cat),
@@ -1533,6 +1540,9 @@ fn debt(
         ratio: ratio(monthly as f64, income),
         limit: DEBT_RATIO_LIMIT,
         remaining_cents: wealth.debt_cents,
+        peak_ratio: (peak > monthly)
+            .then(|| ratio(peak as f64, income))
+            .flatten(),
         deferred,
         peak_payments_cents: peak,
         loan_to_value: (remaining > 0)
@@ -2325,6 +2335,23 @@ fn fire(
         (SavingsSource::Measured, None) => (0.0, SavingsSource::Measured),
     };
     let monthly = monthly.max(0.0);
+    // Every measure of the savings counts the loan principal repaid. On a main
+    // residence left out of the assets it builds equity that is not in them: adding
+    // it to them each month would bring the date forward for no reason.
+    let home_principal = if p.fire_include_main_residence {
+        0.0
+    } else {
+        tracks
+            .iter()
+            .filter_map(|t| {
+                let pr = t.property?;
+                (pr.usage == Usage::MainResidence)
+                    .then(|| pr.loan_month(inp.today).principal_cents as f64 * t.weight)
+            })
+            .sum::<f64>()
+            .clamp(0.0, monthly)
+    };
+    let monthly = monthly - home_principal;
     // Pensions: they take over from spending at their start date. If work
     // stops earlier, they are lower (fewer quarters and points).
     let plans = inp.pensions;
@@ -2417,6 +2444,7 @@ fn fire(
         passive_income_monthly_cents: c(assets.max(0.0) * p.withdrawal_rate / 12.0),
         expected_real_return: real,
         monthly_savings_cents: c(monthly),
+        home_principal_monthly_cents: c(home_principal),
         savings_source: source,
         months_to_fire: months,
         fire_date,
@@ -2722,18 +2750,36 @@ fn insights(
             src!("hcsf");
         }
         if let Some(d) = debt.deferred.iter().min_by_key(|d| d.from) {
+            // Lenders count the payments after the deferral: above 35 % then,
+            // a new loan is as unlikely as if it were above today.
+            let over = debt.peak_ratio.filter(|p| *p > DEBT_RATIO_LIMIT);
             push!(
-                Level::Info,
+                if over.is_some() {
+                    Level::Warning
+                } else {
+                    Level::Info
+                },
                 "Un prêt en différé s'ajoutera à tes mensualités".into(),
                 format!(
-                    "« {} » : {} par mois à partir de {}. Les banques en tiennent déjà compte ; la capacité d'emprunt affichée aussi.",
+                    "« {} » : {} par mois dès {}.{} Les banques en tiennent déjà compte ; la capacité d'emprunt affichée aussi.",
                     d.name,
                     euros(d.monthly_cents),
                     crate::recap::month_label(&format!(
                         "{:04}-{:02}",
                         d.from.year(),
                         d.from.month()
-                    ))
+                    )),
+                    debt.peak_ratio
+                        .map(|p| format!(
+                            " Ton endettement passera alors à {}{}.",
+                            pct(p),
+                            if over.is_some() {
+                                ", au-dessus des 35 %"
+                            } else {
+                                ""
+                            }
+                        ))
+                        .unwrap_or_default()
                 )
             );
             src!("hcsf");
@@ -2754,11 +2800,16 @@ fn insights(
             push!(
                 Level::Info,
                 format!("Indépendance financière vers {}", d.year()),
+                // "0 mois" says nothing: the sentence is dropped.
                 format!(
-                    "{} de l'objectif ({}). Épargner 100 € de plus par mois te ferait gagner {} mois.",
+                    "{} de l'objectif ({}).{}",
                     pct(p),
                     euros(fire.target_cents),
-                    saved
+                    if saved > 0 {
+                        format!(" Épargner 100 € de plus par mois te ferait gagner {saved} mois.")
+                    } else {
+                        String::new()
+                    }
                 )
             );
             act!(InsightAction::view(
@@ -2773,12 +2824,11 @@ fn insights(
             Level::Warning,
             format!("Frais élevés sur {}", f.name),
             format!(
-                "{:.2} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.",
-                f.fee * 100.0,
+                "{} %/an, soit {} par an et environ {} de manque à gagner sur 20 ans.",
+                format!("{:.2}", f.fee * 100.0).replace('.', ","),
                 euros(f.annual_cents),
                 euros(f.cost_20y_cents)
             )
-            .replace('.', ",")
         );
         act!(InsightAction::account(
             "Vérifier les frais",

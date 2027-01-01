@@ -572,7 +572,7 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX death_cover_beneficiaries_by_cover ON death_cover_beneficiaries(cover_id);
 "#,
-    // 26: « vivants ou représentés » in a life-insurance clause
+    // 25: « vivants ou représentés » in a life-insurance clause
     // (on for the clauses whose recorded text says so)
     r#"
     ALTER TABLE life_beneficiaries ADD COLUMN represented INTEGER NOT NULL DEFAULT 0;
@@ -1320,12 +1320,17 @@ impl Store {
         let mut report = realestate::report(&p, history, index, today);
         report.owner_gains = self.dismembered_gains(&p, report.market_value_cents, today)?;
         if report.owner_gains.is_empty() {
-            report.gain = realestate::capital_gain_shared(
-                &p,
-                report.market_value_cents,
-                today,
-                &self.holder_shares(&p)?,
-            );
+            let shares = self.holder_shares(&p)?;
+            let value = report.market_value_cents;
+            let single = realestate::capital_gain_shared(&p, value, today, &[shares.iter().sum()])
+                .total_tax_cents;
+            report.gain = realestate::capital_gain_shared(&p, value, today, &shares);
+            // Thresholds per owner: the doctrine (BOI-RFPI-PVI-10-40-70,
+            // BOI-RFPI-TPVIE-10) could not be re-read for a couple's common
+            // property, so the user sees what is at stake.
+            if let Some(n) = realestate::per_owner_note(report.gain.total_tax_cents, single) {
+                report.notes.push(n);
+            }
         }
         Ok(report)
     }

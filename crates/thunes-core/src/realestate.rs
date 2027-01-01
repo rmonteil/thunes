@@ -553,6 +553,19 @@ pub fn capital_gain_shared(
     all
 }
 
+/// What the user must know when assessing the €15,000 exemption and the €50,000
+/// surtax threshold owner by owner lowers the tax: the rule is certain for
+/// co-owners (indivision), to be confirmed for a couple's common property.
+pub fn per_owner_note(per_owner_tax: Cents, single_seller_tax: Cents) -> Option<String> {
+    (per_owner_tax < single_seller_tax).then(|| {
+        format!(
+            "Exonération jusqu'à 15 000 € et surtaxe au-delà de 50 000 € sont comptées pour chaque propriétaire. Pour un bien commun d'un couple marié, c'est à confirmer auprès du notaire : sinon l'impôt serait de {} au lieu de {}.",
+            crate::salary::euros(single_seller_tax),
+            crate::salary::euros(per_owner_tax)
+        )
+    })
+}
+
 /// Capital gain on a share of the property:
 /// - `sale_fraction`: share of the sale price going to the seller;
 /// - `price_fraction`: share of the acquisition price attributed to them;
@@ -854,7 +867,7 @@ pub fn report(
     }
     if property.usage == Usage::Rental {
         notes.push(
-            "Si le bien est loué meublé (LMNP), les amortissements déduits sont réintégrés dans la plus-value depuis 2025 : ce n'est pas pris en compte ici.".into(),
+            "Si le bien est loué meublé (LMNP), les amortissements déduits s'ajoutent à la plus-value pour les ventes depuis le 15 février 2025 : ce n'est pas compté ici, l'impôt réel serait plus élevé.".into(),
         );
     }
 
@@ -1073,6 +1086,13 @@ mod tests {
             (g.surtax_cents, g.ir_cents, g.ps_cents),
             (0, 17_100_00, 15_480_00)
         );
+        // The per-owner reading is certain for co-owners only: the page says what
+        // a single threshold would cost (90,000 × 2 % = 1,800 more).
+        let note = per_owner_note(g.total_tax_cents, 34_380_00)
+            .unwrap()
+            .replace('\u{202f}', " ");
+        assert!(note.contains("34 380 € au lieu de 32 580 €"), "{note}");
+        assert_eq!(per_owner_note(32_580_00, 32_580_00), None);
     }
 
     #[test]

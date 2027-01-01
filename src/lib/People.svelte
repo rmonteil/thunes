@@ -130,12 +130,16 @@
     don_manuel: "Ce don utilise l'abattement.",
   };
   let simResult = $state<GiftPlan | null>(null);
-  /** The law does not say whether the allowance comes before the 6 % of 2027: show both. */
+  /** The 6 % of 2027 ignores the allowance in the law and in the official example; BOFiP has not confirmed: show both. */
   const unsure = (s: GiftSimulation) => s.duties_low_cents !== s.duties_cents;
-  const dutiesText = (s: GiftSimulation) =>
-    unsure(s) ? `entre ${money0(s.duties_low_cents)} et ${money0(s.duties_cents)}` : money0(s.duties_cents);
+  const range = (low: number, high: number) => (low === high ? money0(high) : `entre ${money0(low)} et ${money0(high)}`);
+  /** Kinships the money-gift exemption exists for: elsewhere its line is not shown. */
+  const cashKin = (k: Kinship) => ["ligne_directe", "petit_enfant", "arriere_petit_enfant", "neveu_niece", "petit_neveu"].includes(k);
+  /** Cash of 2027 beyond the exemption: 6 % for sure, or the allowance first (unconfirmed). */
+  const unsureLeft = (a: AllowanceStatus) => a.flat_rate_left_cents > 0 && a.allowance_left_cents > 0;
+  const dutiesText = (s: GiftSimulation) => range(s.duties_low_cents, s.duties_cents);
   /** Cash beyond the exemption would be taxed at 6 % although some allowance is left. */
-  const unsureCash = $derived(allowances.some((a) => a.flat_rate_left_cents > 0 && a.allowance_left_cents > 0));
+  const unsureCash = $derived(allowances.some(unsureLeft));
 
   const active = $derived(people.list.filter((p) => !p.archived));
   /** Household on one side ("Moi" first), relatives outside the household on the other: never mixed. */
@@ -505,7 +509,7 @@
 <svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { editing = null; gift = null; deed = null; } }} />
 
 {#snippet unsureNote()}
-  <p class="field-warn">Don d'argent de 2027 : la loi ne dit pas si l'abattement passe avant le taux de 6 %. Le montant bas le suppose, le montant haut non. Fais confirmer par le notaire ou les impôts. <Help entry={GIFT_HELP.family_cash} /></p>
+  <p class="field-warn">À confirmer : au-delà de l'enveloppe « don d'argent », la loi taxe à 6 % sans citer l'abattement (montant haut). Le montant bas suppose que l'abattement passe avant. <Help entry={GIFT_HELP.family_cash} /></p>
 {/snippet}
 
 {#if error}<p class="error">{error}</p>{/if}
@@ -594,8 +598,8 @@
   </div>
   {#if simResult}
     <div class="sim-result">
-      <div><span class="muted">Encore possible sans droits avant ce don</span><b class="num">{money0(simResult.status.tax_free_left_cents + (simKind === "don_logement" ? simResult.status.housing_left_cents : 0))}</b></div>
-      <div><span class="muted">Part taxable</span><b class="num">{money0(simResult.simulation.taxable_cents)}</b></div>
+      <div><span class="muted">Encore possible sans droits avant ce don</span><b class="num">{simKind === "don_familial_argent" && unsureLeft(simResult.status) ? range(simResult.status.family_cash_left_cents, simResult.status.tax_free_left_cents) : money0(simKind === "don_familial_argent" ? simResult.status.tax_free_left_cents : simResult.status.allowance_left_cents + (simKind === "don_logement" ? simResult.status.housing_left_cents : 0))}</b></div>
+      <div><span class="muted">Part taxable</span><b class="num">{unsure(simResult.simulation) ? range(Math.max(0, simResult.simulation.taxable_cents - simResult.status.allowance_left_cents), simResult.simulation.taxable_cents) : money0(simResult.simulation.taxable_cents)}</b></div>
       <div><span class="muted">Droits estimés</span>
         <span>
           {#if simResult.simulation.duties_cents > 0 && !unsure(simResult.simulation)}<span class="muted small">{percent(simResult.simulation.effective_rate).replace("+", "")} du montant · </span>{/if}
@@ -603,7 +607,7 @@
         </span>
       </div>
       {#if unsure(simResult.simulation)}{@render unsureNote()}{/if}
-      <p class="muted small">{ENVELOPE_USED[simKind]}{simKind === "don_manuel" && (simResult.status.family_cash_left_cents || simResult.status.flat_rate_left_cents) ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
+      <p class="muted small">{simKind === "don_logement" && !housingOpen ? "Le don pour un logement neuf ou des travaux a pris fin le 31/12/2026 : fait aujourd'hui, ce don n'utilise que l'abattement." : ENVELOPE_USED[simKind]}{simKind === "don_manuel" && (simResult.status.family_cash_left_cents || simResult.status.flat_rate_left_cents) ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
     </div>
     {#if simKinship === "epoux" && coupleUnion === null}
       <p class="field-warn">Mariés, pacsés ou en concubinage ? Seuls l'époux et le partenaire de PACS ont l'abattement de 80 724 €. Un concubin est taxé à 60 % sans abattement : <button type="button" class="bridge" onclick={() => { const c = people.list.find((p) => p.relation === "conjoint"); if (c) openPerson(c.id); }}>précise-le dans sa fiche</button>.</p>
@@ -649,6 +653,7 @@
               <span class="upto">
                 <span class="muted small">jusqu'à</span>
                 <b class="num strong">{money0(a.tax_free_left_cents)}</b>
+                {#if unsureLeft(a) && a.family_cash_left_cents}<span class="muted small block">tout en argent : {money0(a.family_cash_left_cents)} sûrs</span>{/if}
                 {#if housingOpen && a.housing_left_cents && !isMinorId(a.donee_id)}<span class="muted small block">+ {money0(a.housing_left_cents)} si logement neuf</span>{/if}
               </span>
             </header>
@@ -658,11 +663,17 @@
                 <span class="env-meter" aria-hidden="true"><span style:width="{a.allowance_cents ? (a.allowance_left_cents / a.allowance_cents) * 100 : 0}%"></span></span>
                 <span class="num">{a.allowance_cents ? `${money0(a.allowance_left_cents)} sur ${money0(a.allowance_cents)}` : "aucun"}</span>
               </li>
-              <li>
-                <span class="env-name">Don d'argent à un majeur{a.family_cash_ceiling_cents > 3_186_500 ? " (en 2027)" : ", avant 80 ans"} <Help entry={GIFT_HELP.family_cash} /></span>
-                <span class="env-meter" aria-hidden="true"><span style:width="{(a.family_cash_left_cents / a.family_cash_ceiling_cents) * 100}%"></span></span>
-                <span class="num">{a.family_cash_left_cents ? `${money0(a.family_cash_left_cents)} sur ${money0(a.family_cash_ceiling_cents)}` : (a.family_cash_note ?? cashReason(a))}</span>
-              </li>
+              {#if cashKin(a.kinship)}
+                <li class:closed={!a.family_cash_left_cents}>
+                  <span class="env-name">Don d'argent à un majeur{a.family_cash_ceiling_cents > 3_186_500 ? " (en 2027)" : ", avant 80 ans"} <Help entry={GIFT_HELP.family_cash} /></span>
+                  {#if a.family_cash_left_cents}
+                    <span class="env-meter" aria-hidden="true"><span style:width="{(a.family_cash_left_cents / a.family_cash_ceiling_cents) * 100}%"></span></span>
+                    <span class="num">{money0(a.family_cash_left_cents)} sur {money0(a.family_cash_ceiling_cents)}</span>
+                  {:else}
+                    <span class="muted small why">{a.family_cash_note ?? cashReason(a)}</span>
+                  {/if}
+                </li>
+              {/if}
               {#if housingOpen}
                 <li class="extra">
                   <span class="env-name">Logement neuf ou travaux (jusqu'au 31/12/2026) <Help entry={GIFT_HELP.housing} /></span>
@@ -675,7 +686,7 @@
               {#if a.total_given_cents}
                 Déjà donné : {money0(a.total_given_cents)}{a.recalled_cents !== a.total_given_cents ? `, dont ${money0(a.recalled_cents)} qui comptent encore sur l'abattement` : ""} <Help entry={GIFT_HELP.recalled} />
                 {#if a.next_recharge} · l'abattement revient à {money0(Math.min(a.allowance_cents, Math.max(0, a.allowance_cents - (a.recalled_cents - a.next_recharge[1]))))} le {date(a.next_recharge[0])}{/if}
-                {#if a.duties_estimated_cents > 0} · droits estimés : <b class="num down">{a.duties_low_cents !== a.duties_estimated_cents ? `entre ${money0(a.duties_low_cents)} et ${money0(a.duties_estimated_cents)}` : money0(a.duties_estimated_cents)}</b>{#if a.duties_paid_cents} (payés : {money0(a.duties_paid_cents)}){/if}{/if}
+                {#if a.duties_estimated_cents > 0} · droits estimés : <b class="num down">{range(a.duties_low_cents, a.duties_estimated_cents)}</b>{#if a.duties_low_cents !== a.duties_estimated_cents} (à confirmer){/if}{#if a.duties_paid_cents} (payés : {money0(a.duties_paid_cents)}){/if}{/if}
               {:else}
                 Aucune donation enregistrée : tout est disponible.
               {/if}
@@ -690,7 +701,7 @@
     {/each}
     <p class="muted small">« Jusqu'à » additionne l'abattement et le don d'argent. Pour donner un bien (maison, titres), seul l'abattement compte.</p>
     {#if unsureCash}
-      <p class="field-warn">En argent, seule l'enveloppe « don d'argent » est sûre en 2027 : au-delà, la loi prévoit 6 % sans dire si l'abattement passe avant. Fais confirmer avant de donner plus. <Help entry={GIFT_HELP.family_cash} /></p>
+      <p class="field-warn">En argent, seule l'enveloppe « don d'argent » est sûre en 2027 : au-delà, la loi taxe à 6 % sans citer l'abattement. À confirmer auprès des impôts ou d'un notaire. <Help entry={GIFT_HELP.family_cash} /></p>
     {/if}
   {:else}
     <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
@@ -1105,6 +1116,9 @@
   .envelopes .env-name { grid-area: name; }
   .envelopes .env-meter { grid-area: meter; }
   .envelopes li > .num { grid-area: amount; }
+  /* Envelope closed for this person: the reason takes the rest of the line, under the name on a phone. */
+  .envelopes li.closed { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-template-areas: "name why"; }
+  .envelopes .why { grid-area: why; text-align: right; }
   .upto { text-align: right; }
   .block { display: block; }
   .inline-sim { border-top: 1px dashed var(--border); padding-top: 8px; }
@@ -1115,6 +1129,8 @@
   .env-meter span { display: block; height: 100%; background: var(--good); }
   @media (max-width: 720px) {
     .envelopes li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name amount" "meter meter"; }
+    .envelopes li.closed { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "why"; }
+    .envelopes .why { text-align: left; }
   }
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .sim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 8px 0 12px; }

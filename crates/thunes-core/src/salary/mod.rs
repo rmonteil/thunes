@@ -1230,20 +1230,30 @@ pub fn estimate_tax(h: &TaxHousehold, notice: Option<&TaxNotice>) -> Option<TaxE
     let extra = h.effective_rate_extra_cents.max(0);
     let r = tax::compute_effective(taxable, extra, household);
     let parts_note = if surplus > 0.01 && extra_part.is_none() && r.qf_capped {
-        Some("Ton avis compte plus de parts que ta famille dans Thunes : le plafond de l'avantage est approximatif. Indique d'où vient la part en plus.".to_owned())
+        Some("Ton avis compte plus de parts que ta famille dans Thunes : le plafond de l'avantage est approximatif, l'impôt affiché aussi. Indique d'où vient la part en plus dans ton avis.".to_owned())
     } else if widowed && r.qf_capped {
-        Some("Veuf ou veuve avec enfants : le plafond de l'avantage est approximatif, ton avis d'impôt fait foi.".to_owned())
+        Some("Veuf ou veuve avec enfants : la réduction d'impôt propre à ta situation n'est pas calculée. L'impôt affiché peut être trop haut : le montant de ton avis d'impôt fait foi.".to_owned())
     } else {
         None
     };
     // The reference income of the notice, or the taxable income as a minimum.
-    let rfr = notice
-        .filter(|_| from_notice)
-        .and_then(|n| n.rfr_cents)
-        .unwrap_or(taxable + extra)
-        .max(taxable);
-    let high_income_note = (rfr > crate::rules::high_income_threshold(couple)).then(|| {
-        "S'y ajoute la contribution sur les hauts revenus, calculée sur ton revenu fiscal de référence. La contribution différentielle (au moins 20 % d'impôt au total) n'est pas calculée : vois-la avec un professionnel, un acompte se paie en décembre.".to_owned()
+    let notice_rfr = notice.filter(|_| from_notice).and_then(|n| n.rfr_cents);
+    let rfr = notice_rfr.unwrap_or(taxable + extra).max(taxable);
+    let above = rfr > crate::rules::high_income_threshold(couple);
+    let high_income_note = above.then(|| {
+        // Without the reference income, the taxable income only gives a minimum.
+        let basis = if notice_rfr.is_some() {
+            "calculée sur ton revenu fiscal de référence"
+        } else {
+            "calculée ici sur ton revenu imposable, faute de revenu fiscal de référence : c'est un minimum"
+        };
+        // The differential contribution exists from 2025 income (F31130).
+        let differential = if income_year >= 2025 {
+            " La contribution différentielle (au moins 20 % d'impôt au total) n'est pas calculée : vois-la avec un professionnel, un acompte se paie en décembre."
+        } else {
+            ""
+        };
+        format!("contribution sur les hauts revenus, {basis}.{differential}")
     });
     Some(TaxEstimate {
         taxable_cents: taxable,

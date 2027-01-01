@@ -156,7 +156,7 @@ pub fn of(month: &str) -> PayslipEra {
         facts.push(fact(
             "Prime de partage de la valeur",
             if m >= "2027-01" {
-                "Une « PPV » s'ajoute au net payé. Le régime de 2024 à 2026 est prolongé en 2027, mais le décret qui fixe le plafond n'était pas paru au 1er janvier : vérifie sur ton bulletin si elle est imposée."
+                "Une « PPV » s'ajoute au net payé. Son régime de 2024 à 2026 s'arrêtait au 31 décembre 2026 ; sa prolongation en 2027 et son plafond restaient à confirmer au 1er janvier : vérifie sur ton bulletin si elle est imposée."
             } else {
                 "Une « PPV » s'ajoute au net payé. Pour les salaires sous 3 SMIC, elle était exonérée d'impôt jusqu'à fin 2023 ; depuis 2024, elle ne l'est plus que dans les entreprises de moins de 50 salariés, ou si tu la places sur un PEE ou un PER."
             },

@@ -553,6 +553,9 @@
               {/each}
             </tbody>
           </table>
+          {#if dismembered && est.beneficiaries.some((b) => !b.exempt && b.allowance_990i_cents > 0)}
+            <p class="field-warn" role="note">À confirmer auprès d'un notaire : l'abattement de 152&nbsp;500&nbsp;€ partagé entre usufruitier et nu-propriétaire.</p>
+          {/if}
         {/if}
 
         {#if est.estate && est.estate.praslicka_cents > 0}

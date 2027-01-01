@@ -65,6 +65,7 @@
     <div {id} class="bubble" role="dialog" aria-label={h.title || label || "Aide"} class:above={pos.above} style:top="{pos.top}px" style:left="{pos.left}px">
       {#if h.title}<strong>{h.title}</strong>{/if}
       <p>{h.text}</p>
+      {#if h.more}<details class="more"><summary>Cas particuliers</summary><p>{h.more}</p></details>{/if}
       {#if h.example}<p class="ex"><span>Exemple</span> {h.example}</p>{/if}
       {#if h.where}<p class="where"><span>Où le trouver</span> {h.where}</p>{/if}
       {#if sources.length}

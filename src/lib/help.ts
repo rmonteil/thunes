@@ -10,6 +10,8 @@ import { shortcut } from "./platform";
 export interface HelpEntry {
   title?: string;
   text: string;
+  /** Rare cases and limits, folded under « Cas particuliers »: the bubble stays short. */
+  more?: string;
   example?: string;
   where?: string;
   /** Official sources of the quoted figures (single `sources.ts` table), displayed as links. */
@@ -134,7 +136,7 @@ export const STATIC = {
     title: "Plus-values des titres vendus",
     text: "Pour chaque vente : ce que tu as reçu, frais déduits, moins le prix d'achat moyen des parts vendues, frais d'achat compris (prix moyen pondéré). Une vente partielle ne change pas le prix moyen des parts qui restent. Sur un compte-titres, ces gains se déclarent l'année suivante (case 3VG, ou 3VH pour une perte) ; une perte s'impute sur les gains de la même année puis des 10 années suivantes. Dans un PEA, rien à déclarer tant que tu ne retires pas d'argent.",
     example: "100 parts achetées 95 € et 200 parts à 110 € : prix moyen 105 €. 150 parts vendues 18 000 € nets : gain de 18 000 − 15 750 = 2 250 €.",
-    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074. Thunes calcule un prix moyen par compte, comme le fait chaque banque. Il ne compte ni les moins-values des années passées, ni les divisions d'actions, ni les abattements des titres achetés avant 2018 : à vérifier si tu es concerné.",
+    where: "Ta banque française calcule ces gains sur l'imprimé fiscal unique (IFU) et ils sont préremplis ; une banque étrangère non : formulaire 2074. Thunes calcule un prix moyen par compte, comme le fait chaque banque : si tu as le même titre sur deux comptes-titres, le prix moyen sur l'ensemble peut donner un autre gain, et Thunes le signale sous la vente. Il ne compte ni les moins-values des années passées, ni les divisions d'actions, ni les abattements des titres achetés avant 2018 : à vérifier si tu es concerné.",
     source: ["securities_gains", "securities_sale"],
   },
   "position.pru": {
@@ -226,7 +228,7 @@ export const STATIC = {
   "life.before70": {
     source: "assurance_vie",
     title: "Versé avant les 70 ans de l'assuré",
-    text: "Le total des primes versées avant les 70 ans de l'assuré. Au décès, chaque bénéficiaire reçoit jusqu'à 152 500 € sans droits sur le capital qui en est issu (gains compris), tous contrats confondus, puis 20 % jusqu'à 700 000 € et 31,25 % au-delà. Laisse vide : Thunes le déduit des versements saisis sur le compte.",
+    text: "Le total des primes versées avant les 70 ans de l'assuré. Au décès, chaque bénéficiaire reçoit jusqu'à 152 500 € sans droits sur le capital qui en est issu (gains compris), tous contrats confondus, puis 20 % sur les 700 000 € suivants et 31,25 % au-delà. Laisse vide : Thunes le déduit des versements saisis sur le compte.",
     example: "40 000 € versés à 55 ans, devenus 60 000 € : deux enfants bénéficiaires reçoivent 30 000 € chacun sans droits.",
     where: "Relevé annuel du contrat, ligne « cumul des versements » ; ton assureur peut te donner la part versée avant 70 ans.",
   },
@@ -388,7 +390,7 @@ export const PROPERTY_HELP = {
   surface: { text: "La surface habitable (loi Carrez pour un appartement), sans cave, garage ni balcon. Elle sert à estimer la valeur avec le prix au m² du quartier.", example: "Appartement de 3 pièces : 62 m²." },
   notaire: { source: "notaire", text: "Droits de mutation et émoluments du notaire. Pré-remplis à 8 % du prix dans l'ancien (environ 7,5 % pour un primo-accédant, 2 à 3 % dans le neuf).", where: "Sur le décompte du notaire remis après la vente." },
   agence: { text: "Seulement si tu les as payés en plus du prix. Prix annoncé « FAI » (frais d'agence inclus) : laisse 0." },
-  travaux: { source: "property_capital_gains", text: "Agrandissement, rénovation, construction, avec factures d'entreprise. Ils réduisent l'impôt sur la plus-value d'un bien locatif ou secondaire. Pas l'entretien courant. Après 5 ans de détention, un forfait de 15 % du prix s'applique si c'est plus favorable. Ne compte pas les travaux déjà déduits de tes revenus fonciers." },
+  travaux: { source: "property_capital_gains", text: "Agrandissement, rénovation, construction, avec factures d'entreprise. Ils réduisent l'impôt sur la plus-value d'un bien locatif ou secondaire. Pas l'entretien courant. Après 5 ans de détention, un forfait de 15 % du prix s'applique si c'est plus favorable (pas pour un terrain). Ne compte pas les travaux déjà déduits de tes revenus fonciers." },
   proprietaires: {
     title: "Propriétaires",
     text: "Qui possède le bien, et comment. Acheté à deux : 50 % chacun. Donné à tes enfants en gardant le droit d'y vivre : usufruit pour toi, nue-propriété pour eux (bouton « Donation avec réserve d'usufruit »).",
@@ -405,7 +407,7 @@ export const PROPERTY_HELP = {
   assurance_mensuel: { text: "Le montant total prélevé chaque mois pour l'assurance, tous assurés confondus. Plus simple que le taux si tu le connais.", example: "62,40 € par mois.", where: "Colonne « assurance » du tableau d'amortissement ou ton relevé de compte." },
   assurance_base: { text: "Contrat de groupe de la banque : souvent calculé sur le capital emprunté, donc fixe pendant tout le prêt. Délégation d'assurance (contrat individuel) : souvent sur le capital restant dû, donc de moins en moins chère.", where: "Conditions de ton contrat d'assurance emprunteur." },
   quotite: { text: "Part du prêt que l'assurance rembourse si cette personne décède. À 50 % chacun : si l'un décède, l'assurance rembourse la moitié du capital restant et le survivant paie l'autre moitié. À 100 % chacun : le prêt est soldé quel que soit le décès (plus cher). Pour un PTZ, vérifie sur ton offre s'il est assuré.", example: "Couple : 100 % chacun, ou 70 % / 30 % selon les revenus.", where: "Offre de prêt, rubrique assurance." },
-  differe: { source: "ptz", text: "Période en début de prêt où tu ne rembourses pas encore le capital. Partiel : tu paies les intérêts et l'assurance. Total : tu ne paies que l'assurance, les intérêts s'ajoutent à ta dette. Fréquent pour un PTZ ou pendant des travaux. Achat sur plan : la banque verse le prêt en plusieurs fois, importe son tableau pour des chiffres exacts.", example: "PTZ avec 10 ans de différé total : 120 mois.", where: "Offre de prêt, « durée du différé »." },
+  differe: { source: "ptz", text: "Période en début de prêt où tu ne rembourses pas encore le capital. Partiel : tu paies les intérêts et l'assurance. Total : tu ne paies que l'assurance, les intérêts s'ajoutent à ta dette (une fois par an dans Thunes). Fréquent pour un PTZ ou pendant des travaux. Achat sur plan : la banque verse le prêt en plusieurs fois, importe son tableau pour des chiffres exacts.", example: "PTZ avec 10 ans de différé total : 120 mois.", where: "Offre de prêt, « durée du différé »." },
   paliers: { text: "Prêt à mensualités qui changent : par exemple, une mensualité réduite pendant le différé du PTZ, puis plus élevée. Indique chaque palier (durée et mensualité hors assurance) ; Thunes calcule la suite pour finir à la bonne date.", where: "Tableau d'amortissement : la mensualité change à certaines dates." },
   frais_dossier: { text: "Frais de dossier de la banque et frais de courtier. Ce sont des coûts du crédit, comptés dans le TAEG.", example: "1 000 € de frais de dossier + 2 000 € de courtier.", where: "Offre de prêt, « frais »." },
   garantie: { text: "Caution (Crédit Logement, CAMCA…) ou hypothèque / privilège de prêteur de deniers. Une partie de la caution peut être restituée à la fin du prêt : saisis ce que tu as payé.", example: "Crédit Logement : 2 400 €.", where: "Offre de prêt ou acte de vente." },
@@ -553,10 +555,10 @@ export const GLOSSARY = {
   abattement: { source: ["inheritance_tax", "assurance_vie"], title: "Abattement", text: "Une part exonérée d'impôt. En transmission, chaque enfant reçoit 100 000 € de chaque parent sans droits, renouvelable tous les 15 ans.", example: "Assurance vie : 152 500 € par bénéficiaire pour les versements avant 70 ans." },
   coast: { title: "Coast FIRE", text: "Le montant qui, placé aujourd'hui et sans plus rien verser, grossirait tout seul jusqu'à ton objectif à l'âge de la retraite. Une fois atteint, tu n'as plus qu'à couvrir tes dépenses courantes.", example: "100 000 € placés à 5 % réels pendant 30 ans deviennent environ 430 000 €." },
   fire_retraite: { title: "Indépendance financière et retraite", text: "Les pensions de retraite prennent le relais de ton patrimoine : il doit couvrir toutes tes dépenses jusqu'au départ, puis seulement ce que la pension ne couvre pas. L'objectif baisse d'autant. Si tu arrêtes de travailler tôt, tu valides moins de trimestres et de points : Thunes recalcule la pension pour chaque date d'arrêt.", example: "30 000 € de dépenses, 18 000 € de pension à 64 ans : il faut tenir jusqu'à 64 ans, puis ne financer que 12 000 € par an (300 000 € à 4 %)." },
-  revenu_passif: { title: "Revenu passif possible", text: "Ce que ton patrimoine placé pourrait te verser chaque mois, sans s'épuiser, selon le taux de retrait choisi.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
+  revenu_passif: { title: "Revenu passif possible", text: "Ce que le patrimoine retenu dans ton plan (sans ta résidence principale, sauf si tu l'as comptée) pourrait te verser chaque mois, avant impôt, selon le taux de retrait choisi. Ce n'est pas une garantie : à 4 %, il a tenu 30 ans dans la plupart des historiques américains.", example: "300 000 € × 4 % ÷ 12 = 1 000 € par mois." },
   mediane: { title: "Médiane", text: "Le résultat du milieu : une chance sur deux de faire mieux, une sur deux de faire moins bien. Plus parlant qu'une moyenne, que quelques scénarios très favorables tirent vers le haut." },
   mediane_volatile: { title: "Médiane d'un placement très variable", text: "Un placement qui monte et baisse fortement (crypto, actions d'un seul pays) peut finir, dans le cas du milieu, sous sa valeur d'aujourd'hui malgré un bon rendement moyen : une baisse de 50 % demande une hausse de 100 % pour revenir au point de départ. Les quelques très bons scénarios tirent la moyenne vers le haut, pas la médiane.", example: "Avec 12 % de rendement moyen et 50 % de volatilité : la médiane à 20 ans peut être sous la valeur actuelle." },
-  purge_av: { source: "assurance_vie", title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € en imposition commune) sur l'impôt sur le revenu, tous contrats réunis. Un retrait contient du capital et des gains au prorata : il peut donc dépasser 4 600 €. Les prélèvements sociaux (17,2 % des gains) restent dus, et un nouveau versement peut payer des frais d'entrée. Contrats d'avant 1983, versements d'avant le 26/09/1997, licenciement, invalidité ou retraite anticipée : règles plus favorables, non calculées ici.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € sans impôt sur le revenu, mais 791 € de prélèvements sociaux (moins si le fonds euros les a déjà payés)." },
+  purge_av: { source: "assurance_vie", title: "Retrait sans impôt d'une assurance vie", text: "Après 8 ans, les gains retirés chaque année bénéficient d'un abattement de 4 600 € (9 200 € en imposition commune) sur l'impôt sur le revenu : un seul pour le foyer fiscal, tous contrats réunis. Un retrait contient du capital et des gains au prorata : il peut donc dépasser 4 600 €. Les prélèvements sociaux (17,2 % des gains) restent dus.", more: "L'assureur prélève d'abord un acompte d'impôt sur les gains, rendu après la déclaration. Un nouveau versement peut payer des frais d'entrée. Non calculées ici, des règles plus favorables : contrats d'avant 1983, versements d'avant le 26/09/1997, licenciement, invalidité ou retraite anticipée.", example: "Contrat de 50 000 € dont 10 000 € de gains : 20 % de gains par retrait, donc 23 000 € sans impôt sur le revenu, mais 791 € de prélèvements sociaux (moins si le fonds euros les a déjà payés)." },
   flat_tax: { source: ["investment_income", "pea_tax", "assurance_vie", "pel"], title: "Flat tax (prélèvement forfaitaire unique)", text: "L'impôt sur la plupart des gains de placement : 31,4 %, soit 12,8 % d'impôt sur le revenu et 18,6 % de prélèvements sociaux. Assurance vie, PEL et CEL restent à 30 % (prélèvements sociaux à 17,2 %) ; un PEL ou un CEL ouvert avant 2018 ne paie que 17,2 %, et le PEL passe à 30 % après 12 ans. Après 5 ans pour un PEA et 8 ans pour une assurance vie, l'impôt sur le revenu disparaît ou baisse fortement ; seuls restent les prélèvements sociaux.", example: "1 000 € de plus-value sur un compte-titres : 314 € d'impôt." },
   volatilite: { title: "Volatilité", text: "L'ampleur des hausses et des baisses d'une année sur l'autre. Plus elle est forte, plus la fourchette des projections est large.", example: "Actions mondiales : environ 15 %, une année sur six fait pire que −8 %. Fonds euros : presque 0 %." },
   tmi: { source: "income_tax_brochure", title: "Tranche marginale d'imposition (TMI)", text: "Le taux d'impôt sur ta dernière tranche de revenus. Elle détermine l'économie d'impôt d'un versement sur un PER et l'impôt à la sortie.", example: "Célibataire avec 35 000 € de revenu imposable : 30 %.", where: "Sur ton avis d'impôt ou le simulateur impots.gouv.fr." },
@@ -725,6 +727,12 @@ export const SUCCESSION_HELP: Record<string, HelpEntry> = {
     text: "Part reçue sans droits : 100 000 € par enfant et par parent, diminués des donations de moins de 15 ans. Ceux qui remplacent un enfant décédé, ou qui renonce, se partagent ce qui reste de son abattement. Le conjoint marié ou pacsé est exonéré.",
     example: "Donation de 40 000 € il y a 6 ans : il reste 60 000 € d'abattement.",
   },
+  unsure: {
+    source: ["inheritance_tax", "fiscal_recall"],
+    title: "Droits à confirmer",
+    text: "Trois points que les fiches officielles ne tranchent pas. Un petit-enfant déjà gratifié : l'abattement de 1 594 € de la succession reste-t-il dû quand la donation a utilisé celui de 31 865 € ? Un héritier qui vient à la place de son parent : les donations faites à ce parent réduisent-elles l'abattement qu'il reprend ? Des neveux seuls à la place de l'unique frère ou sœur : son barème (35 % puis 45 %) ou 55 % ? Thunes compte le montant le plus élevé et affiche l'autre.",
+    example: "Petit-enfant qui a reçu 31 865 € en 2020, puis un legs de 50 000 € : 8 194 € de droits, ou 7 876 € si les 1 594 € restent dus.",
+  },
 };
 
 /** Donations › what can still be given, envelope by envelope. */
@@ -736,9 +744,10 @@ export const GIFT_HELP: Record<string, HelpEntry> = {
     example: "Tu as donné 40 000 € à ta fille en 2020 : il te reste 60 000 € jusqu'en 2035, puis à nouveau 100 000 €.",
   },
   family_cash: {
-    source: ["gift_exemptions", "gift_tax", "cash_gifts_2027"],
+    source: ["gift_exemptions", "gift_tax", "cash_gifts_2027", "cash_gifts_2027_report"],
     title: "Le don d'argent en plus (don familial)",
-    text: "Pour un don d'argent fait en 2027 à un majeur (ou émancipé) : 70 000 € sans droits par donateur, quel que soit son âge, dans la limite de 300 000 € reçus par personne. Au-delà, 6 % jusqu'à 150 000 € (5 % si le bénéficiaire verse au moins 1,1 % de la somme à certains organismes d'intérêt général), et cette part n'entame pas l'abattement. Les autres années : 31 865 € et un donateur de moins de 80 ans. Pour un enfant, un petit-enfant, un arrière-petit-enfant, ou un neveu ou une nièce si tu n'as pas de descendant. L'enveloppe se recharge 15 ans après chaque don.",
+    text: "Un don d'argent à un majeur (ou émancipé) : enfant, petit-enfant, arrière-petit-enfant, ou neveu ou nièce si tu n'as pas de descendant. En 2027 : 70 000 € sans droits par donateur, quel que soit son âge, puis 6 % jusqu'à 150 000 €. Les autres années : 31 865 € et un donateur de moins de 80 ans. L'enveloppe se recharge 15 ans après chaque don.",
+    more: "En 2027, 300 000 € reçus au plus par personne ; 5 % au lieu de 6 % si le bénéficiaire verse au moins 1,1 % de la somme à certains organismes d'intérêt général ; la part à 6 % n'entame pas l'abattement. À confirmer : la loi, l'exemple officiel et le rapport du Sénat appliquent ces 6 % sans abattement, l'administration ne l'a pas encore commenté. Thunes affiche les deux montants.",
     example: "Un parent de 85 ans donne 90 000 € à sa fille en 2027 : 70 000 € sans droits, 20 000 € à 6 %, soit 1 200 €. S'il avait donné 30 000 € en 2025, il resterait 40 000 € sans droits.",
     where: "À déclarer dans le mois sur impots.gouv.fr (ou formulaire 2735).",
   },
@@ -914,7 +923,8 @@ export const ESTATE_HELP: Record<string, HelpEntry> = {
   limits: {
     source: ["heirs_without_children", "heirs_orders"],
     title: "Ce que Thunes ne calcule pas",
-    text: "Les récompenses entre la communauté et chaque époux, la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don), les legs universels d'un testament, les dettes autres que les crédits, et les droits de retour : celui des parents sur ce qu'ils t'ont donné, celui des frères et sœurs sur la moitié des biens de famille quand le défunt marié n'a ni enfant ni parent. Côté assurance vie, les contrats « vie-génération » et les unités de compte réservées (loi de finances pour 2027). Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur. Pour une décision, fais valider le chiffrage par un notaire.",
+    text: "Les legs universels d'un testament, l'adoption simple, les exonérations partielles (entreprise, bois, terres agricoles), un proche ou un bien à l'étranger, les dettes autres que les crédits. Pour une décision, fais valider le chiffrage par un notaire.",
+    more: "Aussi : les récompenses entre la communauté et chaque époux ; la valeur au jour du partage des biens donnés (Thunes garde celle du jour du don) ; les droits de retour, celui des parents sur ce qu'ils t'ont donné, celui des frères et sœurs sur la moitié des biens de famille quand le défunt marié n'a ni enfant ni parent ; côté assurance vie, les contrats « vie-génération » et les unités de compte réservées (loi de finances pour 2027). Un proche dont tu n'as pas dit le côté (père ou mère) est placé du côté où il n'y a personne d'autre. Plus tard, chaque compte grandit à son rendement moyen attendu, sans nouveaux versements : un ordre de grandeur.",
   },
   matrimonial: {
     source: "marriage_contract",
@@ -971,7 +981,7 @@ export const TAX_HELP: Record<string, HelpEntry> = {
     source: ["per", "income_tax_brochure"],
     title: "Plafond épargne retraite disponible",
     text: "Ce que tu peux verser sur un PER cette année en le déduisant de tes revenus, reports des années passées compris. Il ne vaut que pour l'année indiquée : l'année suivante, Thunes l'estime en attendant ton nouvel avis. Pour un couple, additionne les deux montants (on peut mutualiser).",
-    example: "Plafond de l'année de 4 710 € + 3 900 € non utilisés des années passées : 8 610 €.",
+    example: "Avis 2026 : plafond de l'année de 4 710 € + 3 900 € non utilisés des années passées, soit 8 610 € pour les versements de 2026.",
     where: "Avis d'impôt, dernière page, cadre « Plafond épargne retraite », colonne « Plafond pour les cotisations versées en… ».",
   },
   extra_part: {
@@ -1085,7 +1095,7 @@ export const DECLARATION_HELP: Record<string, HelpEntry> = {
   scolarite: {
     source: "school_fees",
     title: "Frais de scolarité",
-    text: "Supprimée à partir des revenus 2026. Pour les revenus 2025 et avant : réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
+    text: "Supprimée par la loi de finances 2027 : Thunes ne la compte plus à partir des revenus 2026 (année à confirmer à la sortie de la déclaration 2027). Pour les revenus 2025 et avant : réduction d'impôt forfaitaire par enfant à charge scolarisé au 31 décembre : 61 € au collège, 153 € au lycée, 183 € dans le supérieur. On indique le nombre d'enfants dans chaque case, pas un montant. Une réduction diminue l'impôt sans jamais être remboursée.",
     example: "Un collégien et un lycéen : 1 en case 7EA, 1 en case 7EC, 214 € de moins.",
     where: "Annexe 2042 RICI, rubrique « Enfants à charge poursuivant leurs études ».",
   },
@@ -1926,7 +1936,7 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     text: "La moyenne de tes 25 meilleures années, dans la limite du plafond de la Sécurité sociale. Avec des trimestres pour enfants : 24 années pour un enfant, 23 à partir de deux.",
   },
   child_quarters: {
-    source: "pension_children",
+    source: ["pension_children", "parental_surcote"],
     title: "Trimestres pour enfants",
     text: "Les trimestres gratuits de maternité, d'adoption et d'éducation déjà comptés dans ton total. Avec au moins un, ta moyenne porte sur moins d'années, et travailler l'année avant l'âge légal avec tous tes trimestres augmente ta pension (surcote parentale, 5 % au plus).",
     where: "Relevé de carrière, ligne « majoration pour enfants ». Beaucoup de relevés ne les montrent qu'à l'approche de la retraite.",
@@ -1972,6 +1982,11 @@ export const RETIREMENT_HELP: Record<string, HelpEntry> = {
     title: "Pension nette",
     text: "Après CSG, CRDS et Casa, avant impôt sur le revenu. En euros d'aujourd'hui : les pensions suivent à peu près l'inflation. Le taux dépend du revenu fiscal de référence du foyer : 0, 4,3, 7,4 ou 9,1 % (1 point de plus sur la complémentaire, sauf au taux zéro). Thunes ne compte que les pensions du foyer : des loyers ou d'autres revenus peuvent le faire monter.",
     example: "1 000 € de base et 500 € de complémentaire, seul : 4,3 % et 5,3 % retirés, 1 430 € nets.",
+  },
+  not_computed: {
+    title: "Ce que Thunes ne calcule pas",
+    text: "L'estimation part de l'âge légal. Un départ plus tôt (carrière longue, handicap, incapacité, inaptitude, pénibilité) n'est pas calculé : si tu y as droit, ta pension commence avant et sans décote. La pension de réversion d'un conjoint décédé et les droits gagnés en travaillant après la retraite ne sont pas comptés non plus.",
+    where: "Le simulateur « Mon estimation retraite » d'info-retraite.fr tient compte de ces situations : reporte son montant dans « Estimations officielles ».",
   },
   replacement: {
     source: "pass",

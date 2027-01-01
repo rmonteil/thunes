@@ -281,6 +281,24 @@ mod tests {
         }
     }
 
+    /// Décote of 2026 income (F34328): €915 or €1,513 less 45.25 % of the tax.
+    #[test]
+    fn decote_of_2026_income() {
+        // Single, €20,000: (20,000 − 11,855) × 11 % = 895.95; décote
+        // 915 − 0.4525 × 895.95 = 509.58; tax 386.37, rounded to €386.
+        let r = compute(20_000_00, h26(1.0, false, false));
+        assert_eq!((r.tax_cents, r.decote_cents), (386_00, 509_58));
+        // Couple, €50,000: 2 × (25,000 − 11,855) × 11 % = 2,891.90; décote
+        // 1,513 − 0.4525 × 2,891.90 = 204.42; tax 2,687.48, rounded to €2,687.
+        let r = compute(50_000_00, h26(2.0, true, false));
+        assert_eq!(r.tax_cents, 2_687_00);
+        assert!((r.decote_cents - 204_42).abs() <= 1, "{}", r.decote_cents);
+        // Above €2,022 of tax for a single person, no décote: €35,000 gives
+        // 2,021.25 + 4,770 × 30 % = 3,452.25.
+        let r = compute(35_000_00, h26(1.0, false, false));
+        assert_eq!((r.tax_cents, r.decote_cents), (3_452_00, 0));
+    }
+
     #[test]
     fn half_parts_have_their_own_caps() {
         let cap = |h: Household| (h.qf_cap() / 100.0).round() as i64;

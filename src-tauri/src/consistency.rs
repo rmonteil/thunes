@@ -3,7 +3,7 @@
 //! on the demo vault, for the household then for each person, on a 1 January (the
 //! day when averages and « this year » are the easiest to get wrong).
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use thunes_core::Store;
 use thunes_core::ledger::Filter;
 use thunes_core::model::Cents;
@@ -15,10 +15,11 @@ fn d(s: &str) -> NaiveDate {
 }
 
 /// « Budget » over the last twelve full months, as the screen asks for it.
-fn last_year() -> Filter {
+fn last_year(today: NaiveDate) -> Filter {
+    let month = today.with_day(1).unwrap();
     Filter {
-        from: Some(d("2026-01-01")),
-        to: Some(d("2026-12-31")),
+        from: month.checked_sub_months(chrono::Months::new(12)),
+        to: month.pred_opt(),
         full_months: true,
         limit: Some(0),
         ..Default::default()
@@ -31,7 +32,20 @@ fn near(a: Cents, b: Cents, tolerance: Cents, what: &str) {
 
 #[test]
 fn every_screen_shows_the_same_figures() {
-    let today = d("2027-01-01");
+    same_figures_on(d("2027-01-01"));
+}
+
+/// Other days where periods are easy to get wrong: mid-month (the month under way
+/// can be summed up), a last day of year, a 1 March after a short February, a
+/// 29 February.
+#[test]
+fn every_screen_shows_the_same_figures_on_other_days() {
+    for day in ["2027-01-15", "2026-12-31", "2027-03-01", "2028-02-29"] {
+        same_figures_on(d(day));
+    }
+}
+
+fn same_figures_on(today: NaiveDate) {
     let s = Store::in_memory().unwrap();
     thunes_core::demo::populate(&s, today).unwrap();
     let household = s.dashboard(&Scope::default(), today).unwrap();
@@ -56,8 +70,11 @@ fn every_screen_shows_the_same_figures() {
         }
     }
     assert!(scopes.len() >= 4);
+    // Household figures, then the sum of what each person's filter shows.
+    let mut household_sums: Option<[Cents; 5]> = None;
+    let mut person_sums = [0; 5];
     for (name, scope) in &scopes {
-        let at = |what: &str| format!("{name}, {what}");
+        let at = |what: &str| format!("{today} {name}, {what}");
         let dash = s.dashboard(scope, today).unwrap();
         let ind = crate::finance::indicators_for(&s, scope, today).unwrap();
         // One rounding per account at most.
@@ -82,8 +99,37 @@ fn every_screen_shows_the_same_figures() {
             cents,
             &at("projection start"),
         );
+        // What one can live on (main home left out): plan and projections.
+        near(
+            projected.years[0].spendable_nominal,
+            ind.fire.assets_cents,
+            cents,
+            &at("spendable net worth"),
+        );
         let bilan = s.bilan(scope, today, &ind, Default::default()).unwrap();
         near(bilan.totals.net_cents, net, cents, &at("PDF"));
+        assert_eq!(bilan.totals.gross_cents, ind.wealth.gross_cents, "{name}");
+        assert_eq!(bilan.totals.debt_cents, ind.wealth.debt_cents, "{name}");
+        assert_eq!(
+            bilan.totals.gross_cents - bilan.totals.debt_cents,
+            bilan.totals.net_cents,
+            "{today} {name}"
+        );
+        // Nobody is counted twice, nothing is lost between the filters.
+        let sums = [
+            ind.savings.monthly_cents,
+            ind.expenses.monthly_cents,
+            ind.debt.monthly_payments_cents,
+            ind.debt.income_monthly_cents,
+            ind.debt.remaining_cents,
+        ];
+        if scope.persons.is_empty() {
+            household_sums = Some(sums);
+        } else {
+            for (total, x) in person_sums.iter_mut().zip(sums) {
+                *total += x;
+            }
+        }
         let january = crate::recap::recap_for(&s, scope, today, today).unwrap();
         if let Some(w) = &january.recap.worth {
             near(w.end_cents, net, cents, &at("monthly recap"));
@@ -91,6 +137,19 @@ fn every_screen_shows_the_same_figures() {
 
         // ---- debts: indicators, PDF
         assert_eq!(ind.debt.remaining_cents, ind.wealth.debt_cents, "{name}");
+        // The loan table under the debt ratio adds up to the debt shown above it.
+        near(
+            ind.debt.loans.iter().map(|l| l.remaining_cents).sum(),
+            ind.debt.remaining_cents,
+            cents,
+            &at("loan table"),
+        );
+        near(
+            ind.debt.loans.iter().map(|l| l.monthly_cents).sum(),
+            ind.debt.monthly_payments_cents,
+            cents,
+            &at("loan payments table"),
+        );
         near(
             bilan.debts.iter().map(|x| x.counted_cents).sum(),
             ind.wealth.debt_cents,
@@ -111,10 +170,27 @@ fn every_screen_shows_the_same_figures() {
                 let printed = b.savings_monthly_cents as f64 / b.savings_base_cents as f64;
                 assert!((r - printed).abs() < 1e-6, "{name}: {r} ≠ {printed}");
             }
+            // The savings printed follow from the lines printed above them:
+            // income and contributions − expenses (exceptional ones apart) +
+            // loan principal repaid.
+            if ind.savings.source == thunes_core::finance::Source::Operations {
+                near(
+                    b.savings_base_cents - b.expenses_monthly_cents - b.exceptional_monthly_cents
+                        + b.loan_principal_monthly_cents,
+                    b.savings_monthly_cents,
+                    2,
+                    &at("PDF savings"),
+                );
+                assert_eq!(b.savings_monthly_cents, ind.savings.monthly_cents);
+                assert_eq!(
+                    b.loan_payments_monthly_cents,
+                    ind.debt.monthly_payments_cents
+                );
+            }
         }
 
         // ---- income, expenses, savings: Budget, indicators, recap of each month
-        let ov = crate::operations::overview_for(&s, scope, last_year(), today).unwrap();
+        let ov = crate::operations::overview_for(&s, scope, last_year(today), today).unwrap();
         if ind.savings.source == thunes_core::finance::Source::Operations {
             let saved = ov.saved.unwrap();
             assert_eq!(ov.months_counted, 12, "{name}");
@@ -157,27 +233,41 @@ fn every_screen_shows_the_same_figures() {
             }
         }
 
-        // ---- on 1 January, nothing is concluded from a day
+        // ---- the month under way: nothing is concluded before its middle, and
+        // Budget › « Ce mois » says the same as the monthly recap
         let day = crate::operations::overview_for(
             &s,
             scope,
             Filter {
-                from: Some(today),
+                from: today.with_day(1),
                 full_months: true,
                 ..Default::default()
             },
             today,
         )
         .unwrap();
-        assert_eq!(day.saved.unwrap().rate, None, "{name}");
+        let this_month = day.saved.unwrap();
+        if today.day() < 15 {
+            assert_eq!(this_month.rate, None, "{today} {name}");
+        }
         if let Some(f) = &january.recap.flows {
-            assert_eq!(f.current.rate, None, "{name}");
+            assert_eq!(f.current.rate, this_month.rate, "{today} {name}");
+            if day.in_progress {
+                assert_eq!(
+                    f.current.saved_cents, this_month.net_cents,
+                    "{today} {name}"
+                );
+            }
         }
 
         // ---- financial independence: plan, passive income
         let passive = crate::passive::report_for(&s, scope, today).unwrap();
         assert_eq!(passive.fire_target_cents, ind.fire.target_cents, "{name}");
         assert_eq!(passive.expenses_monthly_cents, ind.expenses.monthly_cents);
+        assert_eq!(
+            passive.fire_possible_monthly_cents, ind.fire.passive_income_monthly_cents,
+            "{name}"
+        );
 
         // ---- planned and actual use the same share of the joint account
         if let Some(share) = ind.budget.shared_expense_share {
@@ -188,11 +278,22 @@ fn every_screen_shows_the_same_figures() {
                 .map_or(0, |c| c.monthly_cents);
             near(
                 paid,
-                (1_148_00.0 * share).round() as Cents,
+                (1_090_55.0 * share).round() as Cents,
                 5_00,
                 &at("loan share"),
             );
         }
+    }
+    for (i, what) in ["savings", "expenses", "loan payments", "income", "debts"]
+        .iter()
+        .enumerate()
+    {
+        near(
+            person_sums[i],
+            household_sums.unwrap()[i],
+            5,
+            &format!("{today}, {what}: sum of the persons"),
+        );
     }
 }
 

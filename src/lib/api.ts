@@ -642,6 +642,8 @@ export interface PositionsView {
   account_id: number; lines: PositionLine[]; cash_cents: number; total_cents: number; cost_cents: number | null;
   gain_cents: number | null; oldest_price: string | null; missing_prices: string[]; txs: number; dividends_cents: number;
   realized: RealizedGain[];
+  /** Securities sold here that another securities account also holds: gain computed per account, to check. */
+  sold_also_elsewhere?: string[];
 }
 export interface RealizedGain {
   tx_id: number; isin: string; name: string; date: string; quantity: number;
@@ -1669,6 +1671,8 @@ export interface Indicators {
     /** Of which consumer credits. */
     consumer_monthly_cents?: number;
     peak_payments_cents?: number;
+    /** Debt ratio once the deferred loans are repaid, when above today's. */
+    peak_ratio?: number | null;
     extra_capacity_monthly_cents: number | null;
     borrowing_capacity_20y_cents: number | null;
     borrowing_capacity_25y_cents: number | null;
@@ -1688,6 +1692,8 @@ export interface Indicators {
     passive_income_monthly_cents: number;
     expected_real_return: number;
     monthly_savings_cents: number;
+    /** Loan principal of the main residence, taken off the savings above when the home is left out. */
+    home_principal_monthly_cents?: number;
     savings_source: SavingsSource;
     months_to_fire: number | null;
     fire_date: string | null;
@@ -2095,6 +2101,8 @@ export interface HeirDuty {
   allowance_cents: number;
   exempt: boolean;
   duties_cents: number;
+  /** Duties under the other reading of the recall of past gifts (same as duties_cents when settled). */
+  duties_low_cents: number;
 }
 export interface SuccessionEstimate {
   deceased_id: number;

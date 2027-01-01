@@ -91,6 +91,12 @@ export const SOURCES = {
   basic_pension: { label: "Calcul de la retraite de base, minimum contributif", site: SP, url: sp("F21552"), checked: JAN },
   quarter_income: { label: "Revenu qui valide un trimestre", site: SP, url: sp("F1761"), checked: JAN },
   pension_children: { label: "Enfants et retraite : trimestres, surcote parentale, majoration", site: SP, url: sp("F16336"), checked: JAN },
+  parental_surcote: {
+    label: "Surcote parentale, moyenne sur 24 ou 23 années",
+    site: "lassuranceretraite.fr",
+    url: "https://www.lassuranceretraite.fr/portail-info/home/actif/vie-personnelle-retraite/parentalite-droits-retraite.html",
+    checked: JAN,
+  },
   civil_pension: { label: "Retraite des fonctionnaires : calcul, minimum garanti", site: SP, url: sp("F13300"), checked: JAN },
   agirc_arrco: {
     label: "Valeur du point Agirc-Arrco",
@@ -123,12 +129,19 @@ export const SOURCES = {
     url: "https://www.senat.fr/leg/pjl26-283.html",
     checked: "01/01/2027",
   },
+  cash_gifts_2027_report: {
+    label: "Dons d'argent de 2027 : le taux de 6 % déroge au barème, exemple de 100 000 € taxés 6 000 € sans abattement (rapport général du Sénat n° 156, tome II, article 4)",
+    site: "senat.fr",
+    url: "https://www.senat.fr/rap/l26-156-21/l26-156-212.html",
+    checked: "01/01/2027",
+  },
+  fiscal_recall: { label: "Rappel fiscal des donations de moins de 15 ans dans une succession", site: SP, url: sp("F32272"), checked: "01/01/2027" },
   ifi_who: { label: "IFI : qui déclare un bien en usufruit ou en nue-propriété", site: SP, url: sp("F563"), checked: "01/01/2027" },
   ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138"), checked: "01/01/2027" },
-  property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864") },
-  property_deficit: { label: "Déficit foncier", site: SP, url: sp("F1991") },
+  property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864"), checked: JAN },
+  property_deficit: { label: "Déficit foncier", site: SP, url: sp("F1991"), checked: JAN },
   notaire: { label: "Frais de notaire", site: SP, url: sp("F17701") },
-  ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871") },
+  ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871"), checked: JAN },
   metaux: {
     label: "Taxe forfaitaire sur les métaux précieux (11 % + 0,5 %)",
     site: BOFIP,
@@ -143,6 +156,7 @@ export const SOURCES = {
     url: "https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/brochures/ir/ir_2026/accueil.htm",
   },
   income_tax_scale: { label: "Barème de l'impôt sur les revenus 2026", site: SP, url: sp("F1419"), checked: JAN },
+  income_tax_calculation: { label: "Calcul de l'impôt : décote, abattements, règles propres à l'outre-mer", site: SP, url: sp("F34328"), checked: JAN },
   pension_allowance: { label: "Retraites : abattement de 10 %, limité à 1 000 € par foyer", site: SP, url: sp("F415"), checked: JAN },
   high_income: { label: "Contributions sur les hauts revenus (CEHR, CDHR)", site: SP, url: sp("F31130"), checked: JAN },
   tax_breaks_cap: { label: "Plafond global des avantages fiscaux", site: SP, url: sp("F31179"), checked: JAN },
@@ -192,9 +206,10 @@ export const SOURCES = {
     url: "https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE7364",
   },
   ira: {
-    label: "Indemnités de remboursement anticipé d'un crédit immobilier : au plus 6 mois d'intérêts sur la somme remboursée, sans dépasser 3 % du capital restant dû (réponse du ministre, 11e législature, question 2421)",
-    site: "assemblee-nationale.fr",
-    url: "https://questions.assemblee-nationale.fr/q11/11-2421QE.htm",
+    label: "Indemnités de remboursement anticipé d'un crédit immobilier : au plus 6 mois d'intérêts sur la somme remboursée, sans dépasser 3 % du capital restant dû",
+    site: SP,
+    url: sp("F1669"),
+    checked: JAN,
   },
   // Insee statistics
   insee_wealth: {

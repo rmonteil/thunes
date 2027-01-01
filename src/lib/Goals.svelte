@@ -105,7 +105,7 @@
           <button class="bridge small" onclick={() => go("revenus", "patrimoine")}>Ce que tu touches déjà</button></div>
       </div>
       {#if (f.progress ?? 0) < 1 && f.months_to_fire !== null}
-        <p class="muted small">En épargnant {money0(f.monthly_savings_cents)} par mois ({f.savings_source === "measured" ? "ton rythme mesuré" : "ton budget prévu"}) avec un rendement de
+        <p class="muted small">En épargnant {money0(f.monthly_savings_cents)} par mois ({f.savings_source === "measured" ? "ton rythme mesuré" : "ton budget prévu"}{f.home_principal_monthly_cents ? `, sans les ${money0(f.home_principal_monthly_cents)} de crédit remboursé sur ta résidence principale, qui n'est pas comptée ici` : ""}) avec un rendement de
           {pct(f.expected_real_return, 1)} par an au-dessus de l'inflation, après frais.{f.months_saved_per_100 ? ` 100 € de plus par mois : ${f.months_saved_per_100} mois plus tôt.` : ""}</p>
       {/if}
 
@@ -188,7 +188,7 @@
                 <td class="right">{#if m.matures_on}{m.mature ? "✓ atteint" : `${m.opened_estimated ? "au plus tard le " : ""}${date(m.matures_on)}`}{#if m.opened_estimated}<div><button class="bridge small" title="Calculé depuis la première valeur connue ; la date d'ouverture réelle peut être plus ancienne" onclick={() => openAccount(m.account_id, "opened")}>Préciser la date d'ouverture</button></div>{/if}{:else}<button class="bridge" onclick={() => openAccount(m.account_id, "opened")}>Indiquer la date d'ouverture</button>{/if}</td></tr>
             {/each}
             {#each ind.ceilings.life_insurance as w}
-              <tr class="sub"><td colspan="2" class="muted small">{w.accounts.length > 1 || ind.ceilings.life_insurance.length > 1 ? `${w.accounts.join(", ")} : ` : ""}retrait possible de <b class="num">{money0(w.withdrawal_cents)}</b> cette année sans impôt sur le revenu, dont {money0(w.gains_cents)} de gains{w.accounts.length > 1 ? ", tous contrats réunis" : ""}. Les prélèvements sociaux restent dus. <Help topic="glossary.purge_av" /></td></tr>
+              <tr class="sub"><td colspan="2" class="muted small">{w.accounts.length > 1 || ind.ceilings.life_insurance.length > 1 ? `${w.accounts.join(", ")} : retrait` : "Retrait"} possible de <b class="num">{money0(w.withdrawal_cents)}</b> cette année sans impôt sur le revenu, dont {money0(w.gains_cents)} de gains{w.accounts.length > 1 ? ", tous contrats réunis" : ""}{w.joint ? " (abattement commun à ton couple)" : ""}. Les prélèvements sociaux restent dus. <Help topic="glossary.purge_av" /></td></tr>
             {/each}
             {#if ind.ceilings.maturities.length === 0}<tr><td class="muted">Ni assurance vie ni PEA.</td></tr>{/if}
           </tbody>

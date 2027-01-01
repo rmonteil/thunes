@@ -809,6 +809,47 @@ fn loan_interest_and_insurance_are_costs_principal_is_savings() {
 }
 
 #[test]
+fn principal_repaid_on_a_home_left_out_does_not_feed_the_fire_assets() {
+    let mut f = Fixture::new();
+    f.age = Some(40);
+    let loan = Loan::simple(220_000_00, 3.4, 300, d("2025-03-05"));
+    let month = loan.month_at(d("2026-12-03"));
+    f.properties.push(flat(1, Some(loan), Usage::MainResidence));
+    f.add(
+        acc(1, AccountKind::RealEstate, ""),
+        vec![val(1, "2025-03-05", 260_000_00, None)],
+    );
+    f.weights.insert(1, 1.0);
+    f.profile.incomes = vec![income(
+        Some(1),
+        IncomeKind::Salary,
+        4_000_00,
+        Frequency::Monthly,
+    )];
+    // Savings of the budget: 4 000 − payment, plus the principal repaid.
+    f.profile.savings_source = SavingsSource::Declared;
+    let i = f.run();
+    let principal = i.budget.loan_principal_monthly_cents;
+    assert!((principal - month.principal_cents).abs() <= 1 && principal > 300_00);
+    assert_eq!(
+        i.budget.savings_capacity_monthly_cents,
+        4_000_00 - month.total_cents()
+    );
+    // The home is not in the assets: what goes into it each month isn't either.
+    assert_eq!(i.fire.assets_cents, 0);
+    assert_eq!(i.fire.home_principal_monthly_cents, principal);
+    assert_eq!(i.fire.monthly_savings_cents, 4_000_00 - month.total_cents());
+    // Counted in the assets, its principal is savings like the rest.
+    f.profile.fire_include_main_residence = true;
+    let i = f.run();
+    assert_eq!(i.fire.home_principal_monthly_cents, 0);
+    assert_eq!(
+        i.fire.monthly_savings_cents,
+        4_000_00 - month.total_cents() + principal
+    );
+}
+
+#[test]
 fn ifi_scale_and_reduction() {
     use super::ifi_duty;
     assert_eq!(ifi_duty(1_200_000_00), 0);
@@ -1168,6 +1209,9 @@ fn a_deferred_loan_adds_up_with_the_consumer_credit() {
     assert_eq!(debt.deferred[0].monthly_cents, 166_67);
     assert_eq!(debt.peak_payments_cents, 486_67);
     assert_eq!(debt.extra_capacity_monthly_cents, Some(2_100_00 - 486_67));
+    // Today 320 / 6 000 = 5.3 %; once the PTZ is repaid, 486.67 / 6 000 = 8.1 %.
+    assert!((debt.ratio.unwrap() - 320.0 / 6_000.0).abs() < 1e-9);
+    assert!((debt.peak_ratio.unwrap() - 486.67 / 6_000.0).abs() < 1e-9);
 }
 
 /// One life-insurance allowance per tax household, shared between its contracts.

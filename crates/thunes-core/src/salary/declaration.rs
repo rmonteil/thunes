@@ -359,6 +359,9 @@ pub struct Inputs {
     /// Net capital gain (or loss) of those sales at the weighted average cost;
     /// `None` when a purchase is unknown.
     pub foreign_gain_cents: Option<Cents>,
+    /// Securities sold there that another securities account also holds: the
+    /// average cost is computed per account, over all of them it may differ.
+    pub foreign_gain_shared: Vec<String>,
     /// Transactions corrected by the user (shown at the bottom of the guide, undoable).
     pub corrections: Vec<Correction>,
     /// Investments held with nothing to declare.
@@ -1135,13 +1138,32 @@ pub fn guide(inp: &Inputs) -> Guide {
             "2042 RICI",
             "Frais de scolarité de tes enfants",
             format!(
-                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. C'est la dernière année : la loi de finances 2027 supprime cette réduction.",
+                "D'après leur âge, tes enfants sont sans doute au collège, au lycée ou dans le supérieur : {} de réduction en tout. Chaque case attend un nombre d'enfants, pas un montant. Vérifie le niveau de chacun au 31 décembre {year}. La loi de finances 2027 supprime cette réduction pour la suite.",
                 euros(school_total)
             ),
             school,
             e.map(|e| usable_reduction(e, school_total)),
             Some(Link::Family),
         );
+    } else if year == 2026
+        && inp.children.iter().any(|c| {
+            c.counted && age_at(c.birth_date, end).is_some_and(|a| (11..=25).contains(&a))
+        })
+    {
+        // F9 says the reduction is gone but not from which income year, and the
+        // 2027 forms are not out: said on screen, no saving counted.
+        b.push(
+            "scolarite_fin",
+            "scolarite",
+            Group::Save,
+            "2042 RICI",
+            "Frais de scolarité : réduction supprimée, à confirmer",
+            "La loi de finances 2027 supprime la réduction pour les enfants au collège, au lycée ou dans le supérieur. Thunes ne la compte plus dès les revenus 2026 ; l'année exacte reste à confirmer. Si ta déclaration propose encore les cases 7EA, 7EC ou 7EF, remplis-les.",
+            vec![],
+            None,
+            Some(Link::Family),
+        );
+        b.items.last_mut().expect("pushed").uncertain = true;
     }
 
     // Home help and childcare share the global cap on tax breaks (F31179).
@@ -1297,7 +1319,7 @@ pub fn guide(inp: &Inputs) -> Guide {
                 Group::DontForget,
                 "2042",
                 "Loyers de ta location",
-                format!("{} de loyers {source} en {year}{so_far}. Retire les provisions pour charges payées par le locataire si elles sont comprises. Au micro-foncier, 30 % sont retirés d'office pour les frais. Location vide seulement : un logement loué meublé se déclare sur la 2042 C PRO (case 5NI pour une location longue durée).", euros(rents)),
+                format!("{} de loyers {source} en {year}{so_far}. Retire les provisions pour charges payées par le locataire si elles sont comprises. Au micro-foncier, 30 % sont retirés d'office pour les frais. Location vide seulement : un logement loué meublé se déclare sur la 2042 C PRO, rubrique des locations meublées non professionnelles.", euros(rents)),
                 vec![case("4BE", "", Some(rents))],
                 None,
                 Some(Link::Passive),
@@ -1570,6 +1592,14 @@ pub fn guide(inp: &Inputs) -> Guide {
                 vec![case("3VG / 3VH", "", None)],
             ),
         };
+        let text = if inp.foreign_gain_cents.is_some() && !inp.foreign_gain_shared.is_empty() {
+            format!(
+                "{text} À vérifier : {} figure aussi sur un autre de tes comptes-titres. Thunes calcule un prix moyen par compte ; calculé sur tous tes comptes, le résultat peut être différent.",
+                inp.foreign_gain_shared.join(", ")
+            )
+        } else {
+            text
+        };
         b.push(
             "plus_values_etranger",
             "plus_values_etranger",
@@ -1817,6 +1847,7 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
         "per_mutualisation" => "Coche la case 6QR pour partager vos plafonds.".into(),
         "pension_alimentaire" => format!("Reporte {} en case 6EL (enfant majeur) ou 6GU (enfant mineur, ex-conjoint).", first_amount(it)),
         "enfant_majeur" => format!("Compare : déduire {} en case 6EL peut rapporter plus que la demi-part.", first_amount(it)),
+        "scolarite" if it.cases.is_empty() => "Rien à reporter, sauf si les cases 7EA, 7EC ou 7EF figurent encore sur ta déclaration.".into(),
         "scolarite" => format!("Indique le nombre d'enfants dans chaque case ({}) : pas un montant.", codes(it)),
         "emploi_domicile" if inp.home_help_advance => "Garde le montant prérempli en case 7DB : il contient déjà le total.".into(),
         "emploi_domicile" => format!("Reporte le total de ton attestation fiscale (reçue en février) en case 7DB. Thunes a repéré {} pour l'instant.", euros(inp.home_help.total_cents)),
@@ -1840,11 +1871,20 @@ fn action_for(it: &Item, inp: &Inputs) -> String {
         "crypto_3cn" => "Coche la case 3CN : ta plus-value crypto sera imposée à ta tranche.".into(),
         "crypto_3916bis" => {
             let n = inp.crypto_platforms.len();
-            format!("Déclare tes {n} compte{} ({}) sur le formulaire 3916-bis, même vides, puis coche la case 8UU.", if n > 1 { "s" } else { "" }, inp.crypto_platforms.join(", "))
+            let names = inp.crypto_platforms.join(", ");
+            if n > 1 {
+                format!("Déclare tes {n} comptes ({names}) sur le formulaire 3916-bis, même vides, puis coche la case 8UU.")
+            } else {
+                format!("Déclare ton compte ({names}) sur le formulaire 3916-bis, même vide, puis coche la case 8UU.")
+            }
         }
         "comptes_etranger" => {
             let n = inp.foreign_accounts.len();
-            format!("Déclare tes {n} compte{} sur le formulaire 3916, même vides, puis coche la case 8UU.", if n > 1 { "s" } else { "" })
+            if n > 1 {
+                format!("Déclare tes {n} comptes sur le formulaire 3916, même vides, puis coche la case 8UU.")
+            } else {
+                "Déclare ton compte sur le formulaire 3916, même vide, puis coche la case 8UU.".into()
+            }
         }
         "pension_recue" => format!("Reporte {} en case 1AO : rien n'est prérempli.", first_amount(it)),
         "interets_etranger" => format!("Reporte {} d'intérêts en case 2TR.", first_amount(it)),
@@ -1956,6 +1996,12 @@ mod tests {
         let it = item(&g, "plus_values_etranger").unwrap();
         assert_eq!(it.cases[0].code, "3VH");
         assert_eq!(it.cases[0].amount_cents, Some(750_00));
+        assert!(!it.detail.contains("À vérifier"));
+        // The same security on another securities account: the per-account figure is to check.
+        inp.foreign_gain_shared = vec!["CW8".into()];
+        let g = guide(&inp);
+        let detail = &item(&g, "plus_values_etranger").unwrap().detail;
+        assert!(detail.contains("À vérifier : CW8"), "{detail}");
         inp.foreign_gain_cents = None;
         let g = guide(&inp);
         assert_eq!(item(&g, "plus_values_etranger").unwrap().cases[0].amount_cents, None);
@@ -2139,9 +2185,13 @@ mod tests {
                 in_household: true,
             },
         ];
-        // Abolished from 2026 income (F9).
+        // Abolished from 2026 income (F9): no saving, but the unconfirmed year is said.
         assert!(item(&guide(&inp), "scolarite").is_none());
         assert_eq!(guide(&inp).total_gain_cents, 0);
+        let g26 = guide(&inp);
+        let gone = item(&g26, "scolarite_fin").unwrap();
+        assert!(gone.uncertain && gone.gain_cents.is_none() && gone.cases.is_empty());
+        assert!(gone.title.contains("à confirmer"));
         inp.year = 2025;
         inp.today = NaiveDate::from_ymd_opt(2026, 4, 1);
         inp.children[0].birth_date = NaiveDate::from_ymd_opt(2012, 5, 1);

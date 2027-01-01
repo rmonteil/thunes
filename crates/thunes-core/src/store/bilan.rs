@@ -498,6 +498,11 @@ impl Store {
                 .filter(|d| *d > 0 && income > 0)
                 .filter(|d| (d - income).abs() as f64 > INCOME_GAP * income as f64),
             exceptional_monthly_cents: sv.exceptional_monthly_cents,
+            // Measured on the net worth, the savings hold it without showing it.
+            loan_principal_monthly_cents: match sv.source {
+                Source::Operations | Source::Budget => sv.loan_principal_cents,
+                _ => 0,
+            },
             expenses_monthly_cents: ind.expenses.monthly_cents,
             expenses_source: match ind.expenses.source {
                 Source::Operations => "dépenses réelles, d'après les opérations".into(),
@@ -508,6 +513,25 @@ impl Store {
             debt_ratio: ind.debt.ratio,
             debt_limit: ind.debt.limit,
             debt_income_basis: ind.debt.income_basis.clone(),
+            debt_deferred: ind
+                .debt
+                .deferred
+                .iter()
+                .map(|d| {
+                    format!(
+                        "Prêt en différé « {} » : {} par mois de plus à partir du {}.",
+                        d.name,
+                        crate::finance::euros(d.monthly_cents),
+                        d.from.format("%d/%m/%Y")
+                    )
+                })
+                .chain(ind.debt.peak_ratio.map(|p| {
+                    format!(
+                        "Taux d'endettement une fois ces prêts remboursés chaque mois : {} %.",
+                        format!("{:.1}", p * 100.0).replace('.', ",")
+                    )
+                }))
+                .collect(),
             savings_monthly_cents: sv.monthly_cents,
             savings_rate: sv.rate,
             savings_source: source_label(sv.source, sv.months),

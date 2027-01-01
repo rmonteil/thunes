@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
 let reading: unknown;
+let profile: unknown = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: unknown) => {
@@ -16,6 +17,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         return reading;
       case "set_tax_notice":
         return null;
+      case "finance_profile":
+        return profile;
       default:
         return null;
     }
@@ -102,10 +105,25 @@ describe("TaxCard: reading the notice", () => {
     expect(text).not.toContain("certifié ");
   });
 
-  it("asks where extra parts come from, and saves the reason", async () => {
-    app = mount(TaxCard, { target, props: { tax: { ...tax, parts: 2, computed_parts: 2.5, high_income_cents: 450000, high_income_note: "Au-delà de 250 000 €." } } });
+  it("says next to the tax what the figure leaves out", async () => {
+    app = mount(TaxCard, { target, props: { tax: { ...tax, parts_note: "Veuf ou veuve avec enfants : réduction non calculée." } } });
     await settle();
-    expect(target.textContent).toContain("Contribution sur les hauts revenus");
+    // Outside the folded « Comment c'est calculé ».
+    const visible = () => [...target.querySelectorAll("p.field-warn")].map((p) => p.textContent ?? "").join(" ");
+    expect(visible()).toContain("Veuf ou veuve avec enfants");
+    expect(visible()).not.toContain("outre-mer");
+    unmount(app);
+    profile = { territory: "antilles_reunion" };
+    app = mount(TaxCard, { target, props: { tax } });
+    await settle();
+    expect(visible()).toContain("Tu habites outre-mer");
+    profile = null;
+  });
+
+  it("asks where extra parts come from, and saves the reason", async () => {
+    app = mount(TaxCard, { target, props: { tax: { ...tax, parts: 2, computed_parts: 2.5, high_income_cents: 450000, high_income_note: "contribution sur les hauts revenus." } } });
+    await settle();
+    expect(target.textContent?.replace(/\s+/g, " ")).toContain("de contribution sur les hauts revenus");
     nav.taxNoticeFile = new File([new Uint8Array([1])], "avis.pdf");
     await settle();
     expect(target.textContent).toContain("3 parts sur l'avis, Thunes en compte 2,5");

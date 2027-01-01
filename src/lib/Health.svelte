@@ -19,7 +19,9 @@
     /* storage unavailable */
   }
   let open = $state(stored === "1");
-  const warnings = $derived(ind.insights.filter((i) => i.level === "warning").length);
+  /** At most 6 tips, warnings first: the count on the closed card is what the list shows. */
+  const tips = $derived([...ind.insights].sort((a, b) => Number(b.level === "warning") - Number(a.level === "warning")).slice(0, 6));
+  const warnings = $derived(tips.filter((i) => i.level === "warning").length);
   /** Tips shown before « Voir les N autres »: the rest is one click away. */
   const FIRST = 3;
   let allTips = $state(false);
@@ -96,16 +98,16 @@
         <h3>Repères</h3>
         {#if ind.insights.length === 0}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
-          {#each ind.insights.slice(0, allTips ? 6 : FIRST) as i}
+          {#each tips.slice(0, allTips ? 6 : FIRST) as i}
             <li class={i.level}>
               <span class="icon" aria-hidden="true">{i.level === "warning" ? "⚠" : i.level === "good" ? "✓" : "ℹ"}</span>
-              <div><details class="tip"><summary><b>{i.title}</b></summary><div class="muted small">{i.detail}{#if i.source}<SourceLink id={i.source} />{/if}</div></details>
+              <div><details class="tip"><summary><b>{i.title}</b></summary><div class="muted small">{i.detail}{#if i.source}{" "}<SourceLink id={i.source} />{/if}</div></details>
                 {#if i.action}<button class="bridge" onclick={() => runAction(i.action!)}>{i.action.label}</button>{/if}</div>
             </li>
           {/each}
         </ul>
-        {#if !allTips && Math.min(ind.insights.length, 6) > FIRST}
-          <button class="link small" onclick={() => (allTips = true)}>Voir les {Math.min(ind.insights.length, 6) - FIRST} autres repères</button>
+        {#if !allTips && tips.length > FIRST}
+          <button class="link small" onclick={() => (allTips = true)}>Voir les {tips.length - FIRST} autres repères</button>
         {/if}
         {#if ind.insights.length}<Disclaimer />{/if}
       </div>
