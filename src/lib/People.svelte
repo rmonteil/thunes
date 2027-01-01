@@ -6,7 +6,7 @@
   import {
     api, errorMessage,
     type Account, type AllowanceStatus, type Dashboard, type Donation, type DonationKind,
-    type GiftDeed, type GiftLine, type GiftPlan, type Kinship, type NewPerson, type Person, type Relation, type Right,
+    type GiftDeed, type GiftLine, type GiftPlan, type GiftSimulation, type Kinship, type NewPerson, type Person, type Relation, type Right,
     type Union,
   } from "./api";
   import Avatar from "./Avatar.svelte";
@@ -111,9 +111,7 @@
   /** Why the money-gift envelope is closed, when the engine gives no note. */
   function cashReason(a: AllowanceStatus): string {
     if (isMinorId(a.donee_id)) return "pas avant ses 18 ans";
-    const donorAge = ageOf(personById(a.donor_id)?.birth_date ?? null);
-    if (donorAge !== null && donorAge >= 80) return "donateur de 80 ans ou plus";
-    return "pas pour ce lien";
+    return "déjà utilisé";
   }
   /** Why the housing envelope is empty: not for this kinship, or used up. */
   function housingReason(a: AllowanceStatus): string {
@@ -124,7 +122,7 @@
   }
   /** Which envelope a gift of this form uses, in the engine's order. */
   const ENVELOPE_USED: Record<DonationKind, string> = {
-    don_familial_argent: "Ce don d'argent utilise d'abord l'enveloppe « don d'argent », puis l'abattement.",
+    don_familial_argent: "Ce don d'argent utilise d'abord l'enveloppe « don d'argent » ; le reste est taxé à 6 % s'il est fait en 2027, sinon il entame l'abattement.",
     don_logement: "Ce don utilise d'abord l'enveloppe « logement neuf ou travaux », puis l'abattement.",
     present_usage: "Un présent d'usage n'utilise aucune enveloppe, s'il reste proportionné à tes revenus.",
     donation_partage: "Ce don utilise l'abattement.",
@@ -132,6 +130,12 @@
     don_manuel: "Ce don utilise l'abattement.",
   };
   let simResult = $state<GiftPlan | null>(null);
+  /** The law does not say whether the allowance comes before the 6 % of 2027: show both. */
+  const unsure = (s: GiftSimulation) => s.duties_low_cents !== s.duties_cents;
+  const dutiesText = (s: GiftSimulation) =>
+    unsure(s) ? `entre ${money0(s.duties_low_cents)} et ${money0(s.duties_cents)}` : money0(s.duties_cents);
+  /** Cash beyond the exemption would be taxed at 6 % although some allowance is left. */
+  const unsureCash = $derived(allowances.some((a) => a.flat_rate_left_cents > 0 && a.allowance_left_cents > 0));
 
   const active = $derived(people.list.filter((p) => !p.archived));
   /** Household on one side ("Moi" first), relatives outside the household on the other: never mixed. */
@@ -500,6 +504,10 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { editing = null; gift = null; deed = null; } }} />
 
+{#snippet unsureNote()}
+  <p class="field-warn">Don d'argent de 2027 : la loi ne dit pas si l'abattement passe avant le taux de 6 %. Le montant bas le suppose, le montant haut non. Fais confirmer par le notaire ou les impôts. <Help entry={GIFT_HELP.family_cash} /></p>
+{/snippet}
+
 {#if error}<p class="error">{error}</p>{/if}
 
 {#if mode === "personnes"}
@@ -590,18 +598,20 @@
       <div><span class="muted">Part taxable</span><b class="num">{money0(simResult.simulation.taxable_cents)}</b></div>
       <div><span class="muted">Droits estimés</span>
         <span>
-          {#if simResult.simulation.duties_cents > 0}<span class="muted small">{percent(simResult.simulation.effective_rate).replace("+", "")} du montant · </span>{/if}
-          <b class="num" class:down={simResult.simulation.duties_cents > 0}>{money0(simResult.simulation.duties_cents)}</b>
+          {#if simResult.simulation.duties_cents > 0 && !unsure(simResult.simulation)}<span class="muted small">{percent(simResult.simulation.effective_rate).replace("+", "")} du montant · </span>{/if}
+          <b class="num" class:down={simResult.simulation.duties_cents > 0}>{dutiesText(simResult.simulation)}</b>
         </span>
       </div>
-      <p class="muted small">{ENVELOPE_USED[simKind]}{simKind === "don_manuel" && simResult.status.family_cash_left_cents ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
+      {#if unsure(simResult.simulation)}{@render unsureNote()}{/if}
+      <p class="muted small">{ENVELOPE_USED[simKind]}{simKind === "don_manuel" && (simResult.status.family_cash_left_cents || simResult.status.flat_rate_left_cents) ? " Pour de l'argent, choisis plutôt « don d'argent » : l'enveloppe s'ajoute." : ""}</p>
     </div>
     {#if simKinship === "epoux" && coupleUnion === null}
       <p class="field-warn">Mariés, pacsés ou en concubinage ? Seuls l'époux et le partenaire de PACS ont l'abattement de 80 724 €. Un concubin est taxé à 60 % sans abattement : <button type="button" class="bridge" onclick={() => { const c = people.list.find((p) => p.relation === "conjoint"); if (c) openPerson(c.id); }}>précise-le dans sa fiche</button>.</p>
     {/if}
   {/if}
-  <p class="muted small">Estimation selon le barème 2026 (art. 777 et 779 du CGI). Le notaire fait foi.</p>
+  <p class="muted small">Estimation selon le barème en vigueur (art. 777, 779 et 790 G du CGI). Le notaire fait foi.</p>
 {/snippet}
+
 
 <ResumeBanner kinds={["donation"]} hide={deed ? ["donation"] : []} onResume={resumeDeed} />
 
@@ -609,7 +619,7 @@
   <div class="card-head">
     <div>
       <h3>Ce que tu peux encore donner sans droits</h3>
-      <p class="muted small">Pour chaque proche, des enveloppes qui s'additionnent. L'abattement vaut pour tout don (argent, bien, titres) ; les deux autres, seulement pour de l'argent. Elles se rechargent 15 ans après chaque donation.</p>
+      <p class="muted small">Pour chaque proche, des enveloppes qui s'additionnent. L'abattement vaut pour tout don (argent, bien, titres) ; l'autre, seulement pour de l'argent. Elles se rechargent 15 ans après chaque donation.</p>
     </div>
     <button class="btn primary" onclick={() => newGift()} disabled={active.length < 2}>+ Enregistrer une donation</button>
   </div>
@@ -649,9 +659,9 @@
                 <span class="num">{a.allowance_cents ? `${money0(a.allowance_left_cents)} sur ${money0(a.allowance_cents)}` : "aucun"}</span>
               </li>
               <li>
-                <span class="env-name">Don d'argent (majeur, &lt; 80 ans) <Help entry={GIFT_HELP.family_cash} /></span>
-                <span class="env-meter" aria-hidden="true"><span style:width="{a.family_cash_left_cents ? 100 : 0}%"></span></span>
-                <span class="num">{a.family_cash_left_cents ? money0(a.family_cash_left_cents) : (a.family_cash_note ?? cashReason(a))}</span>
+                <span class="env-name">Don d'argent à un majeur{a.family_cash_ceiling_cents > 3_186_500 ? " (en 2027)" : ", avant 80 ans"} <Help entry={GIFT_HELP.family_cash} /></span>
+                <span class="env-meter" aria-hidden="true"><span style:width="{(a.family_cash_left_cents / a.family_cash_ceiling_cents) * 100}%"></span></span>
+                <span class="num">{a.family_cash_left_cents ? `${money0(a.family_cash_left_cents)} sur ${money0(a.family_cash_ceiling_cents)}` : (a.family_cash_note ?? cashReason(a))}</span>
               </li>
               {#if housingOpen}
                 <li class="extra">
@@ -665,7 +675,7 @@
               {#if a.total_given_cents}
                 Déjà donné : {money0(a.total_given_cents)}{a.recalled_cents !== a.total_given_cents ? `, dont ${money0(a.recalled_cents)} qui comptent encore sur l'abattement` : ""} <Help entry={GIFT_HELP.recalled} />
                 {#if a.next_recharge} · l'abattement revient à {money0(Math.min(a.allowance_cents, Math.max(0, a.allowance_cents - (a.recalled_cents - a.next_recharge[1]))))} le {date(a.next_recharge[0])}{/if}
-                {#if a.duties_estimated_cents > 0} · droits estimés : <b class="num down">{money0(a.duties_estimated_cents)}</b>{#if a.duties_paid_cents} (payés : {money0(a.duties_paid_cents)}){/if}{/if}
+                {#if a.duties_estimated_cents > 0} · droits estimés : <b class="num down">{a.duties_low_cents !== a.duties_estimated_cents ? `entre ${money0(a.duties_low_cents)} et ${money0(a.duties_estimated_cents)}` : money0(a.duties_estimated_cents)}</b>{#if a.duties_paid_cents} (payés : {money0(a.duties_paid_cents)}){/if}{/if}
               {:else}
                 Aucune donation enregistrée : tout est disponible.
               {/if}
@@ -678,7 +688,10 @@
         {/each}
       </div>
     {/each}
-    <p class="muted small">« Jusqu'à » additionne l'abattement et le don d'argent : c'est ce que tu peux donner en argent sans droits. Pour donner un bien (maison, titres), seul l'abattement compte.</p>
+    <p class="muted small">« Jusqu'à » additionne l'abattement et le don d'argent. Pour donner un bien (maison, titres), seul l'abattement compte.</p>
+    {#if unsureCash}
+      <p class="field-warn">En argent, seule l'enveloppe « don d'argent » est sûre en 2027 : au-delà, la loi prévoit 6 % sans dire si l'abattement passe avant. Fais confirmer avant de donner plus. <Help entry={GIFT_HELP.family_cash} /></p>
+    {/if}
   {:else}
     <p class="muted">Ajoute tes enfants (ou d'autres proches) pour suivre ce que tu peux leur transmettre sans droits.
       <button class="btn ghost" onclick={() => go("famille", "foyer")}>Gérer les personnes</button></p>
@@ -815,8 +828,8 @@
         </label>
       {/if}
       <p class="muted small">
-        La date de naissance sert à valoriser l'usufruit, à vérifier les conditions des dons d'argent (donateur de
-        moins de 80 ans, bénéficiaire majeur) et, plus tard, aux projections (retraite, majorité des enfants).
+        La date de naissance sert à valoriser l'usufruit, à vérifier les conditions des dons d'argent
+        (bénéficiaire majeur, donateur de moins de 80 ans hors 2027) et, plus tard, aux projections (retraite, majorité des enfants).
         Le décès d'un usufruitier éteint son usufruit : les nus-propriétaires deviennent pleins propriétaires, sans
         droits de succession sur cette réunion (art. 1133 du CGI).
       </p>
@@ -904,8 +917,9 @@
             <div class="donee-calc small">
               <span>Reçoit <b class="num">{money0(line.value_cents)}</b>{deed.d.right === "nue_propriete" ? " en nue-propriété" : ""}</span>
               <span class="muted">{KINSHIP_LABELS[line.kinship]} · abattement restant {money0(line.status.allowance_left_cents)}</span>
-              <span>Droits estimés <b class="num" class:down={line.simulation.duties_cents > 0}>{money0(line.simulation.duties_cents)}</b></span>
+              <span>Droits estimés <b class="num" class:down={line.simulation.duties_cents > 0}>{dutiesText(line.simulation)}</b></span>
             </div>
+            {#if unsure(line.simulation)}{@render unsureNote()}{/if}
           {/if}
         {/each}
         <button type="button" class="link" onclick={() => {

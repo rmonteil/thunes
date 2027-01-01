@@ -69,7 +69,7 @@
       {#if h.where}<p class="where"><span>Où le trouver</span> {h.where}</p>{/if}
       {#if sources.length}
         <div class="src">
-          <span>{sources.length > 1 ? "Sources officielles, vérifiées" : "Source officielle, vérifiée"} le {checkedOn(sources.map((s) => s.id))}</span>
+          <span>{sources.length > 1 ? "Sources officielles, vérifiées" : "Source officielle, vérifiée"} le {checkedOn(sources)}</span>
           {#each sources as s (s.id)}
             <button type="button" class="srclink" title={s.url} onclick={() => openUrl(s.url).catch(() => {})}>{s.label}<small>{s.site} ↗</small></button>
           {/each}

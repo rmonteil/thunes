@@ -10,7 +10,7 @@
 <button
   type="button"
   class="srclink"
-  title={`${s.label} (vérifié le ${checkedOn([id])})`}
+  title={`${s.label} (vérifié le ${checkedOn([s])})`}
   onclick={(e) => {
     e.preventDefault();
     e.stopPropagation();

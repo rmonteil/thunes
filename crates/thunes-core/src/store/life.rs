@@ -13,7 +13,8 @@ use crate::life_insurance::{
 };
 use crate::model::Cents;
 use crate::projection::Growth;
-use crate::model::{AccountKind, Valuation};
+use crate::finance::profile::AccountMeta;
+use crate::model::{Account, AccountKind, Valuation};
 use crate::people::Right;
 use crate::people::{Person, Relation, Scope};
 use crate::realestate::Acquisition;
@@ -26,20 +27,31 @@ const PROVISION_KEY: &str = "couple_provision";
 /// The surviving spouse's option to simulate (`SpouseOption` value).
 const SPOUSE_OPTION_KEY: &str = "spouse_option";
 
-/// Accounts that carry a beneficiary clause.
-pub fn has_clause(kind: AccountKind) -> bool {
-    matches!(kind, AccountKind::LifeInsurance | AccountKind::Per)
+/// Accounts that carry a beneficiary clause. A PER held on a securities account
+/// (« PER bancaire ») has none: it is part of the estate (service-public F34982).
+pub fn has_clause(kind: AccountKind, meta: Option<&AccountMeta>) -> bool {
+    match kind {
+        AccountKind::LifeInsurance => true,
+        AccountKind::Per => !meta.is_some_and(|m| m.securities_per),
+        _ => false,
+    }
 }
 
 impl Store {
+    fn clause_account(&self, account: &Account) -> Result<()> {
+        let meta = self.finance_profile()?.accounts;
+        if has_clause(account.kind, meta.get(&account.id)) {
+            return Ok(());
+        }
+        Err(Error::Invalid(
+            "seuls l'assurance vie et le PER d'assurance ont une clause bénéficiaire".into(),
+        ))
+    }
+
     /// A contract's clause; an empty clause (insured = holder) if there is none yet.
     pub fn life_contract(&self, account_id: i64) -> Result<Contract> {
         let account = self.get_account(account_id)?;
-        if !has_clause(account.kind) {
-            return Err(Error::Invalid(
-                "seuls l'assurance vie et le PER ont une clause bénéficiaire".into(),
-            ));
-        }
+        self.clause_account(&account)?;
         let row = self
             .conn
             .query_row(
@@ -88,7 +100,7 @@ impl Store {
             });
         };
         let mut stmt = self.conn.prepare(
-            "SELECT rank, person_id, label, kinship, share_bp, right, birth_date, accepted, exemption, disabled
+            "SELECT rank, person_id, label, kinship, share_bp, right, birth_date, accepted, exemption, disabled, represented
              FROM life_beneficiaries WHERE account_id = ?1 ORDER BY rank, id",
         )?;
         let rows = stmt.query_map([account_id], |r| {
@@ -106,6 +118,7 @@ impl Store {
                 accepted: r.get(7)?,
                 exemption: Exemption::parse(&r.get::<_, String>(8)?),
                 disabled: r.get(9)?,
+                represented: r.get(10)?,
             })
         })?;
         c.beneficiaries = rows.collect::<std::result::Result<_, _>>()?;
@@ -114,9 +127,10 @@ impl Store {
 
     /// Clauses of all active contracts (assurance vie and PER).
     pub fn life_contracts(&self) -> Result<Vec<Contract>> {
+        let meta = self.finance_profile()?.accounts;
         self.list_accounts()?
             .into_iter()
-            .filter(|a| !a.archived && has_clause(a.kind))
+            .filter(|a| !a.archived && has_clause(a.kind, meta.get(&a.id)))
             .map(|a| self.life_contract(a.id))
             .collect()
     }
@@ -124,11 +138,7 @@ impl Store {
     pub fn save_life_contract(&self, c: &Contract) -> Result<Contract> {
         c.validate()?;
         let account = self.get_account(c.account_id)?;
-        if !has_clause(account.kind) {
-            return Err(Error::Invalid(
-                "seuls l'assurance vie et le PER ont une clause bénéficiaire".into(),
-            ));
-        }
+        self.clause_account(&account)?;
         self.get_person(c.insured_id)?;
         if let Some(id) = c.co_insured_id {
             self.get_person(id)?;
@@ -166,7 +176,8 @@ impl Store {
         for b in &c.beneficiaries {
             tx.execute(
                 "INSERT INTO life_beneficiaries (account_id, rank, person_id, label, kinship, share_bp, right,
-                    birth_date, accepted, exemption, disabled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    birth_date, accepted, exemption, disabled, represented)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     c.account_id,
                     b.rank,
@@ -178,7 +189,8 @@ impl Store {
                     b.birth_date.map(|d| d.to_string()),
                     b.accepted,
                     b.exemption.as_str(),
-                    b.disabled
+                    b.disabled,
+                    b.represented
                 ],
             )?;
         }
@@ -395,7 +407,8 @@ impl Store {
             if devolution.heirs.is_empty() {
                 continue;
             }
-            // Who still lives in the main home after the death: spouse, partner, minor child.
+            // Who still lives in the main home after the death: spouse, partner, minor
+            // child, or adult child protected or disabled (F14198).
             let survivor_at_home = present.iter().any(|q| {
                 q.id != id
                     && !q.archived
@@ -403,7 +416,8 @@ impl Store {
                     && q.in_household
                     && (matches!(q.relation, Relation::Me | Relation::Spouse)
                         && union != Some(Union::Cohabiting)
-                        || q.relation == Relation::Child && q.age_at(date).is_some_and(|a| a < 18))
+                        || q.relation == Relation::Child
+                            && (q.disabled || q.age_at(date).is_some_and(|a| a < 18)))
             });
             // community property: the spouses' fully-owned assets are common, half each
             // (only acquired ones under the legal regime: a property received by gift or
@@ -426,7 +440,7 @@ impl Store {
             for a in dashboard
                 .accounts
                 .iter()
-                .filter(|a| !a.account.archived && !has_clause(a.account.kind))
+                .filter(|a| !a.account.archived && !has_clause(a.account.kind, meta.get(&a.account.id)))
             {
                 // a death later on: the account grown at its expected return (a
                 // property: its gross value, the loan following its own schedule)
@@ -735,6 +749,7 @@ mod tests {
             accepted: true,
             exemption: Exemption::None,
             disabled: true,
+            represented: false,
         });
         c.uc_share_bp = Some(6_000);
         let saved = s.save_life_contract(&c).unwrap();

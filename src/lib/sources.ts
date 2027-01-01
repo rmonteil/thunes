@@ -13,18 +13,12 @@ export interface OfficialSource {
   /** Site displayed next to the link (the user sees who is speaking). */
   site: string;
   url: string;
+  /** Date of this source's own review (dd/mm/yyyy), when more recent than the table's. */
+  checked?: string;
 }
 
 /** Date of the last review of the whole table. */
 export const SOURCES_CHECKED_ON = "12/12/2026";
-/** Sources re-read since then (the tax administration's sites were closed on 01/01/2027). */
-const CHECKED_SINCE: Record<string, string> = Object.fromEntries(
-  ["pel", "assurance_vie", "lep", "pea", "fgdr", "fgdr_accounts", "fgdr_securities", "employee_savings", "profit_sharing", "securities_sale"].map((id) => [id, "01/01/2027"]),
-);
-/** Date of the oldest check among the sources quoted together. */
-export function checkedOn(ids: string[]): string {
-  return ids.length && ids.every((id) => CHECKED_SINCE[id]) ? CHECKED_SINCE[ids[0]] : SOURCES_CHECKED_ON;
-}
 
 const SP = "service-public.gouv.fr";
 const SPE = "entreprendre.service-public.gouv.fr";
@@ -44,26 +38,28 @@ export const SOURCES = {
   // Regulated savings
   livret_a: { label: "Livret A : plafond et taux", site: SP, url: sp("F2365") },
   ldds: { label: "LDDS : plafond et taux", site: SP, url: sp("F2368") },
-  lep: { label: "LEP : plafond, taux, anciens taux, revenus à ne pas dépasser", site: SP, url: sp("F2367") },
+  lep: { label: "LEP : plafond, taux, anciens taux, revenus à ne pas dépasser", site: SP, url: sp("F2367"), checked: "01/01/2027" },
   livret_jeune: { label: "Livret jeune : plafond", site: SP, url: sp("F2904") },
-  pel: { label: "PEL : plafond, taux selon la date d'ouverture, fiscalité", site: SP, url: sp("F16140") },
+  pel: { label: "PEL : plafond, taux selon la date d'ouverture, fiscalité", site: SP, url: sp("F16140"), checked: "01/01/2027" },
   cel: { label: "CEL : plafond, taux, fiscalité", site: SP, url: sp("F16136") },
-  fgdr: { label: "Garantie des dépôts : 100 000 € par banque", site: "garantiedesdepots.fr", url: "https://www.garantiedesdepots.fr/fr" },
+  fgdr: { label: "Garantie des dépôts : 100 000 € par banque", site: "garantiedesdepots.fr", url: "https://www.garantiedesdepots.fr/fr", checked: "01/01/2027" },
   fgdr_accounts: {
     label: "Garantie des dépôts : par personne et par banque, compte joint partagé, livrets garantis par l'État à part",
     site: "garantiedesdepots.fr",
     url: "https://www.garantiedesdepots.fr/fr/connaitre-mes-garanties/je-detiens-des-comptes-et-des-livrets-bancaires-quelles-sont-mes-garanties",
+    checked: "01/01/2027",
   },
   fgdr_securities: {
     label: "Garantie des titres : 70 000 € par personne et par établissement",
     site: "garantiedesdepots.fr",
     url: "https://www.garantiedesdepots.fr/fr/connaitre-mes-garanties/je-possede-des-titres",
+    checked: "01/01/2027",
   },
-  employee_savings: { label: "Plan d'épargne entreprise (PEE) : abondement, blocage, cas de déblocage", site: SP, url: sp("F2142") },
-  profit_sharing: { label: "Intéressement et participation : exonération et déblocage", site: SP, url: sp("F2140") },
-  securities_sale: { label: "Vente de titres : flat tax ou barème, moins-values reportables, renonciation à l'option", site: SP, url: sp("F21618") },
+  employee_savings: { label: "Plan d'épargne entreprise (PEE) : abondement, blocage, cas de déblocage", site: SP, url: sp("F2142"), checked: "01/01/2027" },
+  profit_sharing: { label: "Intéressement et participation : exonération et déblocage", site: SP, url: sp("F2140"), checked: "01/01/2027" },
+  securities_sale: { label: "Vente de titres : flat tax ou barème, moins-values reportables, renonciation à l'option", site: SP, url: sp("F21618"), checked: "01/01/2027" },
   // Stock market
-  pea: { label: "PEA : plafonds, retraits avant et après 5 ans", site: SP, url: sp("F2385") },
+  pea: { label: "PEA : plafonds, retraits avant et après 5 ans", site: SP, url: sp("F2385"), checked: "01/01/2027" },
   pea_tax: { label: "Imposition des gains d'un PEA", site: SP, url: sp("F22449") },
   investment_income: { label: "Flat tax (12,8 %) et prélèvements sociaux des placements", site: IMPOTS, url: "https://www.impots.gouv.fr/particulier/les-revenus-mobiliers" },
   // Life insurance and retirement
@@ -82,13 +78,13 @@ export const SOURCES = {
     site: IMPOTS,
     url: "https://www.impots.gouv.fr/international-particulier/questions/je-suis-beneficiaire-dune-assurance-vie-comment-sont-imposees",
   },
-  assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414") },
+  assurance_vie: { label: "Assurance vie : impôt sur les retraits et au décès", site: SP, url: sp("F22414"), checked: "01/01/2027" },
   death_cover_tax: {
     label: "Capital décès d'assurance : contrats de groupe d'une activité professionnelle hors prélèvement 990 I (§ 150), contrats non rachetables taxés sur la prime annuelle (§ 180), BOI-TCAS-AUT-60",
     site: BOFIP,
     url: "https://bofip.impots.gouv.fr/bofip/1335-PGP.html/identifiant=BOI-TCAS-AUT-60-20230330",
   },
-  per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982") },
+  per: { label: "PER : plafond de déduction, sortie", site: SP, url: sp("F34982"), checked: "01/01/2027" },
   retirement_age: { label: "Âge de départ et trimestres pour le taux plein", site: SP, url: sp("F35063") },
   agirc_arrco: {
     label: "Valeur du point Agirc-Arrco",
@@ -97,17 +93,17 @@ export const SOURCES = {
   },
   pass: { label: "Plafond de la Sécurité sociale (PASS)", site: "urssaf.fr", url: "https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/plafonds-securite-sociale.html" },
   // Estate transfer
-  gift_tax: { label: "Abattements et barème des droits de donation", site: SP, url: sp("F14203") },
-  gift_exemptions: { label: "Dons d'argent exonérés (don familial, logement)", site: SP, url: sp("F10203") },
-  inheritance_tax: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794") },
-  heirs_with_children: { label: "Qui hérite quand le défunt a des enfants (conjoint : usufruit ou 1/4, PACS)", site: SP, url: sp("F1270") },
-  heirs_without_children: { label: "Qui hérite quand le défunt n'a pas d'enfant (conjoint, parents, frères et sœurs)", site: SP, url: sp("F1632") },
-  heirs_orders: { label: "Les 4 ordres d'héritiers, la représentation et le partage entre côté paternel et maternel", site: SP, url: sp("F2529") },
-  inheritance_allowances: { label: "Abattements de succession par lien de parenté, héritage par représentation", site: SP, url: sp("F14198") },
+  gift_tax: { label: "Abattements et barème des droits de donation", site: SP, url: sp("F14203"), checked: "01/01/2027" },
+  gift_exemptions: { label: "Dons d'argent exonérés (don familial, logement)", site: SP, url: sp("F10203"), checked: "01/01/2027" },
+  inheritance_tax: { label: "Abattements et barème des droits de succession", site: SP, url: sp("F35794"), checked: "01/01/2027" },
+  heirs_with_children: { label: "Qui hérite quand le défunt a des enfants (conjoint : usufruit ou 1/4, PACS)", site: SP, url: sp("F1270"), checked: "01/01/2027" },
+  heirs_without_children: { label: "Qui hérite quand le défunt n'a pas d'enfant (conjoint, parents, frères et sœurs)", site: SP, url: sp("F1632"), checked: "01/01/2027" },
+  heirs_orders: { label: "Les 4 ordres d'héritiers, la représentation et le partage entre côté paternel et maternel", site: SP, url: sp("F2529"), checked: "01/01/2027" },
+  inheritance_allowances: { label: "Abattements de succession par lien de parenté, héritage par représentation", site: SP, url: sp("F14198"), checked: "01/01/2027" },
   last_survivor_gift: { label: "Donation au dernier vivant : les options du conjoint", site: SP, url: sp("F2767") },
   marriage_contract: { label: "Régimes matrimoniaux : communauté, séparation, participation, communauté universelle", site: SP, url: sp("F948") },
   survivor_housing: { label: "Droits du conjoint ou du partenaire de PACS sur le logement après un décès", site: SP, url: sp("F1725") },
-  inheritance_calculation: { label: "Succession : résidence principale (−20 %), dettes, frais funéraires", site: SP, url: sp("F14198") },
+  inheritance_calculation: { label: "Succession : résidence principale (−20 %), dettes, frais funéraires", site: SP, url: sp("F14198"), checked: "01/01/2027" },
   death_bank_fees: { label: "Décès : frais d'obsèques payés par la banque, frais bancaires plafonnés", site: SP, url: "https://www.service-public.gouv.fr/particuliers/actualites/A14406" },
   demembrement: {
     label: "Valeur de l'usufruit et de la nue-propriété selon l'âge (art. 669 du CGI)",
@@ -115,7 +111,14 @@ export const SOURCES = {
     url: "https://bofip.impots.gouv.fr/bofip/2323-PGP.html/identifiant=BOI-ENR-DMTG-10-40-10-50-20131223",
   },
   // Real estate
-  ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138") },
+  cash_gifts_2027: {
+    label: "Dons d'argent de 2027 : 70 000 € exonérés puis 6 % (loi de finances pour 2027, article 9 du texte adopté)",
+    site: "senat.fr",
+    url: "https://www.senat.fr/leg/pjl26-283.html",
+    checked: "01/01/2027",
+  },
+  ifi_who: { label: "IFI : qui déclare un bien en usufruit ou en nue-propriété", site: SP, url: sp("F563"), checked: "01/01/2027" },
+  ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138"), checked: "01/01/2027" },
   property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864") },
   notaire: { label: "Frais de notaire", site: SP, url: sp("F17701") },
   ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871") },
@@ -204,6 +207,12 @@ export const SOURCES = {
 } satisfies Record<string, OfficialSource>;
 
 export type SourceId = keyof typeof SOURCES;
+
+/** Date of the oldest review among sources: what « vérifiée le » can promise. */
+export function checkedOn(sources: OfficialSource[]): string {
+  const key = (d: string) => d.split("/").reverse().join("");
+  return sources.map((s) => s.checked ?? SOURCES_CHECKED_ON).sort((a, b) => key(a).localeCompare(key(b)))[0] ?? SOURCES_CHECKED_ON;
+}
 
 /** Sources of a help entry, in order, without duplicates. */
 export function sourcesOf(ids: SourceId | SourceId[] | undefined): (OfficialSource & { id: SourceId })[] {

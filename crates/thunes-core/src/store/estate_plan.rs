@@ -181,10 +181,9 @@ fn inherited_by(
     first_insurance: Option<&InsuredEstimate>,
 ) -> Cents {
     let share = first
-        .estate
-        .devolution
-        .as_ref()
-        .and_then(|d| d.heirs.iter().find(|h| h.person_id == survivor))
+        .heirs
+        .iter()
+        .find(|h| h.person_id == survivor)
         .map_or(0.0, |h| h.full);
     let estate = (real_value(&first.estate) as f64 * share).round() as Cents
         + first.estate.matrimonial_cents.max(0);
@@ -260,15 +259,19 @@ impl Store {
     /// Transmission overview at a date: each death of the couple, then both deaths in
     /// each order.
     pub fn transmission_overview(&self, date: NaiveDate) -> Result<TransmissionOverview> {
-        self.transmission_overview_in(date, 0)
+        self.transmission_overview_in(date, 0, &[])
     }
 
     /// Same, for deaths `years` from now: every account grown at its expected return,
     /// loans repaid on schedule, ages and the 15-year gift recall at that date.
+    /// `renounced`: heirs assumed to renounce the estate (simulation); their descendants
+    /// take their place. Their life-insurance rights do not change (art. L132-8 of the
+    /// Insurance Code).
     pub fn transmission_overview_in(
         &self,
         today: NaiveDate,
         years: u32,
+        renounced: &[i64],
     ) -> Result<TransmissionOverview> {
         let date = today
             .checked_add_months(chrono::Months::new(12 * years))
@@ -286,11 +289,24 @@ impl Store {
                 .iter()
                 .find(|e| e.insured_id == id && e.second_death_of.is_none())
         };
-        let estates: std::collections::HashMap<i64, Estate> = self
+        let heirs_view = succession::with_predeceased(&persons, renounced, date);
+        let renouncing = |p: &Person, e: Estate, people: &[Person]| {
+            if renounced.is_empty() {
+                e
+            } else {
+                with_devolution(&e, succession::devolution(p, people, &setup, date))
+            }
+        };
+        let mut estates: std::collections::HashMap<i64, Estate> = self
             .estates(&ids, &[], &persons, date, &[], &setup, growth)?
             .into_iter()
             .map(|(id, e)| (id, with_orphan_insurance(&e, first_insurance(id))))
             .collect();
+        for p in &couple {
+            if let Some(e) = estates.remove(&p.id) {
+                estates.insert(p.id, renouncing(p, e, &heirs_view));
+            }
+        }
         let duties = |p: &Person, e: &Estate, people: &[Person]| {
             life_insurance::succession_duties(p, e, people, &donations, setup.union, date)
         };
@@ -320,7 +336,12 @@ impl Store {
                 let seq = Sequence {
                     alone: self
                         .estates(&[survivor.id], &[], &persons, date, &absent, &setup, growth)?
-                        .remove(&survivor.id),
+                        .remove(&survivor.id)
+                        .map(|e| {
+                            let left: Vec<Person> =
+                                heirs_view.iter().filter(|p| p.id != first.id).cloned().collect();
+                            renouncing(survivor, e, &left)
+                        }),
                     insurance: self
                         .life_estimate_with(date, &absent, growth)?
                         .into_iter()
@@ -378,7 +399,7 @@ impl Store {
                 let kids = |id: i64| id != survivor.id;
                 let mut rows = Vec::new();
                 for v in variants {
-                    let dv = succession::devolution(first, &persons, &v, date);
+                    let dv = succession::devolution(first, &heirs_view, &v, date);
                     let applied = dv.option;
                     let f = duties(first, &with_devolution(base, dv), &persons);
                     let Some((s2, _)) = second(&f) else { continue };
@@ -708,7 +729,7 @@ mod tests {
         .unwrap();
         let o = s.transmission_overview(d).unwrap();
         // in 10 years: the Livret A has grown at its rate, the people are older
-        let later = s.transmission_overview_in(d, 10).unwrap();
+        let later = s.transmission_overview_in(d, 10, &[]).unwrap();
         assert_eq!(later.years, 10);
         assert_eq!(later.as_of, d.checked_add_months(chrono::Months::new(120)).unwrap());
         let gross = |o: &TransmissionOverview| {
@@ -778,5 +799,99 @@ mod tests {
         let e2 = &both.succession.as_ref().unwrap().estate;
         assert_eq!(e2.gross_cents, 2_000_000_00);
         assert!(o.gifts.iter().all(|g| g.tax_free_left_cents > 0 && g.donee_ids.len() == 3));
+    }
+
+    #[test]
+    fn renouncing_child_and_securities_per() {
+        let s = Store::in_memory().unwrap();
+        let d = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+        let me = s.me().unwrap();
+        let kid = person(&s, "Emma", Relation::Child, "1980-01-01");
+        let grandkid = person(&s, "Lou", Relation::Grandchild, "2010-01-01");
+        let mut lou = s.get_person(grandkid).unwrap();
+        lou.parent_id = Some(kid);
+        s.update_person(
+            grandkid,
+            &NewPerson {
+                name: lou.name,
+                relation: lou.relation,
+                birth_date: lou.birth_date,
+                color: None,
+                in_household: true,
+                archived: false,
+                death_date: None,
+                parentage: Default::default(),
+                disabled: false,
+                sibling_exempt: false,
+                family_side: None,
+                parent_id: Some(kid),
+            },
+        )
+        .unwrap();
+        let per = s
+            .create_account(&NewAccount {
+                name: "PER titres".into(),
+                institution: String::new(),
+                kind: AccountKind::Per,
+            })
+            .unwrap();
+        s.set_valuation(per.id, d, 201_500_00, "manuel").unwrap();
+        // an insurance PER is outside the estate; a securities one is in it, without a clause
+        assert_eq!(s.life_contracts().unwrap().len(), 1);
+        let mut profile = s.finance_profile().unwrap();
+        profile.accounts.entry(per.id).or_default().securities_per = true;
+        s.save_finance_profile(&profile).unwrap();
+        assert!(s.life_contracts().unwrap().is_empty());
+        assert!(s.life_contract(per.id).is_err());
+        let heirs = |renounced: &[i64]| {
+            let o = s.transmission_overview_in(d, 0, renounced).unwrap();
+            let e = o.events.into_iter().find(|e| e.deceased_id == me).unwrap();
+            e.succession
+                .unwrap()
+                .heirs
+                .iter()
+                .map(|h| (h.person_id, h.share_cents, h.allowance_cents))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(heirs(&[]), vec![(kid, 200_000_00, 100_000_00)]);
+        // she renounces: her child comes in her place, with her allowance
+        assert_eq!(heirs(&[kid]), vec![(grandkid, 200_000_00, 100_000_00)]);
+    }
+
+    #[test]
+    fn ifi_of_a_house_given_in_bare_ownership() {
+        use crate::realestate::{Property, PropertyType, Usage};
+        let s = Store::in_memory().unwrap();
+        let today = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+        let me = s.me().unwrap();
+        let parent = person(&s, "Jean", Relation::Parent, "1952-06-01");
+        let p = Property {
+            account_id: 0,
+            property_type: PropertyType::House,
+            usage: Usage::SecondaryResidence,
+            address: String::new(),
+            commune_code: String::new(),
+            commune_name: String::new(),
+            surface_m2: None,
+            purchase_date: NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(),
+            purchase_price_cents: 2_000_000_00,
+            notary_fees_cents: 0,
+            agency_fees_cents: 0,
+            works_cents: 0,
+            share_pct: 100.0,
+            loans: vec![],
+            acquisition: crate::realestate::Acquisition::Donation,
+        };
+        let acc = s.create_property("Maison", "", &p).unwrap().account_id;
+        s.set_valuation(acc, today, 2_000_000_00, "manuel").unwrap();
+        let o = |person_id, right| Owner { person_id, share_bp: 10_000, right };
+        s.set_account_owners(acc, &[o(parent, Right::Usufruct), o(me, Right::BareOwnership)])
+            .unwrap();
+        let ifi = |who: i64| {
+            let scope = crate::people::Scope { persons: vec![who], ..Default::default() };
+            s.indicators(&scope, today).unwrap().ifi
+        };
+        assert_eq!((ifi(parent).taxable_cents, ifi(parent).duty_cents), (2_000_000_00, 7_400_00));
+        assert_eq!((ifi(me).taxable_cents, ifi(me).duty_cents), (0, 0));
     }
 }

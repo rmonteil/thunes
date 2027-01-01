@@ -1374,6 +1374,8 @@ export interface AccountMeta {
   held_abroad?: boolean | null;
   /** Legal community: the account is the holder's own property, outside the community. */
   own_property?: boolean;
+  /** PER held on a securities account: no clause, part of the estate. */
+  securities_per?: boolean;
   /** Current account: what the balance forecast relies on (missing: "auto"). */
   forecast?: ForecastMode;
 }
@@ -1824,6 +1826,8 @@ export interface Beneficiary {
   exemption: Exemption;
   /** Beneficiary with a disability: +159 325 € allowance under 757 B. */
   disabled: boolean;
+  /** « Vivant ou représenté »: their descendants take their share if they died first. */
+  represented: boolean;
 }
 
 export type Exemption = "aucune" | "frere_soeur" | "organisme";
@@ -2183,10 +2187,16 @@ export interface AllowanceStatus {
   recalled_cents: number;
   allowance_left_cents: number;
   family_cash_left_cents: number;
+  /** €70,000 for a gift made in 2027, €31,865 otherwise. */
+  family_cash_ceiling_cents: number;
+  /** Cash still taxable at the flat 6 % beyond the exemption (2027 only). */
+  flat_rate_left_cents: number;
   family_cash_note: string | null;
   housing_left_cents: number;
   tax_free_left_cents: number;
   duties_estimated_cents: number;
+  /** Same, if the allowance applies before the 6 % of the 2027 cash gifts. */
+  duties_low_cents: number;
   duties_paid_cents: number;
   next_recharge: [string, number] | null;
   total_given_cents: number;
@@ -2197,9 +2207,20 @@ export interface TransmissionReport {
   allowances: AllowanceStatus[];
 }
 
+export interface GiftSimulation {
+  value_cents: number;
+  taxable_cents: number;
+  duties_cents: number;
+  /** Part taxed at the flat 6 % (2027 cash gifts). */
+  flat_rate_cents: number;
+  /** Duties if the allowance applies before the 6 %: the law does not say. */
+  duties_low_cents: number;
+  effective_rate: number;
+}
+
 export interface GiftPlan {
   status: AllowanceStatus;
-  simulation: { value_cents: number; taxable_cents: number; duties_cents: number; effective_rate: number };
+  simulation: GiftSimulation;
 }
 
 /** Gift of a property (or a sum) to one or more beneficiaries. */
@@ -2584,7 +2605,7 @@ export const api = {
   deleteDeathCover: (id: number) => invoke<void>("delete_death_cover", { id }),
   coupleUnion: () => invoke<Union | null>("couple_union"),
   setCoupleUnion: (union: Union | null) => invoke<void>("set_couple_union", { union }),
-  transmissionOverview: (years = 0) => invoke<TransmissionOverview>("transmission_overview", { years }),
+  transmissionOverview: (years = 0, renounced: number[] = []) => invoke<TransmissionOverview>("transmission_overview", { years, renounced }),
   listBequests: () => invoke<Bequest[]>("list_bequests"),
   saveBequest: (bequest: Bequest) => invoke<Bequest>("save_bequest", { bequest }),
   deleteBequest: (id: number) => invoke<void>("delete_bequest", { id }),

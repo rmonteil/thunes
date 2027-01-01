@@ -50,6 +50,16 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let (flow_weights, attribution) = s.flows(scope)?;
     let people = s.list_persons()?;
     let persons = scope.resolve_persons(&people);
+    let ownership = s.ownership()?;
+    let ifi_weights: HashMap<i64, f64> = properties
+        .iter()
+        .filter(|p| weights.get(&p.account_id).is_some_and(|w| *w > 0.0))
+        .map(|p| {
+            // an inherited dismembered property: the surviving spouse's legal usufruct
+            let split = p.acquisition == crate::realestate::Acquisition::Inheritance;
+            (p.account_id, ownership.ifi_share_of(p.account_id, &persons, &people, today, split))
+        })
+        .collect();
     let household: Vec<i64> = people
         .iter()
         .filter(|p| p.in_household && !p.archived)
@@ -94,6 +104,7 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         profile: &profile,
         weights: &weights,
         flow_weights: &flow_weights,
+        ifi_weights: &ifi_weights,
         persons: &persons,
         household: &household,
         age,

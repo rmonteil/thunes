@@ -38,6 +38,7 @@ const REGULATORY = [
   "22 950 €", "61 200 €", "15 300 €", "225 000 €", "152 500 €", "30 500 €", "700 000 €", "31,25 %",
   "31 865 €", "15 932 €", "7 967 €", "80 724 €", "159 325 €", "4 600 €", "9 200 €", "17,2 %", "18,6 %",
   "31,4 %", "12,8 %", "11,5 %", "1,4587", "4 710 €", "305 €", "21,2 %", "25,6 %", "1,7 %", "35 %",
+  "70 000 €", "150 000 €", "300 000 € par", "300 000 € reçus", "à 6 %", "puis 6 %", "taux de 6 %",
 ];
 
 type Entry = { text?: unknown; example?: unknown; where?: unknown; source?: SourceId | SourceId[] };
@@ -94,8 +95,8 @@ describe("official sources", () => {
   });
 
   it("gives the oldest check date of the sources quoted together", () => {
-    expect(checkedOn(["pel"])).toBe("01/01/2027");
-    expect(checkedOn(["pel", "livret_a"])).toBe(SOURCES_CHECKED_ON);
+    expect(checkedOn(sourcesOf("pel"))).toBe("01/01/2027");
+    expect(checkedOn(sourcesOf(["pel", "livret_a"]))).toBe(SOURCES_CHECKED_ON);
   });
 
   it("the help bubble shows the source and opens it in the browser", () => {

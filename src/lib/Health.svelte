@@ -6,8 +6,7 @@
   // not a tip: it lives in « À faire › Bientôt », never hidden by collapsing.
   import type { Indicators } from "./api";
   import { moneyCompact, money0 } from "./format";
-  import { go, openBudgetEditor, openGift, runInsightAction as runAction } from "./nav.svelte";
-  import { people } from "./scope.svelte";
+  import { go, openBudgetEditor, runInsightAction as runAction } from "./nav.svelte";
 
   let { ind }: { ind: Indicators } = $props();
 
@@ -25,12 +24,6 @@
   const FIRST = 3;
   let allTips = $state(false);
 
-  // Art. 790 A bis: tax-exempt gift for housing until 31/12/2026 (2027 extension not voted).
-  const HOUSING_GIFT_END = "2026-12-31";
-  const housingGift = $derived(
-    new Date().toISOString().slice(0, 10) <= HOUSING_GIFT_END &&
-      people.list.some((p) => !p.archived && !p.death_date && (p.relation === "enfant" || p.relation === "petit_enfant" || p.relation === "parent")),
-  );
   function toggle() {
     open = !open;
     stored = open ? "1" : "0";
@@ -101,7 +94,7 @@
       </div>
       <div class="insights">
         <h3>Repères</h3>
-        {#if ind.insights.length === 0 && !housingGift}<p class="muted small">Rien à signaler.</p>{/if}
+        {#if ind.insights.length === 0}<p class="muted small">Rien à signaler.</p>{/if}
         <ul>
           {#each ind.insights.slice(0, allTips ? 6 : FIRST) as i}
             <li class={i.level}>
@@ -110,16 +103,9 @@
                 {#if i.action}<button class="bridge" onclick={() => runAction(i.action!)}>{i.action.label}</button>{/if}</div>
             </li>
           {/each}
-          {#if housingGift && (allTips || ind.insights.length < FIRST)}
-            <li class="info">
-              <span class="icon" aria-hidden="true">ℹ</span>
-              <div><details class="tip"><summary><b>Don logement sans droits jusqu'au 31/12/2026</b></summary><div class="muted small">Chacun peut donner jusqu'à 100 000 € sans droits à son enfant, petit-enfant ou arrière-petit-enfant (à un neveu ou une nièce s'il n'a pas de descendants) pour un logement neuf ou une rénovation énergétique de sa résidence principale, et 300 000 € au plus par bénéficiaire, tous donateurs confondus. Les fonds doivent être utilisés dans les 6 mois. La prolongation en 2027 n'est pas encore votée.<SourceLink id="gift_exemptions" /></div></details>
-                <button class="bridge" onclick={() => openGift(null)}>Simuler un don</button></div>
-            </li>
-          {/if}
         </ul>
-        {#if !allTips && Math.min(ind.insights.length, 6) + (housingGift ? 1 : 0) > FIRST}
-          <button class="link small" onclick={() => (allTips = true)}>Voir les {Math.min(ind.insights.length, 6) + (housingGift ? 1 : 0) - FIRST} autres repères</button>
+        {#if !allTips && Math.min(ind.insights.length, 6) > FIRST}
+          <button class="link small" onclick={() => (allTips = true)}>Voir les {Math.min(ind.insights.length, 6) - FIRST} autres repères</button>
         {/if}
         {#if ind.insights.length}<Disclaimer />{/if}
       </div>

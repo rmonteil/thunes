@@ -445,6 +445,7 @@ pub fn beneficiary(
         accepted: false,
         exemption: Exemption::None,
         disabled: false,
+        represented: false,
     }
 }
 

@@ -239,6 +239,10 @@ pub struct AccountMeta {
     /// (`None`: guessed from the institution's name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_abroad: Option<bool>,
+    /// PER held on a securities account (« PER bancaire »): no beneficiary clause, it
+    /// joins the estate. An insurance-based PER otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub securities_per: bool,
     /// Current account: what the balance forecast relies on.
     #[serde(default, skip_serializing_if = "ForecastMode::is_auto")]
     pub forecast: ForecastMode,
