@@ -364,7 +364,43 @@ impl Store {
         {
             securities::apply_fx(&mut view, &txs, &self.fx_table()?);
         }
+        if !view.realized.is_empty() {
+            let others = self.isins_of_other_securities_accounts(account_id)?;
+            view.sold_also_elsewhere = securities::sold_also_elsewhere(&view.realized, &others);
+        }
         Ok(view)
+    }
+
+    /// ISINs bought, sold or held on the ordinary securities accounts other than
+    /// this one (nothing when this one is not an ordinary securities account: a
+    /// PEA has its own cost and nothing to declare).
+    pub fn isins_of_other_securities_accounts(
+        &self,
+        account_id: i64,
+    ) -> Result<std::collections::HashSet<String>> {
+        let cto: std::collections::HashSet<i64> = self
+            .list_accounts()?
+            .iter()
+            .filter(|a| a.kind == crate::model::AccountKind::Cto)
+            .map(|a| a.id)
+            .collect();
+        if !cto.contains(&account_id) {
+            return Ok(Default::default());
+        }
+        let other = |id: i64| id != account_id && cto.contains(&id);
+        let mut isins: std::collections::HashSet<String> = self
+            .list_sec_txs(None)?
+            .into_iter()
+            .filter(|t| other(t.account_id) && t.kind != securities::TxKind::Dividend)
+            .map(|t| t.isin)
+            .collect();
+        isins.extend(
+            self.list_positions(None)?
+                .into_iter()
+                .filter(|p| other(p.account_id))
+                .map(|p| p.isin),
+        );
+        Ok(isins)
     }
 
     /// Average fees of the positions of each account that has some (see `securities::line_fee`):
@@ -525,6 +561,56 @@ mod tests {
             s.save_position(savings, "FR001400U5Q4", 1.0, None, "saisie")
                 .is_err()
         );
+    }
+
+    /// Same security on two securities accounts (professional audit, A5): 10 shares
+    /// bought €100 on A, 10 bought €200 on B, 10 sold €250 on A. Per account the gain
+    /// is 2,500 − 1,000 = €1,500; at the average cost over both accounts (€150) it
+    /// would be €1,000. Thunes keeps the per-account figure and says so on the sale.
+    #[test]
+    fn same_security_on_two_securities_accounts_is_flagged() {
+        let s = Store::in_memory().unwrap();
+        let account = |name: &str, kind| {
+            s.create_account(&NewAccount {
+                name: name.into(),
+                institution: String::new(),
+                kind,
+            })
+            .unwrap()
+            .id
+        };
+        let (a, b) = (account("A", AccountKind::Cto), account("B", AccountKind::Cto));
+        let t = |r: &str, kind, net| SecTx {
+            id: 0,
+            account_id: 0,
+            isin: "LU1681043599".into(),
+            name: "CW8".into(),
+            date: d(if kind == TxKind::Sell { "2026-05-04" } else { "2024-01-08" }),
+            kind,
+            quantity: 10.0,
+            unit_price: None,
+            gross_cents: None,
+            fees_cents: 0,
+            tax_cents: 0,
+            net_cents: net,
+            reference: r.into(),
+            source: "test".into(),
+        };
+        s.save_sec_txs(a, &[t("a1", TxKind::Buy, 1_000_00), t("a2", TxKind::Sell, 2_500_00)])
+            .unwrap();
+        let alone = s.positions_view(a, d("2026-12-31")).unwrap();
+        assert_eq!(alone.realized[0].gain_cents, Some(1_500_00));
+        assert!(alone.sold_also_elsewhere.is_empty());
+        s.save_sec_txs(b, &[t("b1", TxKind::Buy, 2_000_00)]).unwrap();
+        let view = s.positions_view(a, d("2026-12-31")).unwrap();
+        assert_eq!(view.realized[0].gain_cents, Some(1_500_00));
+        assert_eq!(view.sold_also_elsewhere, vec!["CW8".to_string()]);
+        // Nothing sold on B, and a PEA has its own cost: no warning there.
+        assert!(s.positions_view(b, d("2026-12-31")).unwrap().sold_also_elsewhere.is_empty());
+        let p = pea(&s);
+        s.save_sec_txs(p, &[t("p1", TxKind::Buy, 1_000_00), t("p2", TxKind::Sell, 2_500_00)])
+            .unwrap();
+        assert!(s.positions_view(p, d("2026-12-31")).unwrap().sold_also_elsewhere.is_empty());
     }
 
     #[test]

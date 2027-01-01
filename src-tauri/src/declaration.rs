@@ -344,15 +344,25 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
     let all_sec_txs = s.list_sec_txs(None)?;
     // Gains of the year's sales on foreign securities accounts (weighted average cost).
     let mut foreign_gain_cents: Option<Cents> = Some(0);
+    let mut foreign_gain_shared: Vec<String> = vec![];
     for (id, (kind, foreign)) in &kind_of {
         if *kind != AccountKind::Cto || !*foreign || w(*id) <= 0.0 {
             continue;
         }
         let txs: Vec<_> = all_sec_txs.iter().filter(|t| t.account_id == *id).cloned().collect();
-        for r in thunes_core::securities::realized_gains(&txs)
+        let sold: Vec<_> = thunes_core::securities::realized_gains(&txs)
             .into_iter()
             .filter(|r| in_year(r.date))
-        {
+            .collect();
+        if !sold.is_empty() {
+            let others = s.isins_of_other_securities_accounts(*id)?;
+            for name in thunes_core::securities::sold_also_elsewhere(&sold, &others) {
+                if !foreign_gain_shared.contains(&name) {
+                    foreign_gain_shared.push(name);
+                }
+            }
+        }
+        for r in sold {
             foreign_gain_cents = match (foreign_gain_cents, r.gain_cents) {
                 (Some(acc), Some(g)) => Some(acc + (g as f64 * w(*id)).round() as Cents),
                 _ => None,
@@ -490,6 +500,7 @@ pub(crate) fn inputs_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<I
         corrections,
         foreign_sales,
         foreign_gain_cents,
+        foreign_gain_shared,
         holds_livrets: holds(&[
             AccountKind::LivretA,
             AccountKind::Ldds,
