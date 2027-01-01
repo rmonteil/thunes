@@ -402,6 +402,8 @@ export interface CapitalGain {
   surtax_cents: number;
   total_tax_cents: number;
   net_gain_cents: number;
+  /** Why there is no tax: main home, or price of 15 000 € or less per seller. */
+  exemption?: "residence_principale" | "petit_prix" | null;
 }
 
 export interface PropertyReport {
@@ -755,6 +757,11 @@ export interface YearPoint {
   expected_nominal: number;
   expected_real: number;
   contributed: number;
+  /** Same in today's euros: starting net worth + each payment at its date's prices. */
+  contributed_real: number;
+  /** Median without the main homes, the base of withdrawals. */
+  spendable_nominal: number;
+  spendable_real: number;
   /** What fees cost by that year on the expected path (nominal / today's euros). */
   fees_nominal: number;
   fees_real: number;
@@ -1087,6 +1094,8 @@ export interface OperationFilter {
   sort?: "date_desc" | "date_asc" | "montant_asc" | "montant_desc";
   offset?: number;
   limit?: number | null;
+  /** Averages from the first month the history fully covers. */
+  full_months?: boolean;
 }
 
 export interface MonthStat {
@@ -1129,6 +1138,9 @@ export interface RecapTotals {
   /** Part of it that is one's own money, from an account Thunes does not follow. */
   from_untracked_cents?: number;
   left_cents: number;
+  principal_cents?: number;
+  saved_cents?: number;
+  /** Savings rate, loan principal repaid included; null while the month is too recent. */
   rate: number | null;
 }
 export interface RecapLine {
@@ -1191,7 +1203,11 @@ export interface MonthlyRecap {
     delta_cents: number;
     pct: number | null;
     savings_cents: number | null;
+    /** Property received as a gift or an inheritance. */
+    received_cents?: number;
     market_cents: number | null;
+    /** Savings according to the operations, when they differ by more than 10 %. */
+    savings_by_operations_cents?: number | null;
     by_category: { category: Category; start_cents: number; end_cents: number; delta_cents: number }[];
   } | null;
   flows: { current: RecapTotals; previous: RecapTotals | null; average: RecapTotals | null; average_months: number } | null;
@@ -1221,6 +1237,12 @@ export interface OperationsOverview {
   months: MonthStat[];
   avg_income_cents: number;
   avg_expense_cents: number;
+  /** Complete months behind the averages. */
+  months_counted?: number;
+  /** Only the month under way: the averages are totals to date. */
+  in_progress?: boolean;
+  /** Savings per month and their rate (with `full_months`). */
+  saved?: { loan_principal_cents: number; net_cents: number; resources_cents: number; rate: number | null } | null;
   /** `exceptional_cents`: part of the total from expenses marked exceptional (positive). */
   categories: { key: string; total_cents: number; count: number; monthly_cents: number; exceptional_cents: number }[];
   top_counterparties: { label: string; total_cents: number; count: number }[];
@@ -1487,12 +1509,16 @@ export interface Budget {
   savings_rate: number | null;
   max_savings_rate: number | null;
   savings_rate_without_bonus: number | null;
+  /** Filtered on a person: their part of the shared expenses (what they put in the joint account). */
+  shared_expense_share?: number | null;
   has_incomes: boolean;
   has_expenses: boolean;
 }
 export interface MonthSavings {
   month: string;
   savings_cents: number;
+  /** Property received (gift, inheritance): neither savings nor markets. */
+  received_cents: number;
   rate: number | null;
   unknown: boolean;
 }
@@ -1612,7 +1638,7 @@ export interface Indicators {
   /** True available cash of current accounts: balance − envelopes − projects. */
   available: Available;
   /** The reference savings rate (transactions, otherwise net worth, otherwise budget). */
-  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; contributions_monthly_cents: number; source: Source; months: number; loan_principal_cents: number };
+  savings: { rate: number | null; monthly_cents: number; income_monthly_cents: number; contributions_monthly_cents: number; source: Source; months: number; loan_principal_cents: number; /** Exceptional expenses, deducted from the savings. */ exceptional_monthly_cents?: number };
   /** Monthly expenses used: actual ones from 3 months of transactions, otherwise budget. */
   expenses: { monthly_cents: number; essential_monthly_cents: number; source: Source };
   budget: Budget;
@@ -1637,11 +1663,18 @@ export interface Indicators {
     limit: number;
     remaining_cents: number;
     loan_to_value: number | null;
-    loans: { account_id: number; name: string; monthly_cents: number; interest_cents: number; insurance_cents: number; remaining_cents: number; rate_pct: number; end_date: string }[];
+    loans: { account_id: number; name: string; monthly_cents: number; interest_cents: number; insurance_cents: number; remaining_cents: number; rate_pct: number | null; end_date: string | null }[];
+    /** Loans still deferred: what they will add, and when. */
+    deferred?: { name: string; from: string; monthly_cents: number }[];
+    /** Of which consumer credits. */
+    consumer_monthly_cents?: number;
+    peak_payments_cents?: number;
     extra_capacity_monthly_cents: number | null;
     borrowing_capacity_20y_cents: number | null;
     borrowing_capacity_25y_cents: number | null;
     assumed_rate: number;
+    /** Month those market rates were read ("2026-11"). */
+    assumed_rate_as_of: string;
     /** Income used, like banks do: before withholding tax, rent at 70 %. */
     income_monthly_cents?: number;
     income_basis?: string;
@@ -1676,7 +1709,7 @@ export interface Indicators {
     irr: number | null;
     accounts: {
       account_id: number; name: string; kind: AccountKind; value_cents: number;
-      invested_cents: number | null; gain_cents: number | null; irr: number | null; expected: number;
+      invested_cents: number | null; gain_cents: number | null; irr: number | null; /** Start of the measure. */ irr_since?: string | null; expected: number;
       compare: Comparison | null;
     }[];
     compare: Comparison | null;
@@ -3156,6 +3189,8 @@ export interface SalaryTrend {
   to_year: number;
   nominal: number;
   inflation: number;
+  /** Years whose inflation is still an assumption. */
+  estimated_years?: number[];
   real: number;
   first_monthly_cents: number;
   last_monthly_cents: number;

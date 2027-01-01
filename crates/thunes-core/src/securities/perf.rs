@@ -85,7 +85,7 @@ fn grow(
         .chain(std::iter::once(&to))
     {
         let days = (b - cur).num_days() as f64;
-        v *= (1.0 + rate(cur)).powf(days / 365.0);
+        v *= (1.0 + rate(cur)).powf(days / 365.25);
         cur = b;
     }
     v

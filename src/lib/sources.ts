@@ -126,6 +126,7 @@ export const SOURCES = {
   ifi_who: { label: "IFI : qui déclare un bien en usufruit ou en nue-propriété", site: SP, url: sp("F563"), checked: "01/01/2027" },
   ifi: { label: "Barème et décote de l'IFI", site: SP, url: sp("F138"), checked: "01/01/2027" },
   property_capital_gains: { label: "Plus-value immobilière : abattements, 19 % et 17,2 %", site: SP, url: sp("F10864") },
+  property_deficit: { label: "Déficit foncier", site: SP, url: sp("F1991") },
   notaire: { label: "Frais de notaire", site: SP, url: sp("F17701") },
   ptz: { label: "Prêt à taux zéro", site: SP, url: sp("F10871") },
   metaux: {

@@ -199,6 +199,8 @@ pub struct Totals {
     pub financial_net_cents: Cents,
     /// Change in net worth over 12 months, if the history goes back far enough.
     pub change_12m_cents: Option<Cents>,
+    /// Of which properties received as a gift or an inheritance.
+    pub received_12m_cents: Cents,
 }
 
 /// Slice of a breakdown (category, person).
@@ -316,6 +318,16 @@ pub struct DebtRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Budget {
     pub income_monthly_cents: Cents,
+    /// Money put in by the other household members, in the base of the savings rate.
+    pub contributions_monthly_cents: Cents,
+    /// What the savings rate is measured on: observed income and contributions.
+    pub savings_base_cents: Cents,
+    /// Income the debt ratio is measured on (before withholding tax, rents at 70 %).
+    pub debt_income_monthly_cents: Cents,
+    /// Declared income, when it differs by more than 20 % from the observed one.
+    pub declared_income_gap_cents: Option<Cents>,
+    /// Exceptional expenses, deducted from the savings (monthly average).
+    pub exceptional_monthly_cents: Cents,
     pub expenses_monthly_cents: Cents,
     /// "dépenses réelles (opérations)" or "budget saisi".
     pub expenses_source: String,

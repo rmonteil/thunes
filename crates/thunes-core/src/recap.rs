@@ -88,6 +88,20 @@ pub fn parse_month(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&format!("{s}-01"), "%Y-%m-%d").ok()
 }
 
+/// "2026-11" → "novembre 2026" (unchanged if it is not a month).
+pub fn month_label(s: &str) -> String {
+    parse_month(s).map_or_else(
+        || s.to_string(),
+        |d| format!("{} {}", month_name(d), d.year()),
+    )
+}
+
+/// Can a month still running be summed up? Not before its middle, nor before any
+/// income: « 100 % mis de côté » on the 1st means nothing.
+pub fn can_conclude(today: NaiveDate, income_cents: Cents) -> bool {
+    today.day() >= 15 && income_cents > 0
+}
+
 /// Month recapped by default: the last completed month.
 pub fn default_month(today: NaiveDate) -> NaiveDate {
     first_day(today)
@@ -119,6 +133,10 @@ pub struct Inputs<'a> {
     /// Savings actually built up that month according to net worth
     /// (`finance::Measured`, capital gains excluded), if measurable.
     pub measured_savings_cents: Option<Cents>,
+    /// Properties received that month (gift, inheritance), net of their loans.
+    pub received_cents: Cents,
+    /// Loan principal repaid that month, scope share.
+    pub principal_cents: Cents,
     /// Planned budget per category, per month (`finance::Budget::expenses_by_kind`).
     pub planned: &'a [KindAmount<ExpenseKind>],
     /// Who earns what (income counted for its earner, contributions set apart).
@@ -144,8 +162,13 @@ pub struct WorthChange {
     /// Savings built up (contributions, principal repaid): the part of the change
     /// that comes from you.
     pub savings_cents: Option<Cents>,
+    /// Properties received as a gift or an inheritance: neither savings nor markets.
+    pub received_cents: Cents,
     /// The rest: markets, crypto, revaluation of properties.
     pub market_cents: Option<Cents>,
+    /// Same savings according to the operations (income − expenses + principal
+    /// repaid), shown when the two differ by more than 10 %.
+    pub savings_by_operations_cents: Option<Cents>,
     /// Categories that moved the most first.
     pub by_category: Vec<CategoryDelta>,
 }
@@ -166,6 +189,11 @@ pub struct Totals {
     pub from_untracked_cents: Cents,
     /// Income + contributions − expenses.
     pub left_cents: Cents,
+    /// Loan principal repaid: spent in the statements, yet it builds wealth.
+    pub principal_cents: Cents,
+    /// `left_cents` + principal, on the resources of the month: the same rule as
+    /// the reference savings rate.
+    pub saved_cents: Cents,
     pub rate: Option<f64>,
 }
 
@@ -245,8 +273,18 @@ pub struct Recap {
 
 // ------------------------------------------------------------------ computation
 
-fn totals(m: &MonthStat) -> Totals {
+fn totals(m: &MonthStat, principal_cents: Cents) -> Totals {
     let left = m.income_cents + m.co_holders_cents - m.expense_cents;
+    let s = crate::finance::saved(
+        m.income_cents,
+        m.co_holders_cents,
+        m.expense_cents,
+        m.by_category
+            .get("depense:credit_immo")
+            .copied()
+            .unwrap_or(0),
+        principal_cents,
+    );
     Totals {
         month: m.month.clone(),
         income_cents: m.income_cents,
@@ -255,11 +293,9 @@ fn totals(m: &MonthStat) -> Totals {
         from_untracked_cents: m.from_untracked_cents,
         placed_cents: m.savings_cents,
         left_cents: left,
-        // On the resources of the month: income plus contributions received.
-        rate: {
-            let base = m.income_cents + m.co_holders_cents.max(0);
-            (base > 0).then(|| left as f64 / base as f64)
-        },
+        principal_cents: s.loan_principal_cents,
+        saved_cents: s.net_cents,
+        rate: s.rate,
     }
 }
 
@@ -371,6 +407,18 @@ pub fn recap(inp: &Inputs) -> Recap {
         .collect();
     let prev_key = month_key(from.checked_sub_months(Months::new(1)).unwrap_or(from));
     let previous = before.iter().find(|m| m.month == prev_key).copied();
+    // The month the history starts in is often partial: not in the average.
+    let full_from = inp
+        .rows
+        .iter()
+        .filter(|r| inp.weights.get(&r.account_id).is_some_and(|w| *w > 0.0))
+        .map(|r| r.date)
+        .min()
+        .map(|d| month_key(crate::finance::categorize::first_full_month(d)));
+    let before: Vec<&MonthStat> = before
+        .into_iter()
+        .filter(|m| full_from.as_ref().is_none_or(|f| m.month >= *f))
+        .collect();
     let recent: Vec<&MonthStat> = before.iter().rev().take(AVERAGE_MONTHS).copied().collect();
     let has_history = before.len() >= 2;
 
@@ -380,19 +428,31 @@ pub fn recap(inp: &Inputs) -> Recap {
             let inc = recent.iter().map(|m| m.income_cents).sum::<Cents>() / n;
             let exp = recent.iter().map(|m| m.expense_cents).sum::<Cents>() / n;
             let sav = recent.iter().map(|m| m.savings_cents).sum::<Cents>() / n;
-            totals(&MonthStat {
+            let paid = recent
+                .iter()
+                .filter_map(|m| m.by_category.get("depense:credit_immo"))
+                .sum::<Cents>()
+                / n;
+            let mean = MonthStat {
                 month: "moyenne".into(),
                 income_cents: inc,
                 expense_cents: exp,
                 savings_cents: sav,
                 co_holders_cents: recent.iter().map(|m| m.co_holders_cents).sum::<Cents>() / n,
-                by_category: BTreeMap::new(),
+                by_category: BTreeMap::from([("depense:credit_immo".into(), paid)]),
                 from_untracked_cents: 0,
-            })
+            };
+            totals(&mean, inp.principal_cents)
         });
         Flows {
-            current: totals(m),
-            previous: previous.map(totals),
+            current: {
+                let mut t = totals(m, inp.principal_cents);
+                if !complete && !can_conclude(to, t.income_cents) {
+                    t.rate = None;
+                }
+                t
+            },
+            previous: previous.map(|m| totals(m, inp.principal_cents)),
             average,
             average_months: recent.len() as u32,
         }
@@ -630,13 +690,23 @@ pub fn recap(inp: &Inputs) -> Recap {
                 .collect();
             by_category.sort_by_key(|d| std::cmp::Reverse(d.delta_cents.abs()));
             let savings = inp.measured_savings_cents.filter(|_| complete);
+            let by_operations = flows
+                .as_ref()
+                .map(|f| f.current.saved_cents)
+                .zip(savings)
+                .filter(|(o, s)| {
+                    (o - s).abs() > 50_00 && (o - s).abs() as f64 > 0.1 * s.abs() as f64
+                })
+                .map(|(o, _)| o);
             Some(WorthChange {
                 start_cents: a.total_cents,
                 end_cents: b.total_cents,
                 delta_cents: delta,
                 pct: (a.total_cents != 0).then(|| delta as f64 / a.total_cents.abs() as f64),
                 savings_cents: savings,
-                market_cents: savings.map(|s| delta - s),
+                market_cents: savings.map(|s| delta - s - inp.received_cents),
+                received_cents: inp.received_cents,
+                savings_by_operations_cents: by_operations,
                 by_category,
             })
         }
@@ -700,13 +770,21 @@ fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
                 } else {
                     format!("{} de baisse des marchés et des biens", euros(-m))
                 };
+                let gift = if w.received_cents > 0 {
+                    format!(
+                        "{} reçus par donation ou succession, ",
+                        euros(w.received_cents)
+                    )
+                } else {
+                    String::new()
+                };
                 if s >= 0 {
                     format!(
-                        " : {} d'épargne (versements et crédits remboursés) et {mk}",
+                        " : {gift}{} de versements et de crédit remboursé, {mk}",
                         euros(s)
                     )
                 } else {
-                    format!(" : {} puisés dans ton épargne et {mk}", euros(-s))
+                    format!(" : {gift}{} puisés dans tes comptes, {mk}", euros(-s))
                 }
             }
             _ => String::new(),
@@ -739,7 +817,9 @@ fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
             "Tu as dépensé {}{since}{cmp}.",
             euros(c.expense_cents)
         ));
-        if c.income_cents > 0 {
+        if !r.complete && !can_conclude(r.to, c.income_cents) {
+            // Too early to say what is left.
+        } else if c.income_cents > 0 {
             if c.left_cents >= 0 {
                 let contributions = if c.co_holders_cents > 0 {
                     format!(" et {} d'apports", euros(c.co_holders_cents))
@@ -751,7 +831,18 @@ fn highlights(r: &Recap, from: NaiveDate) -> Vec<String> {
                     euros(c.left_cents),
                     euros(c.income_cents),
                     c.rate
-                        .map(|x| format!(", soit {} mis de côté", pct_str(x)))
+                        .filter(|_| c.saved_cents >= 0)
+                        .map(|x| {
+                            if c.principal_cents > 0 {
+                                format!(
+                                    " ; avec {} de crédit remboursé, {} mis de côté",
+                                    euros(c.principal_cents),
+                                    pct_str(x)
+                                )
+                            } else {
+                                format!(", soit {} mis de côté", pct_str(x))
+                            }
+                        })
                         .unwrap_or_default()
                 ));
             } else {

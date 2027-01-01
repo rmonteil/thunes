@@ -88,6 +88,8 @@ fn run(
         worth_start: Some(worth(20_000_00)),
         worth_end: Some(worth(20_600_00)),
         measured_savings_cents: measured,
+        received_cents: 0,
+        principal_cents: 0,
         planned,
     })
 }
@@ -189,7 +191,11 @@ fn net_worth_splits_savings_and_markets() {
         "{}",
         r.highlights[0]
     );
-    assert!(r.highlights[0].contains("d'épargne"), "{}", r.highlights[0]);
+    assert!(
+        r.highlights[0].contains("de versements et de crédit remboursé"),
+        "{}",
+        r.highlights[0]
+    );
 }
 
 #[test]
@@ -231,6 +237,8 @@ fn partial_current_month() {
         worth_start: None,
         worth_end: None,
         measured_savings_cents: Some(1),
+        received_cents: 0,
+        principal_cents: 0,
         planned: &[],
     });
     assert!(!r.complete);
@@ -295,4 +303,68 @@ fn month_names() {
     assert_eq!(pct_str(0.0274), "2,7 %");
     assert_eq!(pct_str(-0.28), "28 %");
     assert_eq!(last_day(d("2028-02-10")), d("2028-02-29"));
+}
+
+#[test]
+fn a_month_just_begun_draws_no_conclusion() {
+    let salary = OpCategory::Income(crate::finance::profile::IncomeKind::Salary);
+    let mut rs = rows();
+    let mut first = rs[0].clone();
+    first.id = 999;
+    first.date = d("2027-01-01");
+    first.amount_cents = 3_252_84;
+    first.category = Some(salary);
+    rs.push(first);
+    let w = weights();
+    let r = recap(&Inputs {
+        attribution: None,
+        month: d("2027-01-01"),
+        today: d("2027-01-01"),
+        rows: &rs,
+        rules: &[],
+        weights: &w,
+        worth_start: Some(worth(20_000_00)),
+        worth_end: Some(worth(20_600_00)),
+        measured_savings_cents: None,
+        received_cents: 0,
+        principal_cents: 0,
+        planned: &[],
+    });
+    assert!(!r.complete);
+    assert_eq!(r.flows.as_ref().unwrap().current.rate, None);
+    assert!(
+        !r.highlights.iter().any(|h| h.contains("mis de côté")),
+        "{:?}",
+        r.highlights
+    );
+}
+
+#[test]
+fn a_gift_is_neither_savings_nor_markets() {
+    let w = weights();
+    let rs = rows();
+    let r = recap(&Inputs {
+        attribution: None,
+        month: d("2026-11-15"),
+        today: d("2026-12-05"),
+        rows: &rs,
+        rules: &[],
+        weights: &w,
+        worth_start: Some(worth(231_800_00)),
+        worth_end: Some(worth(355_833_00)),
+        measured_savings_cents: Some(6_838_00),
+        received_cents: 126_000_00,
+        principal_cents: 0,
+        planned: &[],
+    });
+    let worth = r.worth.unwrap();
+    assert_eq!(worth.received_cents, 126_000_00);
+    assert_eq!(worth.market_cents, Some(124_033_00 - 126_000_00 - 6_838_00));
+    assert!(
+        r.highlights[0].contains("reçus par donation ou succession"),
+        "{}",
+        r.highlights[0]
+    );
+    // €600 left in the month for €6,838 invested: the gap is told.
+    assert_eq!(worth.savings_by_operations_cents, Some(600_00));
 }

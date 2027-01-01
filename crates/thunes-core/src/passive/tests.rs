@@ -476,3 +476,31 @@ fn calendar_interest_is_net_of_tax_for_a_pel() {
     let expected = gross - (pel.this_year_cents as f64 * pel.tax_rate).round() as Cents;
     assert!((line.amount_cents - expected).abs() <= 1);
 }
+
+#[test]
+fn projection_follows_calendar_years() {
+    // 1 January: nothing earned yet, the whole year is ahead.
+    let mut f = F::new("2027-01-01");
+    f.account(1, AccountKind::LivretA);
+    f.valuations.push(val(1, "2026-06-01", 50_000_00));
+    f.account(3, AccountKind::CurrentAccount);
+    for m in 1..=12 {
+        f.op(
+            op(3, &format!("2026-{m:02}-05"), "VIR M DUPONT", 85_00),
+            OpCategory::Income(IncomeKind::Rents),
+        );
+    }
+    let r = f.run();
+    assert_eq!(r.livrets[0].earned_ytd_cents, 0);
+    // January's rent has not come in yet: twelve rents are still expected.
+    assert_eq!(year(&r, 2027).split.rents_cents, 1_020_00);
+    let this_year = r.livrets[0].this_year_cents;
+    let next = r.projection[0].split;
+    assert_eq!(r.projection[0].year, 2028);
+    // Interest credited on 31 December 2027 earns interest in 2028.
+    let expected = (50_000_00 + this_year) as f64 * r.livrets[0].rate;
+    assert!((next.interest_cents as f64 - expected).abs() <= 1.0);
+    // Rents follow inflation from the first projected year.
+    let rents = 1_020_00.0 * (1.0 + r.inflation);
+    assert!((next.rents_cents as f64 - rents).abs() <= 1.0);
+}

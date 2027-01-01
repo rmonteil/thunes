@@ -59,6 +59,12 @@ describe("loan entry", () => {
     expect(w.quota).toMatch(/50 %/);
   });
 
+  it("warns when a step does not even cover the interest", () => {
+    const d = { ...emptyDraft(), amount: "100000", rate: "3", steps: [{ months: "12", payment: "100" }] };
+    expect(loanWarnings(d, { price: 0, purchaseDate: "" }).steps).toMatch(/250/);
+    expect(loanWarnings({ ...d, steps: [{ months: "12", payment: "300" }] }, { price: 0, purchaseDate: "" }).steps).toBeUndefined();
+  });
+
   it("the bank's schedule replaces the entered characteristics", () => {
     const t: ParsedTable = {
       rows: [{ date: "2025-04-05", payment_cents: 623_33, principal_cents: 0, interest_cents: 623_33, insurance_cents: 110_00, prepaid_cents: 0, penalty_cents: 0, remaining_cents: 220_000_00 }],

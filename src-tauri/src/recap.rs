@@ -43,6 +43,20 @@ fn worth_at(s: &Store, scope: &Scope, date: NaiveDate) -> Result<Option<Worth>> 
     }))
 }
 
+/// Mortgage principal repaid between two dates, scope share: savings, not spending.
+fn principal_between(s: &Store, scope: &Scope, from: NaiveDate, to: NaiveDate) -> Result<i64> {
+    let owned = s.owner_shares(scope)?;
+    let total: f64 = s
+        .list_properties()?
+        .iter()
+        .map(|p| {
+            let w = owned.get(&p.account_id).copied().unwrap_or(0.0);
+            (p.loan_remaining_cents(from) - p.loan_remaining_cents(to)).max(0) as f64 * w
+        })
+        .sum();
+    Ok(total.round() as i64)
+}
+
 pub(crate) fn recap_for(
     s: &Store,
     scope: &Scope,
@@ -58,6 +72,8 @@ pub(crate) fn recap_for(
     let key = recap::month_key(from);
     // Savings measured from net worth: only if every investment has
     // a « total versé » (total paid in) (otherwise contributions and gains get mixed up).
+    let month_moves = ind.measured.months.iter().find(|m| m.month == key);
+    let received = month_moves.map_or(0, |m| m.received_cents);
     let measured = ind
         .measured
         .months
@@ -79,6 +95,8 @@ pub(crate) fn recap_for(
         worth_start: worth_at(s, scope, from.pred_opt().unwrap_or(from))?,
         worth_end: worth_at(s, scope, to)?,
         measured_savings_cents: measured,
+        received_cents: received,
+        principal_cents: principal_between(s, scope, from.pred_opt().unwrap_or(from), to)?,
         planned: &planned,
         attribution: Some(&attribution),
     });
@@ -166,24 +184,14 @@ pub fn cash_flow(
         let rows = s.operation_rows_shared()?;
         let profile = s.finance_profile()?;
         let (weights, attribution) = s.flows(&scope)?;
-        let owned = s.owner_shares(&scope)?;
-        // Mortgage principal repaid over the period, scope share: savings, not spending.
-        let before = from.pred_opt().unwrap_or(from);
-        let principal: f64 = s
-            .list_properties()?
-            .iter()
-            .map(|p| {
-                let w = owned.get(&p.account_id).copied().unwrap_or(0.0);
-                (p.loan_remaining_cents(before) - p.loan_remaining_cents(to)).max(0) as f64 * w
-            })
-            .sum();
+        let principal = principal_between(s, &scope, from.pred_opt().unwrap_or(from), to)?;
         Ok(thunes_core::cash_flow::cash_flow_with(
             &rows,
             &profile.category_rules,
             &weights,
             from,
             to,
-            principal.round() as i64,
+            principal,
             Some(&attribution),
         ))
     })

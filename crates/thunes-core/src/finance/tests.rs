@@ -82,6 +82,7 @@ struct Fixture {
     pensions: Vec<crate::retirement::PensionPlan>,
     holders: HashMap<i64, i64>,
     withholding: Cents,
+    assumptions: BTreeMap<AccountKind, crate::projection::Assumption>,
     facts: HouseholdFacts,
 }
 
@@ -109,6 +110,7 @@ impl Fixture {
             pensions: vec![],
             holders: HashMap::new(),
             withholding: 0,
+            assumptions: BTreeMap::new(),
             facts: HouseholdFacts::default(),
         }
     }
@@ -131,6 +133,8 @@ impl Fixture {
             ifi_weights: &HashMap::new(),
             persons: &self.persons,
             household: &self.household,
+            household_weights: &self.weights,
+            assumptions: &self.assumptions,
             age: self.age,
             today: d("2026-12-03"),
             salary_taxable: &self.salary_taxable,
@@ -1001,7 +1005,7 @@ fn exceptional_expenses_stay_out_of_usual_spending() {
         split: None,
         exceptional,
     };
-    let mut ops: Vec<_> = ["2026-08-10", "2026-09-10", "2026-10-10", "2026-11-10"]
+    let mut ops: Vec<_> = ["2026-08-05", "2026-09-10", "2026-10-10", "2026-11-10"]
         .iter()
         .map(|d| op(d, "CARREFOUR", -500_00, false))
         .collect();
@@ -1013,6 +1017,157 @@ fn exceptional_expenses_stay_out_of_usual_spending() {
     let nov = s.months.iter().find(|m| m.month == "2026-11").unwrap();
     assert_eq!(nov.expense_cents, 500_00);
     assert_eq!(nov.exceptional_cents, 3_000_00);
+}
+
+/// Transaction on account 1 with its category already known.
+fn sorted_op(date: &str, cents: Cents, cat: categorize::OpCategory) -> categorize::Operation {
+    categorize::Operation {
+        account_id: 1,
+        date: d(date),
+        label: "OPERATION".into(),
+        counterparty: None,
+        amount_cents: cents,
+        category: Some(cat),
+        splits: vec![],
+        split: None,
+        exceptional: false,
+    }
+}
+
+fn months_2026() -> impl Iterator<Item = (i32, u32)> {
+    std::iter::once((2025, 12)).chain((1..=11).map(|m| (2026, m)))
+}
+
+#[test]
+fn exceptional_expenses_lower_the_savings_rate() {
+    let salary = categorize::OpCategory::Income(IncomeKind::Salary);
+    let food = categorize::OpCategory::Expense(ExpenseKind::Groceries);
+    let mut f = Fixture::new();
+    f.add(acc(1, AccountKind::CurrentAccount, ""), vec![]);
+    for (y, m) in months_2026() {
+        f.operations
+            .push(sorted_op(&format!("{y}-{m:02}-02"), 3_000_00, salary));
+        f.operations
+            .push(sorted_op(&format!("{y}-{m:02}-10"), -2_000_00, food));
+    }
+    f.operations.push(categorize::Operation {
+        exceptional: true,
+        ..sorted_op("2026-06-15", -6_000_00, food)
+    });
+    let ind = f.run();
+    // (36 000 − 24 000 − 6 000) / 36 000 = 16.7 %.
+    assert_eq!(ind.savings.monthly_cents, 500_00);
+    assert!((ind.savings.rate.unwrap() - 1.0 / 6.0).abs() < 1e-9);
+    assert_eq!(ind.savings.exceptional_monthly_cents, 500_00);
+    // A usual month is unchanged.
+    assert_eq!(ind.expenses.monthly_cents, 2_000_00);
+}
+
+#[test]
+fn history_starting_mid_month_does_not_lower_the_averages() {
+    let food = categorize::OpCategory::Expense(ExpenseKind::Groceries);
+    let mut ops = vec![sorted_op("2026-07-28", -100_00, food)];
+    for m in 8..=11 {
+        ops.push(sorted_op(&format!("2026-{m:02}-10"), -1_000_00, food));
+    }
+    let w: HashMap<i64, f64> = [(1, 1.0)].into();
+    let s = categorize::spending(&ops, &w, &[], d("2026-12-05"), 12);
+    assert_eq!(s.months.len(), 4);
+    assert_eq!(s.avg_expense_cents, 1_000_00);
+}
+
+#[test]
+fn debt_ratio_counts_a_consumer_credit_seen_in_the_transactions() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(
+        Some(1),
+        IncomeKind::Salary,
+        6_353_15,
+        Frequency::Monthly,
+    )];
+    f.profile.expenses = vec![expense(ExpenseKind::Mortgage, 1_090_55)];
+    f.add(acc(1, AccountKind::CurrentAccount, ""), vec![]);
+    f.add(
+        acc(2, AccountKind::Credit, ""),
+        vec![val(2, "2026-01-01", -6_200_00, None)],
+    );
+    let credit = categorize::OpCategory::Expense(ExpenseKind::ConsumerCredit);
+    for (y, m) in months_2026() {
+        f.operations
+            .push(sorted_op(&format!("{y}-{m:02}-05"), -320_00, credit));
+    }
+    let debt = f.run().debt;
+    assert_eq!(debt.consumer_monthly_cents, 320_00);
+    assert_eq!(debt.monthly_payments_cents, 1_410_55);
+    // (1 090.55 + 320) / 6 353.15 = 22.2 %, €813 left under 35 %.
+    assert!((debt.ratio.unwrap() - 0.222).abs() < 1e-3);
+    assert_eq!(debt.extra_capacity_monthly_cents, Some(813_05));
+    // All the debts, as in the net worth.
+    assert_eq!(debt.remaining_cents, 6_200_00);
+    let line = debt.loans.iter().find(|l| l.account_id == 2).unwrap();
+    assert_eq!(line.monthly_cents, 320_00);
+    // 6 200 / 320: 20 payments left.
+    assert_eq!(line.end_date, Some(d("2028-08-03")));
+}
+
+#[test]
+fn a_property_received_is_not_savings() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(
+        Some(1),
+        IncomeKind::Salary,
+        3_000_00,
+        Frequency::Monthly,
+    )];
+    f.add(
+        acc(1, AccountKind::LivretA, ""),
+        vec![
+            val(1, "2025-12-01", 1_000_00, None),
+            val(1, "2026-10-20", 1_700_00, None),
+        ],
+    );
+    f.add(
+        acc(5, AccountKind::RealEstate, ""),
+        vec![val(5, "2026-10-12", 126_000_00, None)],
+    );
+    let mut p = flat(5, None, Usage::MainResidence);
+    p.purchase_date = d("2026-10-12");
+    p.purchase_price_cents = 126_000_00;
+    p.acquisition = crate::realestate::Acquisition::Donation;
+    f.properties.push(p);
+    let m = f.run().measured;
+    let oct = m.months.iter().find(|m| m.month == "2026-10").unwrap();
+    assert_eq!(oct.savings_cents, 700_00);
+    assert_eq!(oct.received_cents, 126_000_00);
+    assert_eq!(m.last_12m_cents, 700_00);
+}
+
+#[test]
+fn a_deferred_loan_adds_up_with_the_consumer_credit() {
+    let mut f = Fixture::new();
+    f.profile.incomes = vec![income(
+        Some(1),
+        IncomeKind::Salary,
+        6_000_00,
+        Frequency::Monthly,
+    )];
+    f.profile.expenses = vec![expense(ExpenseKind::ConsumerCredit, 320_00)];
+    f.add(
+        acc(1, AccountKind::RealEstate, ""),
+        vec![val(1, "2025-12-01", 200_000_00, None)],
+    );
+    // €30 000 at 0 % over 20 years, 5 of them deferred: 180 payments of €166.67.
+    let mut ptz = crate::loan::Loan::simple(30_000_00, 0.0, 240, d("2025-12-01"));
+    ptz.deferral = crate::loan::Deferral::Total;
+    ptz.deferral_months = 60;
+    let mut p = flat(1, None, Usage::MainResidence);
+    p.loans = vec![ptz];
+    f.properties.push(p);
+    let debt = f.run().debt;
+    assert_eq!(debt.monthly_payments_cents, 320_00);
+    assert_eq!(debt.deferred[0].monthly_cents, 166_67);
+    assert_eq!(debt.peak_payments_cents, 486_67);
+    assert_eq!(debt.extra_capacity_monthly_cents, Some(2_100_00 - 486_67));
 }
 
 /// One life-insurance allowance per tax household, shared between its contracts.

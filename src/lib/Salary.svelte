@@ -707,7 +707,7 @@
         <div class="card kpi">
           <span class="muted">Pouvoir d'achat depuis {r.trend.from_year} <Help entry={GLOSSARY.pouvoir_achat} /></span>
           <b class:pos={r.trend.real > 0.0005} class:neg={r.trend.real < -0.0005}>{percent(r.trend.real)}</b>
-          <span class="muted small">salaire {percent(r.trend.nominal)} · inflation {percent(r.trend.inflation)}</span>
+          <span class="muted small">salaire {percent(r.trend.nominal)} · inflation {percent(r.trend.inflation)}{r.trend.estimated_years?.length ? ` (dont ${r.trend.estimated_years.join(" et ")} estimée)` : ""}</span>
         </div>
       {/if}
       {#if lastFull && lastFull.tax_cents}

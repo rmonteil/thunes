@@ -18,15 +18,28 @@ pub fn operations_overview(
     filter: Option<Filter>,
 ) -> Result<Overview> {
     let scope = scope.unwrap_or_default();
-    let mut filter = filter.unwrap_or_default();
-    state.with_reader(|s| {
-        let rows = s.all_operation_rows()?;
-        let rules = s.finance_profile()?.category_rules;
-        let (weights, attribution) = s.flows(&scope)?;
-        filter.attribution = Some(attribution);
-        let quiet = s.quiet_months()?;
-        Ok(ledger::overview(&rows, &rules, &weights, &filter).with_quiet_months(&quiet))
-    })
+    let today = chrono::Local::now().date_naive();
+    state.with_reader(|s| overview_for(s, &scope, filter.unwrap_or_default(), today))
+}
+
+pub(crate) fn overview_for(
+    s: &thunes_core::Store,
+    scope: &Scope,
+    mut filter: Filter,
+    today: chrono::NaiveDate,
+) -> Result<Overview> {
+    let rows = s.all_operation_rows()?;
+    let rules = s.finance_profile()?.category_rules;
+    let (weights, attribution) = s.flows(scope)?;
+    filter.attribution = Some(attribution);
+    filter.today = Some(today);
+    let quiet = s.quiet_months()?;
+    let mut o = ledger::overview(&rows, &rules, &weights, &filter).with_quiet_months(&quiet);
+    // Only the Budget screen asks for averages over full months.
+    if filter.full_months {
+        o.saved = Some(s.period_saved(scope, &o, today)?);
+    }
+    Ok(o)
 }
 
 /// Marks months as « sans relevé » (no statement) for an account (no activity that month),

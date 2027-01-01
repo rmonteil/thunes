@@ -219,6 +219,11 @@ export function loanWarnings(d: LoanDraft, ctx: { price: number; purchaseDate: s
     const total = d.borrowers.reduce((s, b) => s + (num(b.quota) ?? 0), 0);
     if (total < 100) w.quota = `Quotités : ${total} % au total. Une partie du prêt ne serait pas remboursée en cas de décès (la banque exige au moins 100 %).`;
   }
+  // A step below the month's interest: the engine charges the interest anyway.
+  const interest = r !== null ? Math.round((a * r) / 1200) : 0;
+  const low = d.steps.map((s) => parseEuros(s.payment)).find((p) => p !== null && p < interest);
+  if (interest > 0 && low !== undefined)
+    w.steps = `Ce palier ne couvre pas les intérêts du début (${(interest / 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} € par mois) : Thunes compte au moins les intérêts.`;
   const dm = num(d.deferralMonths);
   if (d.deferral !== "aucun" && dm !== null && m !== null && dm >= m) w.deferral = "Le différé doit être plus court que la durée totale.";
   for (const p of d.prepayments) {

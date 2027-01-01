@@ -104,6 +104,17 @@
       "rate": 0.025
     }
   ],
+  "inflation": [
+    {
+      "year": 2025,
+      "rate": 0.009
+    }
+  ],
+  "mortgage_rates": {
+    "as_of": "2026-11",
+    "rate_20y": 0.037,
+    "rate_25y": 0.038
+  },
   "pel": [
     {
       "from": "2027-01",

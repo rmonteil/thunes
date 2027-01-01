@@ -25,6 +25,10 @@ fn d(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
 }
 
+/// Today's balance of the two current accounts.
+const CHECKING_BALANCE: i64 = 3_400_00;
+const JOINT_BALANCE: i64 = 2_300_00;
+
 /// Demo vault volume: the one from the opening screen is light;
 /// the performance audit inflates one to several years of history.
 #[derive(Debug, Clone, Copy)]
@@ -95,7 +99,7 @@ fn conversations(s: &Store) -> crate::Result<()> {
                     2,
                     "Quel est mon taux d'épargne ?",
                     answer(
-                        "Sur les 3 derniers mois, tu mets de côté environ 21 % de ce qui rentre sur tes comptes. C'est au-dessus de la moyenne des ménages français.",
+                        "Sur les 12 derniers mois, tu mets de côté environ 40 % de ce qui rentre sur tes comptes, crédit remboursé compris. C'est au-dessus de la moyenne des ménages français.",
                         "budget",
                         "Budget et indicateurs",
                         "budget",
@@ -338,21 +342,49 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         )?;
     }
 
-    // Monthly values over 30 months.
-    let series = [
-        (livret_a.id, 12_000_00, 22_950_00, 0.0, false),
-        (ldds.id, 4_000_00, 12_000_00, 0.0, false),
-        (pea.id, 18_000_00, 46_000_00, 0.08, true),
-        (life_ins.id, 20_000_00, 38_000_00, 0.03, true),
-        (life_ins_lea.id, 9_000_00, 17_500_00, 0.03, true),
-        (pel.id, 8_000_00, 11_600_00, 0.0, false),
-        (livret_a_emma.id, 1_000_00, 4_300_00, 0.0, false),
-        (checking.id, 2_100_00, 3_400_00, 0.2, false),
-        (joint.id, 900_00, 1_600_00, 0.3, false),
-        (car_loan.id, -14_000_00, -6_200_00, 0.0, false),
-        (wise.id, 2_500_00, 4_000_00, 0.05, false),
-    ];
+    // Monthly values over 30 months: (account, first value, last value, noise,
+    // (paid in at the start, paid in each month)). What goes in each month is what the
+    // bank transactions below send: the net worth and the statements tell the same story.
     let months = volume.value_months;
+    let steps = i64::from(months);
+    let saving = |last: i64, monthly: i64| (last - monthly * steps).max(0);
+    let series = [
+        (livret_a.id, saving(22_950_00, 500_00), 22_950_00, 0.0, None),
+        (ldds.id, saving(12_000_00, 150_00), 12_000_00, 0.0, None),
+        (
+            pea.id,
+            31_500_00,
+            46_000_00,
+            0.08,
+            Some((saving(39_840_00, 300_00), 300_00)),
+        ),
+        (
+            life_ins.id,
+            25_600_00,
+            38_000_00,
+            0.03,
+            Some((saving(34_040_00, 300_00), 300_00)),
+        ),
+        (
+            life_ins_lea.id,
+            14_300_00,
+            17_500_00,
+            0.03,
+            Some((saving(15_630_00, 50_00), 50_00)),
+        ),
+        (pel.id, saving(11_600_00, 45_00), 11_600_00, 0.0, None),
+        (
+            livret_a_emma.id,
+            saving(4_300_00, 25_00),
+            4_300_00,
+            0.0,
+            None,
+        ),
+        (checking.id, 2_100_00, CHECKING_BALANCE, 0.0, None),
+        (joint.id, 900_00, JOINT_BALANCE, 0.0, None),
+        (car_loan.id, -15_000_00, -6_200_00, 0.0, None),
+        (wise.id, 4_000_00, 4_000_00, 0.0, None),
+    ];
     for (i, (id, start, end, noise, invested)) in series.into_iter().enumerate() {
         // Synced accounts: one value per day, like the bank sync.
         if volume.daily_values && (id == checking.id || id == joint.id || id == livret_a.id) {
@@ -372,8 +404,7 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             let t = m as f64 / months as f64;
             let wobble = (m as f64 * 1.7 + i as f64).sin() * noise;
             let v = (start as f64 + (end - start) as f64 * t) * (1.0 + wobble * t);
-            let inv =
-                invested.then(|| (start as f64 + (end - start) as f64 * 0.78 * t).round() as i64);
+            let inv = invested.map(|(first, monthly)| first + monthly * i64::from(m));
             // Contributions not entered for 5 months on the life insurance: gain to be confirmed.
             let inv = if id == life_ins.id && m > months - 5 {
                 None
@@ -547,8 +578,13 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
         p(checking.id, day(8), "PRLV SEPA SOSH", -15_99);
         p(checking.id, day(15), "CARTE NETFLIX.COM", -13_49);
         p(checking.id, day(15), "CARTE SPOTIFY", -11_12);
-        p(checking.id, day(20), "VIR PERMANENT VERS LIVRET A", -400_00);
+        p(checking.id, day(20), "VIR PERMANENT VERS LIVRET A", -500_00);
         p(checking.id, day(21), "VIR YOMONI ASSURANCE VIE", -300_00);
+        p(checking.id, day(22), "VIR EPARGNE PEA", -300_00);
+        p(joint.id, day(8), "VIR PERMANENT VERS LDDS", -150_00);
+        p(joint.id, day(8), "VIR EPARGNE PEL", -45_00);
+        p(joint.id, day(8), "VIR LIVRET A EMMA", -25_00);
+        p(joint.id, day(9), "VIR YOMONI ASSURANCE VIE LEA", -50_00);
         for k in 0..(9 + rnd(5)) {
             let shops = [
                 ("CARTE E.LECLERC", 55_00),
@@ -677,6 +713,23 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
             .map(|(_, o)| o.clone())
             .collect();
         s.save_bank_operations(a, &list)?;
+        // Past balances follow the transactions, back from today's.
+        if !volume.daily_values {
+            let last = if a == checking.id {
+                CHECKING_BALANCE
+            } else {
+                JOINT_BALANCE
+            };
+            for m in 1..=months {
+                let date = today.checked_sub_months(Months::new(m)).unwrap();
+                let after: i64 = list
+                    .iter()
+                    .filter(|o| o.date > date)
+                    .map(|o| o.amount_cents)
+                    .sum();
+                s.set_valuation(a, date, last - after, "historique")?;
+            }
+        }
     }
     // Learning categorization: transactions from the last 3 weeks are "À revoir" (to review),
     // and two decor purchases recategorized by hand make it suggest a rule.
@@ -1078,8 +1131,8 @@ pub fn populate_with(s: &Store, today: NaiveDate, volume: Volume) -> crate::Resu
     Ok(())
 }
 
-/// Checking accounts driven by their transactions: only today's balance and those
-/// before the first transaction remain entered, so that the history, the
+/// Checking accounts driven by their transactions: only today's balance, those
+/// before the first transaction and the ones computed from the transactions remain, so that the history, the
 /// reconciliation and "Solde mois par mois" agree (no
 /// "soldes qui ne collent pas" (mismatched balances) in the demo).
 fn demo_consistent_balances(s: &Store) -> crate::Result<()> {
@@ -1095,7 +1148,7 @@ fn demo_consistent_balances(s: &Store) -> crate::Result<()> {
             continue;
         };
         for v in vals {
-            if v.date >= first && v.date < last {
+            if v.date >= first && v.date < last && v.source != "historique" {
                 s.delete_valuation(v.id)?;
             }
         }

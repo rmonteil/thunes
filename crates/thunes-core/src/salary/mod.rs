@@ -57,12 +57,15 @@ pub const INFLATION: [(i32, f64); 26] = [
     (2025, 0.009),
 ];
 
-/// Inflation for a year: the Insee value if published, otherwise the assumption.
+/// Inflation for a year: the Insee value if published (here or in the
+/// official-rates feed), otherwise the assumption, and whether it is one.
 pub fn inflation_of(year: i32, assumed: f64) -> (f64, bool) {
     INFLATION
         .iter()
         .find(|(y, _)| *y == year)
-        .map_or((assumed, true), |(_, r)| (*r, false))
+        .map(|(_, r)| *r)
+        .or_else(|| crate::rules::feed::inflation(year))
+        .map_or((assumed, true), |r| (r, false))
 }
 
 // ------------------------------------------------------------------ data
@@ -535,6 +538,9 @@ pub struct Trend {
     pub to_year: i32,
     pub nominal: f64,
     pub inflation: f64,
+    /// Years whose inflation isn't published yet: the assumption is used.
+    #[serde(default)]
+    pub estimated_years: Vec<i32>,
     pub real: f64,
     /// The last year's average monthly net, expressed in the first year's euros.
     pub first_monthly_cents: Cents,
@@ -795,6 +801,9 @@ pub fn report(
                 to_year: b.year,
                 nominal,
                 inflation,
+                estimated_years: ((a.year + 1)..=b.year)
+                    .filter(|y| inflation_of(*y, assumed_inflation).1)
+                    .collect(),
                 real: (1.0 + nominal) / (1.0 + inflation) - 1.0,
                 first_monthly_cents: a.monthly_net_cents,
                 last_monthly_cents: b.monthly_net_cents,
@@ -1736,10 +1745,22 @@ pub fn advice(
     if let Some(t) = &r.trend
         && t.to_year > t.from_year
     {
+        let estimated = if t.estimated_years.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " (dont {} estimée)",
+                t.estimated_years
+                    .iter()
+                    .map(i32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" et ")
+            )
+        };
         notes.push(if t.real >= 0.0 {
-                format!("Depuis {}, ton salaire net a progressé de {} et l'inflation de {} : ton pouvoir d'achat a gagné {}.", t.from_year, pct(t.nominal), pct(t.inflation), pct(t.real))
+                format!("Depuis {}, ton salaire net a progressé de {} et l'inflation de {}{estimated} : ton pouvoir d'achat a gagné {}.", t.from_year, pct(t.nominal), pct(t.inflation), pct(t.real))
             } else {
-                format!("Depuis {}, ton salaire net a progressé de {} mais l'inflation de {} : ton pouvoir d'achat a reculé de {}. Un argument pour ta prochaine négociation.", t.from_year, pct(t.nominal), pct(t.inflation), pct(-t.real))
+                format!("Depuis {}, ton salaire net a progressé de {} mais l'inflation de {}{estimated} : ton pouvoir d'achat a reculé de {}. Un argument pour ta prochaine négociation.", t.from_year, pct(t.nominal), pct(t.inflation), pct(-t.real))
             });
     }
     if let Some(y) = r.years.iter().rev().find(|y| y.meal_employer_cents > 0) {

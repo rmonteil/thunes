@@ -98,25 +98,62 @@ pub fn expected_rate(
     meta: Option<&crate::finance::profile::AccountMeta>,
     today: NaiveDate,
 ) -> f64 {
-    let base = account_rate(kind, meta, today)
-        .or(meta.and_then(|m| m.interest_rate))
-        .unwrap_or_else(|| default_assumption(kind, today).annual_return);
-    base - meta.and_then(|m| m.annual_fee).unwrap_or(0.0)
+    own_rate(kind, meta, today).unwrap_or_else(|| default_assumption(kind, today).annual_return)
+        - meta.and_then(|m| m.annual_fee).unwrap_or(0.0)
 }
 
-/// Rate specific to one account, which takes precedence over the assumption of its
-/// type: a PEL (fixed at opening, or the bank's after 15 years), a bank savings
-/// account whose rate was entered.
-pub fn account_rate(
+/// Rate proper to an account, the one « Revenus du patrimoine » uses: entered on
+/// its sheet, or fixed when a PEL was opened (and lost once the plan has turned
+/// into an ordinary savings account). `None`: the assumption of its type applies.
+pub fn own_rate(
     kind: AccountKind,
     meta: Option<&crate::finance::profile::AccountMeta>,
     today: NaiveDate,
 ) -> Option<f64> {
-    match kind {
-        AccountKind::Pel => Some(rates::livret_rate(kind, today, meta).0),
-        AccountKind::OtherSavingsAccount => meta.and_then(|m| m.interest_rate),
+    use crate::passive::rates::{RateSource, livret_rate};
+    let m = meta?;
+    let savings = matches!(
+        kind,
+        AccountKind::Pel | AccountKind::LivretJeune | AccountKind::OtherSavingsAccount
+    );
+    if !savings || (m.interest_rate.is_none() && m.opened_on.is_none()) {
+        return None;
+    }
+    match livret_rate(kind, today, meta) {
+        (r, RateSource::Entered | RateSource::AtOpening) => Some(r),
+        (r, RateSource::Assumed) if kind == AccountKind::Pel => Some(r),
         _ => None,
     }
+}
+
+/// Gross annual return expected from an account: the assumption edited by the user
+/// for its type, its own rate, otherwise the (indexed) default.
+pub fn gross_return(
+    kind: AccountKind,
+    meta: Option<&crate::finance::profile::AccountMeta>,
+    assumptions: &BTreeMap<AccountKind, Assumption>,
+    inflation: f64,
+    today: NaiveDate,
+) -> f64 {
+    assumptions
+        .get(&kind)
+        .map(|a| a.annual_return)
+        .or_else(|| own_rate(kind, meta, today))
+        .or_else(|| indexed_rate(kind, inflation))
+        .unwrap_or_else(|| default_assumption(kind, today).annual_return)
+}
+
+/// Years before a PEL becomes an ordinary savings account, and the rate assumed
+/// from then on: nothing for one opened before March 2011, or already expired.
+pub fn pel_switch(
+    meta: Option<&crate::finance::profile::AccountMeta>,
+    today: NaiveDate,
+) -> Option<(f64, f64)> {
+    use crate::passive::rates::{DEFAULT_OTHER_RATE, pel_expired};
+    let opened = meta?.opened_on?;
+    let end = opened.checked_add_months(chrono::Months::new(180))?;
+    (pel_expired(opened, end) && end > today)
+        .then(|| ((end - today).num_days() as f64 / 365.25, DEFAULT_OTHER_RATE))
 }
 
 /// Livrets whose rate follows inflation (Banque de France formula) when the user
@@ -313,7 +350,8 @@ pub fn exit_tax_cents(kind: AccountKind, e: Exit) -> f64 {
         AccountKind::Scpi => {
             crate::realestate::gain_tax_cents(gain, e.held_years.max(0.0).floor() as u32)
         }
-        // Regulated savings accounts exempt; real estate: main residence assumed.
+        // Regulated savings accounts exempt. A property of the vault is taxed by its
+        // own [`crate::realestate::SaleTerms`], not here.
         _ => 0.0,
     }
 }
@@ -405,6 +443,16 @@ pub struct Position {
     /// Account-specific rate (PEL: fixed at opening), unless an assumption is entered in the scenario.
     #[serde(default)]
     pub fixed_rate: Option<f64>,
+    /// Years after which that rate changes, and the next one (PEL at 15 years).
+    #[serde(default)]
+    pub next_rate: Option<(f64, f64)>,
+    /// Deposits still allowed on this account; absent: ceiling minus amount invested.
+    /// The ceiling is per holder, so it is counted account by account.
+    #[serde(default)]
+    pub room_cents: Option<Cents>,
+    /// Property of the vault: how its sale would be taxed.
+    #[serde(skip)]
+    pub sale: Option<crate::realestate::SaleTerms>,
     /// Dismembered asset: evolution of the share held (bare ownership growing with
     /// the usufructuary's age, then full ownership on their death).
     #[serde(default)]
@@ -422,8 +470,32 @@ impl Position {
             annual_fee: 0.0,
             debt_by_year: vec![],
             fixed_rate: None,
+            next_rate: None,
+            room_cents: None,
+            sale: None,
             share_outlook: None,
         }
+    }
+
+    /// Something to project: a value, or a debt to repay.
+    fn counts(&self) -> bool {
+        self.value_cents != 0 || self.debt_by_year.first().is_some_and(|d| *d != 0)
+    }
+
+    /// Years before the usufruct is assumed to end.
+    fn reunion(&self, end_age: u32) -> Option<usize> {
+        let age = self.share_outlook.as_ref()?.usufructuary_age?;
+        Some((f64::from(end_age) - age).max(MIN_REMAINING_YEARS).ceil() as usize)
+    }
+
+    /// Room left under the deposit ceiling of this account.
+    fn room(&self) -> Option<Cents> {
+        let cap = deposit_ceiling_cents(self.kind)?;
+        Some(
+            self.room_cents
+                .unwrap_or(cap - self.invested_cents.unwrap_or(self.value_cents))
+                .max(0),
+        )
     }
 
     /// Multiplier of the share held for each year (1 today).
@@ -433,9 +505,7 @@ impl Position {
         if now <= 0.0 {
             return None;
         }
-        let reunion = o
-            .usufructuary_age
-            .map(|age| (f64::from(end_age) - age).max(MIN_REMAINING_YEARS).ceil() as usize);
+        let reunion = self.reunion(end_age);
         Some(
             (0..=years)
                 .map(|y| match reunion {
@@ -466,6 +536,14 @@ pub struct YearPoint {
     pub expected_real: Cents,
     /// Cumulative starting net worth and contributions.
     pub contributed: Cents,
+    /// The same in today's euros: the starting net worth as it is, each
+    /// contribution deflated at its own date. Value − this = the real gain, which
+    /// is negative when returns don't keep up with inflation.
+    pub contributed_real: Cents,
+    /// Median without the main residences (nominal and today's euros): what one
+    /// can actually draw an income from.
+    pub spendable_nominal: Cents,
+    pub spendable_real: Cents,
     /// What fees cost by that year on the expected path: the same path without
     /// any fee, minus the expected value (nominal euros).
     pub fees_nominal: Cents,
@@ -599,7 +677,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     let funded = |k: &AccountKind| scenario.monthly.get(k).is_some_and(|c| *c > 0);
     let mut kinds: Vec<AccountKind> = positions
         .iter()
-        .filter(|p| p.value_cents != 0)
+        .filter(|p| p.counts())
         .map(|p| p.kind)
         .collect();
     kinds.extend(scenario.monthly.keys().filter(|k| funded(k)).copied());
@@ -611,14 +689,15 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     }
     kinds.sort();
     kinds.dedup();
-    // A dismembered asset has its own pocket: its share evolves independently.
+    // A dismembered asset has its own pocket: its share evolves independently. So
+    // does a property, whose sale is taxed by its own history.
     let factors: Vec<Option<Vec<f64>>> = positions
         .iter()
         .map(|p| p.share_factors(years, scenario.usufruct_end_age))
         .collect();
     let mut groups: Vec<(AccountKind, Option<usize>)> = kinds.iter().map(|k| (*k, None)).collect();
     for (i, p) in positions.iter().enumerate() {
-        if p.value_cents != 0 && factors[i].is_some() {
+        if p.counts() && (factors[i].is_some() || p.sale.is_some()) {
             groups.push((p.kind, Some(i)));
         }
     }
@@ -637,10 +716,33 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         fee: f64,
         net_return: f64,
         debt: Vec<f64>,
-        drift: f64,
+        /// Deposits still allowed (capped types).
+        room: Option<f64>,
+        sale: Option<(crate::realestate::SaleTerms, Option<usize>)>,
+        /// Monthly log drift and expected growth, month by month when the rate of an
+        /// account changes along the way (one entry otherwise).
+        drift: Vec<f64>,
+        growth: Vec<f64>,
         sigma: f64,
         loading: f64,
-        expected_monthly_growth: f64,
+    }
+    impl Pocket {
+        fn at(v: &[f64], m: usize) -> f64 {
+            v.get(m).or(v.last()).copied().unwrap_or(0.0)
+        }
+        fn exit_tax(&self, e: Exit, y: usize) -> f64 {
+            match &self.sale {
+                Some((s, reunion)) => {
+                    s.tax_cents(e.value, y as u32, reunion.is_some_and(|r| y >= r))
+                }
+                None => exit_tax_cents(self.kind, e),
+            }
+        }
+        fn main_residence(&self) -> bool {
+            self.sale
+                .as_ref()
+                .is_some_and(|(s, _)| s.is_main_residence())
+        }
     }
     let pockets: Vec<Pocket> = groups
         .iter()
@@ -650,10 +752,10 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 .enumerate()
                 .filter(|(i, p)| {
                     p.kind == kind
-                        && p.value_cents != 0
+                        && p.counts()
                         && match own {
                             Some(o) => *i == o,
-                            None => factors[*i].is_none(),
+                            None => factors[*i].is_none() && p.sale.is_none(),
                         }
                 })
                 .map(|(_, p)| p)
@@ -693,15 +795,35 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 })
                 .collect();
             let a = assumption_for(kind, scenario);
-            let gross = if weight > 0.0 && !scenario.assumptions.contains_key(&kind) {
-                weighted(&|p| p.fixed_rate.unwrap_or(a.annual_return))
-            } else {
-                a.annual_return
+            let own_rates = weight > 0.0 && !scenario.assumptions.contains_key(&kind);
+            let net_at = |t: f64| {
+                let gross = if own_rates {
+                    weighted(&|p| match p.next_rate {
+                        Some((from, rate)) if p.fixed_rate.is_some() && t >= from => rate,
+                        _ => p.fixed_rate.unwrap_or(a.annual_return),
+                    })
+                } else {
+                    a.annual_return
+                };
+                (gross - fee).max(-0.99)
             };
-            let net_return = (gross - fee).max(-0.99);
+            let changes = own_rates && held.iter().any(|p| p.next_rate.is_some());
+            let rates: Vec<f64> = (0..if changes { months } else { 1 })
+                .map(|m| net_at(m as f64 / 12.0))
+                .collect();
+            let net_return = rates[0];
             let sigma_m = a.volatility / 12f64.sqrt();
-            // Annual expectation = net_return  =>  monthly log drift corrected for variance.
-            let drift = (1.0 + net_return).ln() / 12.0 - sigma_m * sigma_m / 2.0;
+            let room = deposit_ceiling_cents(kind).map(|cap| {
+                if held.is_empty() {
+                    cap as f64
+                } else {
+                    held.iter().filter_map(|p| p.room()).sum::<Cents>() as f64
+                }
+            });
+            let sale = own.and_then(|o| {
+                let p = &positions[o];
+                Some((p.sale.clone()?, p.reunion(scenario.usufruct_end_age)))
+            });
             Pocket {
                 kind,
                 factor: own.and_then(|o| factors[o].clone()).unwrap_or_default(),
@@ -713,10 +835,16 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 fee,
                 net_return,
                 debt,
-                drift,
+                room,
+                sale,
+                // Annual expectation = net return  =>  monthly log drift corrected for variance.
+                drift: rates
+                    .iter()
+                    .map(|r| (1.0 + r).ln() / 12.0 - sigma_m * sigma_m / 2.0)
+                    .collect(),
+                growth: rates.iter().map(|r| (1.0 + r).powf(1.0 / 12.0)).collect(),
                 sigma: sigma_m,
                 loading: market_loading(kind),
-                expected_monthly_growth: (1.0 + net_return).powf(1.0 / 12.0),
             }
         })
         .collect();
@@ -738,7 +866,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     let mut ceiling_year = vec![None; pockets.len()];
     let mut redirected = vec![0.0f64; pockets.len()];
     {
-        let mut deposited: Vec<f64> = pockets.iter().map(|p| p.basis).collect();
+        let mut room: Vec<Option<f64>> = pockets.iter().map(|p| p.room).collect();
         for m in 0..months {
             let mut spill = 0.0;
             for (i, p) in pockets.iter().enumerate() {
@@ -748,8 +876,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 } else {
                     0.0
                 };
-                if let (Some(cap), true) = (deposit_ceiling_cents(p.kind), Some(i) != overflow) {
-                    let put = c.min((cap as f64 - deposited[i]).max(0.0));
+                if let (Some(left), true) = (room[i].as_mut(), Some(i) != overflow) {
+                    let put = c.min(*left);
+                    *left -= put;
                     if put < c {
                         ceiling_year[i].get_or_insert(m as u32 / 12 + 1);
                         redirected[i] += c - put;
@@ -757,7 +886,6 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                     }
                     c = put;
                 }
-                deposited[i] += c;
                 sched[i][m] = c;
             }
             if let Some(o) = overflow {
@@ -772,15 +900,19 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     // Expected path and cumulative contributions (deterministic).
     let mut expected = vec![0.0f64; years + 1];
     let mut contributed = vec![0.0f64; years + 1];
+    let mut contributed_real = vec![0.0f64; years + 1];
     {
         let mut vals: Vec<f64> = pockets.iter().map(|p| p.start).collect();
         let mut cum: f64 = vals.iter().sum::<f64>() - debt_total(0);
         expected[0] = cum;
         contributed[0] = cum;
+        contributed_real[0] = cum;
+        let mut cum_real = cum;
         for m in 0..months {
             for (i, p) in pockets.iter().enumerate() {
                 cum += sched[i][m];
-                vals[i] = (vals[i] + sched[i][m]) * p.expected_monthly_growth;
+                cum_real += sched[i][m] / deflator(m);
+                vals[i] = (vals[i] + sched[i][m]) * Pocket::at(&p.growth, m);
             }
             if (m + 1) % 12 == 0 {
                 let y = (m + 1) / 12;
@@ -790,6 +922,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 expected[y] = vals.iter().sum::<f64>() - debt_total(y);
                 // Principal repaid each year counts as savings.
                 contributed[y] = cum + debt_total(0) - debt_total(y);
+                // repaid all along the year: deflated at its middle
+                cum_real += (debt_total(y - 1) - debt_total(y)) / deflator(m + 1 - 6);
+                contributed_real[y] = cum_real;
             }
         }
     }
@@ -797,15 +932,16 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     // The same expected path without any fee: the gap is what fees cost.
     let mut no_fees = vec![0.0f64; years + 1];
     {
-        let growth: Vec<f64> = pockets
-            .iter()
-            .map(|p| (1.0 + (p.net_return + p.fee).max(-0.99)).powf(1.0 / 12.0))
-            .collect();
+        // Gross rate = net rate + fee, whatever the month.
+        let growth = |p: &Pocket, m: usize| {
+            let net = Pocket::at(&p.growth, m).powi(12);
+            (net + p.fee).max(0.01).powf(1.0 / 12.0)
+        };
         let mut vals: Vec<f64> = pockets.iter().map(|p| p.start).collect();
         no_fees[0] = vals.iter().sum::<f64>() - debt_total(0);
         for m in 0..months {
             for (i, v) in vals.iter_mut().enumerate() {
-                *v = (*v + sched[i][m]) * growth[i];
+                *v = (*v + sched[i][m]) * growth(&pockets[i], m);
             }
             if (m + 1) % 12 == 0 {
                 let y = (m + 1) / 12;
@@ -850,6 +986,14 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     // (f32 is plenty for a median and halves the memory).
     let mut yearly = vec![vec![vec![0.0f32; paths]; years]; pockets.len()];
     let mut after_tax = vec![0.0f64; paths];
+    // Without the main residences, when there is one.
+    let homes: Vec<usize> = (0..pockets.len())
+        .filter(|&i| pockets[i].main_residence())
+        .collect();
+    let mut spendable = vec![vec![0.0f32; paths]; if homes.is_empty() { 0 } else { years + 1 }];
+    let home_net = |vals: &[f64], y: usize| -> f64 {
+        homes.iter().map(|&i| vals[i] - pockets[i].debt[y]).sum()
+    };
     let mut rng = Rng::new(0x7468_756e_6573 ^ scenario.horizon_years as u64);
     let mut vals = vec![0.0f64; pockets.len()];
     for path in 0..paths {
@@ -857,6 +1001,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
             *v = p.start;
         }
         totals[0][path] = vals.iter().sum::<f64>() - debt_total(0);
+        if !homes.is_empty() {
+            spendable[0][path] = (totals[0][path] - home_net(&vals, 0)) as f32;
+        }
         for m in 0..months {
             let market = rng.normal();
             for (i, p) in pockets.iter().enumerate() {
@@ -866,7 +1013,8 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 } else {
                     0.0
                 };
-                vals[i] = (vals[i] + sched[i][m]) * (p.drift + p.sigma * shock).exp();
+                vals[i] =
+                    (vals[i] + sched[i][m]) * (Pocket::at(&p.drift, m) + p.sigma * shock).exp();
             }
             if (m + 1) % 12 == 0 {
                 let y = (m + 1) / 12;
@@ -874,6 +1022,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                     *v *= step(p, y);
                 }
                 totals[y][path] = vals.iter().sum::<f64>() - debt_total(y);
+                if !homes.is_empty() {
+                    spendable[y][path] = (totals[y][path] - home_net(&vals, y)) as f32;
+                }
                 if y < years {
                     for (i, v) in vals.iter().enumerate() {
                         yearly[i][y][path] = *v as f32;
@@ -884,7 +1035,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         let tax: f64 = pockets
             .iter()
             .enumerate()
-            .map(|(i, p)| exit_tax_cents(p.kind, exit(p, i, vals[i])))
+            .map(|(i, p)| p.exit_tax(exit(p, i, vals[i]), years))
             .sum();
         after_tax[path] = totals[years][path] - tax;
         for (i, v) in vals.iter().enumerate() {
@@ -907,7 +1058,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
         f.sort_by(f64::total_cmp);
     }
     let shown: Vec<usize> = (0..pockets.len())
-        .filter(|&i| pockets[i].start != 0.0 || kind_contrib[i] > 0.0)
+        .filter(|&i| pockets[i].start != 0.0 || pockets[i].debt[0] != 0.0 || kind_contrib[i] > 0.0)
         .collect();
     let kinds_at = |y: usize, yearly: &mut [Vec<Vec<f32>>]| -> Vec<KindYear> {
         let mut out: Vec<KindYear> = vec![];
@@ -927,7 +1078,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 tax_cents: if y == 0 {
                     0
                 } else {
-                    exit_tax_cents(p.kind, exit_at(p, i, y, median)).round() as Cents
+                    p.exit_tax(exit_at(p, i, y, median), y).round() as Cents
                 },
             };
             // a dismembered pocket joins the line of its type
@@ -946,6 +1097,10 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     drop(yearly);
 
     let mut year_kinds = year_kinds.into_iter();
+    let mut without_homes = |y: usize, sorted: &[f64]| match spendable.get_mut(y) {
+        Some(v) => median_f32(v),
+        None => percentile(sorted, 0.5),
+    };
     let year_points: Vec<YearPoint> = (0..=years)
         .map(|y| {
             let mut t = std::mem::take(&mut totals[y]);
@@ -958,6 +1113,9 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 expected_nominal: expected[y].round() as Cents,
                 expected_real: (expected[y] / d).round() as Cents,
                 contributed: contributed[y].round() as Cents,
+                contributed_real: contributed_real[y].round() as Cents,
+                spendable_nominal: without_homes(y, &t).round() as Cents,
+                spendable_real: (without_homes(y, &t) / d).round() as Cents,
                 fees_nominal: (no_fees[y] - expected[y]).max(0.0).round() as Cents,
                 fees_real: ((no_fees[y] - expected[y]).max(0.0) / d).round() as Cents,
                 kinds: year_kinds.next().unwrap_or_default(),
@@ -968,7 +1126,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
     let by_kind: Vec<KindOutcome> = pockets
         .iter()
         .enumerate()
-        .filter(|(i, p)| p.start != 0.0 || kind_contrib[*i] > 0.0)
+        .filter(|(i, _)| shown.contains(i))
         .map(|(i, p)| {
             let median = percentile(&finals[i], 0.5);
             KindOutcome {
@@ -976,7 +1134,7 @@ pub fn project(positions: &[Position], scenario: &Scenario, paths: u32) -> Proje
                 start_cents: (p.start - p.debt[0]).round() as Cents,
                 contributed_cents: kind_contrib[i].round() as Cents,
                 median_cents: (median - p.debt[years]).round() as Cents,
-                tax_cents: exit_tax_cents(p.kind, exit(p, i, median)).round() as Cents,
+                tax_cents: p.exit_tax(exit(p, i, median), years).round() as Cents,
                 net_return: p.net_return,
                 annual_fee: p.fee,
                 ceiling_year: ceiling_year[i],
@@ -1484,5 +1642,146 @@ mod tests {
         s.goal_cents = Some(1_000_000_00);
         let p = project(&[pos(AccountKind::CurrentAccount, 10_000_00)], &s, 100);
         assert_eq!((p.goal_probability, p.goal_year), (Some(0.0), None));
+    }
+
+    #[test]
+    fn each_livret_has_its_own_ceiling() {
+        // Audit of 2027-01-01, point 5: two Livrets A at €15,000, €500 a month.
+        let mut s = scenario(10);
+        s.monthly.insert(AccountKind::LivretA, 500_00);
+        let two = [
+            pos(AccountKind::LivretA, 15_000_00),
+            pos(AccountKind::LivretA, 15_000_00),
+        ];
+        let p = project(&two, &s, 1);
+        let la = p
+            .by_kind
+            .iter()
+            .find(|k| k.kind == AccountKind::LivretA)
+            .unwrap();
+        assert_eq!(la.contributed_cents, 15_900_00);
+        assert_eq!(la.ceiling_year, Some(3));
+        // One over the ceiling thanks to its interest doesn't eat the other's room.
+        let uneven = [
+            pos(AccountKind::LivretA, 25_000_00),
+            pos(AccountKind::LivretA, 20_000_00),
+        ];
+        let p = project(&uneven, &s, 1);
+        let la = p
+            .by_kind
+            .iter()
+            .find(|k| k.kind == AccountKind::LivretA)
+            .unwrap();
+        assert_eq!(la.contributed_cents, 2_950_00);
+    }
+
+    #[test]
+    fn real_gains_can_be_a_loss_of_purchasing_power() {
+        // Point 7: €100,000 on a Livret A at 1.7 % for 20 years, 2 % inflation.
+        let mut s = scenario(20);
+        s.inflation = 0.02;
+        let p = project(&[pos(AccountKind::LivretA, 100_000_00)], &s, 1);
+        let y = &p.years[20];
+        assert_eq!(y.contributed_real, 100_000_00);
+        assert!((y.real[2] - 94_279_00).abs() < 1_00, "{}", y.real[2]);
+        assert!((y.real[2] - y.contributed_real + 5_721_00).abs() < 1_00);
+        // A contribution counts for what it is worth the day it is made.
+        s.monthly.insert(AccountKind::LifeInsurance, 100_00);
+        let p = project(&[pos(AccountKind::LivretA, 100_000_00)], &s, 1);
+        let paid = p.years[20].contributed_real - 100_000_00;
+        let expected: f64 = (0..240)
+            .map(|m| 100.0 / 1.02f64.powf(m as f64 / 12.0))
+            .sum();
+        assert!(
+            (paid as f64 / 100.0 - expected).abs() < 0.02,
+            "{paid} {expected}"
+        );
+    }
+
+    #[test]
+    fn a_consumer_credit_is_paid_off_along_the_way() {
+        // Point 16: €6,200 left, €320 a month.
+        let mut credit = pos(AccountKind::Credit, 0);
+        credit.debt_by_year = vec![6_200_00, 2_360_00, 0];
+        let p = project(&[credit], &scenario(2), 1);
+        let net: Vec<Cents> = p.years.iter().map(|y| y.nominal[2]).collect();
+        assert_eq!(net, [-6_200_00, -2_360_00, 0]);
+        assert_eq!(p.by_kind[0].start_cents, -6_200_00);
+        // Repaying it is savings, not a gain.
+        assert_eq!(p.years[2].contributed, 0);
+    }
+
+    #[test]
+    fn a_pel_loses_its_rate_at_fifteen_years() {
+        let mut pel = pos(AccountKind::Pel, 10_000_00);
+        pel.fixed_rate = Some(0.025);
+        pel.next_rate = Some((2.0, 0.01));
+        let p = project(&[pel], &scenario(4), 1);
+        let want = 10_000.0 * 1.025f64.powi(2) * 1.01f64.powi(2);
+        assert!((p.years[4].nominal[2] as f64 / 100.0 - want).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_rented_property_is_taxed_like_on_its_page() {
+        // Immobilier report, point B2.
+        use crate::realestate::{SaleTerms, Seller, Usage};
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let property = crate::realestate::Property {
+            account_id: 1,
+            property_type: crate::realestate::PropertyType::Apartment,
+            usage: Usage::Rental,
+            address: String::new(),
+            commune_code: String::new(),
+            commune_name: String::new(),
+            surface_m2: None,
+            purchase_date: d("2024-01-01"),
+            purchase_price_cents: 200_000_00,
+            notary_fees_cents: 15_000_00,
+            agency_fees_cents: 0,
+            works_cents: 0,
+            share_pct: 100.0,
+            acquisition: Default::default(),
+            loans: vec![],
+        };
+        let mut s = scenario(2);
+        s.assumptions.insert(
+            AccountKind::RealEstate,
+            Assumption {
+                annual_return: 0.0,
+                volatility: 0.0,
+            },
+        );
+        let mut p = pos(AccountKind::RealEstate, 305_000_00);
+        p.annual_fee = 0.0;
+        let terms = |shares: &[f64], usage| SaleTerms {
+            property: crate::realestate::Property {
+                usage,
+                ..property.clone()
+            },
+            today: d("2027-01-01"),
+            sellers: shares
+                .iter()
+                .map(|s| Seller {
+                    share: *s,
+                    value_share: *s,
+                    price_share: *s,
+                })
+                .collect(),
+        };
+        let tax = |p: &Position, s: &Scenario| {
+            project(std::slice::from_ref(p), s, 1).by_kind[0].tax_cents
+        };
+        p.sale = Some(terms(&[1.0], Usage::Rental));
+        let page = crate::realestate::capital_gain(&property, 305_000_00, d("2029-01-01"));
+        assert_eq!(tax(&p, &s), page.total_tax_cents);
+        // Two owners: no surtax, €45,000 each.
+        p.sale = Some(terms(&[0.5, 0.5], Usage::Rental));
+        assert_eq!(tax(&p, &s), page.ir_cents + page.ps_cents);
+        // Main residence: no tax, and not counted in what one can live on.
+        p.sale = Some(terms(&[1.0], Usage::MainResidence));
+        let r = project(&[p, pos(AccountKind::LivretA, 10_000_00)], &s, 1);
+        assert_eq!(r.by_kind.iter().map(|k| k.tax_cents).sum::<Cents>(), 0);
+        assert_eq!(r.years[0].spendable_nominal, 10_000_00);
+        assert!(r.years[2].spendable_nominal < 11_000_00);
     }
 }

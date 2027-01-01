@@ -23,6 +23,43 @@ impl Store {
         indicators_for(self, scope, today)
     }
 
+    /// What was put aside each month over a period of the operations engine, with
+    /// the same rule as the reference savings rate. No rate for a month that has
+    /// just begun: half a month and an income are needed to say anything.
+    pub fn period_saved(
+        &self,
+        scope: &Scope,
+        o: &crate::ledger::Overview,
+        today: NaiveDate,
+    ) -> Result<finance::Saved> {
+        // What the principal builds belongs to the owners: their share, as in the net worth.
+        let owned = self.owner_shares(scope)?;
+        let principal: f64 = self
+            .list_properties()?
+            .iter()
+            .map(|p| {
+                let w = owned.get(&p.account_id).copied().unwrap_or(0.0);
+                p.loan_month(today).principal_cents as f64 * w
+            })
+            .sum();
+        let paid = o
+            .categories
+            .iter()
+            .find(|c| c.key == "depense:credit_immo")
+            .map_or(0, |c| c.monthly_cents);
+        let mut s = finance::saved(
+            o.avg_income_cents,
+            o.avg_co_holders_cents,
+            o.avg_expense_cents,
+            paid,
+            principal.round() as Cents,
+        );
+        if o.in_progress && !crate::recap::can_conclude(today, o.avg_income_cents) {
+            s.rate = None;
+        }
+        Ok(s)
+    }
+
     /// Usual day of each person's transfer to the joint account, as the
     /// forecast uses it (« Compte commun » screen).
     pub fn joint_transfer_days(&self, today: NaiveDate) -> Result<Vec<TransferDay>> {
@@ -105,6 +142,8 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
     let line_fees = s.line_fees(today)?;
     let standing = s.list_standing_orders()?;
     let joint_ctx = joint_context(s, &people)?;
+    let household_weights = s.owner_shares(&Scope::default())?;
+    let assumptions = s.reference_assumptions()?;
     let household_facts = household_facts(s, &accounts, &people, me, today)?;
     Ok(finance::indicators(&Inputs {
         accounts: &accounts,
@@ -117,6 +156,8 @@ fn indicators_for(s: &Store, scope: &Scope, today: NaiveDate) -> Result<Indicato
         ifi_weights: &ifi_weights,
         persons: &persons,
         household: &household,
+        household_weights: &household_weights,
+        assumptions: &assumptions,
         age,
         today,
         salary_taxable: &salary_taxable,

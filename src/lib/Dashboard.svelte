@@ -122,6 +122,7 @@
   // Mes comptes in a single table: return, fees (the engine's single estimate)
   // and remaining deposit room come from the indicators, account by account.
   const irrOf = (id: number) => ind?.returns.accounts.find((a) => a.account_id === id)?.irr ?? null;
+  const irrSince = (id: number) => ind?.returns.accounts.find((a) => a.account_id === id)?.irr_since ?? null;
   const livretOf = (id: number) => ind?.returns.livret_rates?.find((l) => l.account_id === id) ?? null;
   const RATE_SOURCE = { reglemente: "Taux réglementé du jour", ouverture: "Taux du PEL, fixé à son ouverture", saisi: "Taux saisi sur la fiche du compte", suppose: "Taux supposé : précise-le sur la fiche du compte" } as const;
   const feeOf = (id: number) => ind?.fees.accounts.find((f) => f.account_id === id) ?? null;
@@ -597,7 +598,7 @@
     {#if irr === null && livret}
       <td class="right num"><span class:est={livret.source === "suppose"} title="{RATE_SOURCE[livret.source]}. Les livrets n'ont pas de plus-value : leur rendement est leur taux.">{(livret.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %</span><div class="small muted">taux</div></td>
     {:else}
-      <td class="right num" class:up={(irr ?? 0) > 0} class:down={(irr ?? 0) < 0}>{irr === null ? "—" : rate(irr)}</td>
+      <td class="right num" class:up={(irr ?? 0) > 0} class:down={(irr ?? 0) < 0} title={irr !== null && irrSince(s.account.id) ? `Par an depuis le ${date(irrSince(s.account.id)!)}` : undefined}>{irr === null ? "—" : rate(irr)}</td>
     {/if}
     <td class="right num">
       {#if fee && fee.fee > 0}

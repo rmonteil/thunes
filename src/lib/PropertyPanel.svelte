@@ -22,6 +22,7 @@
     today,
   } from "./format";
   import Chart from "./Chart.svelte";
+  import SourceLink from "./SourceLink.svelte";
   import { cssVar } from "./theme.svelte";
 
   let {
@@ -158,7 +159,7 @@
     <b class="num" class:good={g.gross_gain_cents > 0} class:bad={g.gross_gain_cents < 0}>{signedMoney(g.gross_gain_cents)}</b>
   </div>
   {#if g.exempt}
-    <div class="kv sub"><span>Impôt</span><span>exonérée (résidence principale)</span></div>
+    <div class="kv sub"><span>Impôt</span><span>exonérée ({g.exemption === "petit_prix" ? "prix de vente de 15 000 € ou moins par vendeur" : "résidence principale"})</span></div>
   {:else}
     <div class="kv sub">
       <span>Impôt sur le revenu 19 % (abattement {Math.round(g.ir_allowance_pct)} %)</span>
@@ -169,7 +170,7 @@
       <span class="num">{money0(g.ps_cents)}</span>
     </div>
     {#if g.surtax_cents}
-      <div class="kv sub"><span>Surtaxe (plus-value &gt; 50 000 €)</span><span class="num">{money0(g.surtax_cents)}</span></div>
+      <div class="kv sub"><span>Surtaxe (plus de 50 000 € de plus-value par vendeur)</span><span class="num">{money0(g.surtax_cents)}</span></div>
     {/if}
   {/if}
   <div class="kv">
@@ -180,6 +181,12 @@
     Détention : {g.years_held} an{g.years_held > 1 ? "s" : ""} pleins. Exonération d'impôt sur le revenu après
     22 ans, de prélèvements sociaux après 30 ans.
   </p>
+  {#if !g.exempt && g.total_tax_cents > 0}
+    <details class="more"><summary>D'autres exonérations existent</summary>
+      <p>Non calculées ici : première vente d'un logement autre que ta résidence principale si tu réinvestis dans celle-ci sous 24 mois sans avoir été propriétaire de la tienne depuis 4 ans ; retraités et personnes invalides aux revenus modestes ; départ en maison de retraite. Les diagnostics et frais de vente se déduisent aussi.
+        <SourceLink id="property_capital_gains" /></p>
+    </details>
+  {/if}
 {/snippet}
 
 <aside class="panel" use:sidePanel={onClose} aria-label={account.name}>

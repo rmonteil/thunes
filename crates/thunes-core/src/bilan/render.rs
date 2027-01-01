@@ -145,6 +145,18 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
         8.5,
         MUTED,
     );
+    if let Some(c) = t.change_12m_cents.filter(|_| t.received_12m_cents > 0) {
+        d.paragraph(
+            &format!(
+                "Sur 12 mois : {}, dont {} reçus par donation ou succession et {} d'épargne et d'évolution des marchés.",
+                signed(c),
+                e0(t.received_12m_cents),
+                signed(c - t.received_12m_cents)
+            ),
+            8.5,
+            MUTED,
+        );
+    }
     d.gap(4.0);
 
     // ------------------------------------------------------------ allocation
@@ -450,7 +462,18 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
     if let Some(bu) = b.budget.as_ref().filter(|_| s.budget) {
         d.section("Revenus, charges et endettement", 80.0);
         let mut facts = vec![
-            ("Revenus mensuels".to_string(), e0(bu.income_monthly_cents)),
+            (
+                "Revenus mensuels".to_string(),
+                if bu.contributions_monthly_cents > 0 {
+                    format!(
+                        "{} de revenus et {} d'apports du foyer",
+                        e0(bu.income_monthly_cents),
+                        e0(bu.contributions_monthly_cents)
+                    )
+                } else {
+                    e0(bu.income_monthly_cents)
+                },
+            ),
             (
                 "Dépenses mensuelles".to_string(),
                 format!("{} ({})", e0(bu.expenses_monthly_cents), bu.expenses_source),
@@ -463,8 +486,9 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                 "Taux d'endettement".to_string(),
                 match bu.debt_ratio {
                     Some(r) => format!(
-                        "{} (plafond du HCSF, décision D-HCSF-2021-7 : {} au plus)",
+                        "{} de {} de revenus déclarés au budget (plafond du HCSF, décision D-HCSF-2021-7 : {} au plus)",
                         pct(r),
+                        e0(bu.debt_income_monthly_cents),
                         pct(bu.debt_limit)
                     ),
                     None => "non calculable (revenus inconnus)".into(),
@@ -476,12 +500,29 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
                     "{}{} ({})",
                     e0(bu.savings_monthly_cents),
                     bu.savings_rate
-                        .map(|r| format!(", soit {} des revenus", pct(r)))
+                        .map(|r| format!(
+                            ", soit {} de {}",
+                            pct(r),
+                            if bu.contributions_monthly_cents > 0 {
+                                format!("{} de revenus et apports", e0(bu.savings_base_cents))
+                            } else {
+                                format!("{} de revenus", e0(bu.savings_base_cents))
+                            }
+                        ))
                         .unwrap_or_default(),
                     bu.savings_source
                 ),
             ),
         ];
+        if bu.exceptional_monthly_cents > 0 {
+            facts.push((
+                "Dépenses exceptionnelles".into(),
+                format!(
+                    "{} par mois en moyenne, déduites de l'épargne",
+                    e0(bu.exceptional_monthly_cents)
+                ),
+            ));
+        }
         if let Some(tx) = &bu.tax {
             let year = tx.year.map(|y| format!(" ({y})")).unwrap_or_default();
             if let Some(r) = tx.rfr_cents {
@@ -512,6 +553,17 @@ pub fn render_pdf(b: &Bilan) -> Vec<u8> {
             8.0,
             MUTED,
         );
+        if let Some(declared) = bu.declared_income_gap_cents {
+            d.paragraph(
+                &format!(
+                    "À vérifier : le budget déclare {} de revenus par mois, les relevés en montrent {}, soit plus de 20 % d'écart. L'endettement repose sur les premiers, l'épargne sur les seconds.",
+                    e0(declared),
+                    e0(bu.income_monthly_cents)
+                ),
+                8.0,
+                INK,
+            );
+        }
     }
 
     // ------------------------------------------------------------ transmission
